@@ -1,0 +1,130 @@
+@import "tailwindcss";
+@import "uniwind";
+@import "heroui-native/styles";
+
+/*
+ * Uniwind keeps one variable scope for each platform and one for each colour
+ * scheme. The scheme scope wins, and a platform block inside a scheme block
+ * loses its scheme. Thus each platform block sets a light value and a dark
+ * value, and the scheme blocks select one of them.
+ * The colour values come from DESIGN.md. Change them there first.
+ */
+@layer theme {
+  :root {
+    /* Material Design 3 roles. */
+    @variant android {
+      --background-light: #f5fbf3; /* Surface */
+      --background-dark: #0f1511;
+      --foreground-light: #171d18; /* On surface */
+      --foreground-dark: #dee4dc;
+      --surface-light: #eff6ed; /* Surface container */
+      --surface-dark: #1b211c;
+      --surface-secondary-light: #e6eee4; /* Surface container high */
+      --surface-secondary-dark: #252c26;
+      --surface-tertiary-light: #dde6db; /* Surface container highest */
+      --surface-tertiary-dark: #303731;
+      --overlay-light: #e6eee4; /* Surface container high */
+      --overlay-dark: #252c26;
+      --muted-light: #414942; /* On surface variant */
+      --muted-dark: #c0c9bf;
+      --default-light: #d0e8d2; /* Secondary container */
+      --default-dark: #374b3b;
+      --default-foreground-light: #0c1f12; /* On secondary container */
+      --default-foreground-dark: #d0e8d2;
+      --accent-light: #256a41; /* Primary */
+      --accent-dark: #8fd8a0;
+      --accent-foreground-light: #ffffff; /* On primary */
+      --accent-foreground-dark: #00391a;
+      --field-background-light: #e6eee4; /* Surface container high */
+      --field-background-dark: #252c26;
+      --separator-light: #dde6db; /* Surface container highest */
+      --separator-dark: #303731;
+    }
+
+    /* The tint from DESIGN.md and the hex values of the iOS system colours. */
+    @variant ios {
+      --background-light: #f2f2f7; /* systemGroupedBackground */
+      --background-dark: #000000;
+      --foreground-light: #000000; /* label */
+      --foreground-dark: #ffffff;
+      --surface-light: #ffffff; /* secondarySystemGroupedBackground */
+      --surface-dark: #1c1c1e;
+      --surface-secondary-light: #f2f2f7; /* tertiarySystemGroupedBackground */
+      --surface-secondary-dark: #2c2c2e;
+      --surface-tertiary-light: #e5e5ea; /* systemGray5, systemGray4 */
+      --surface-tertiary-dark: #3a3a3c;
+      --overlay-light: #ffffff; /* secondarySystemGroupedBackground, elevated */
+      --overlay-dark: #2c2c2e;
+      --muted-light: #3c3c4399; /* secondaryLabel */
+      --muted-dark: #ebebf599;
+      --default-light: #e5e5ea; /* systemGray5 */
+      --default-dark: #2c2c2e;
+      --default-foreground-light: #000000; /* label */
+      --default-foreground-dark: #ffffff;
+      --accent-light: #1d7a45; /* Tint */
+      --accent-dark: #4cc27a;
+      --accent-foreground-light: #ffffff;
+      --accent-foreground-dark: #00391a;
+      --field-background-light: #7676801f; /* tertiarySystemFill */
+      --field-background-dark: #7676803d;
+      --separator-light: #3c3c434a; /* separator */
+      --separator-dark: #54545899;
+    }
+
+    @variant light {
+      --background: var(--background-light);
+      --foreground: var(--foreground-light);
+      --surface: var(--surface-light);
+      --surface-secondary: var(--surface-secondary-light);
+      --surface-tertiary: var(--surface-tertiary-light);
+      --overlay: var(--overlay-light);
+      --muted: var(--muted-light);
+      --default: var(--default-light);
+      --default-foreground: var(--default-foreground-light);
+      --accent: var(--accent-light);
+      --accent-foreground: var(--accent-foreground-light);
+      --field-background: var(--field-background-light);
+      --field-foreground: var(--foreground-light);
+      --border: var(--separator-light);
+      --separator: var(--separator-light);
+
+      --slip-paper: #fffffb;
+      --slip-ink: #14201a;
+      --slip-ink-secondary: #46524a;
+      --marker: #dff24a;
+      --on-marker: #14201a;
+    }
+
+    @variant dark {
+      --background: var(--background-dark);
+      --foreground: var(--foreground-dark);
+      --surface: var(--surface-dark);
+      --surface-secondary: var(--surface-secondary-dark);
+      --surface-tertiary: var(--surface-tertiary-dark);
+      --overlay: var(--overlay-dark);
+      --muted: var(--muted-dark);
+      --default: var(--default-dark);
+      --default-foreground: var(--default-foreground-dark);
+      --accent: var(--accent-dark);
+      --accent-foreground: var(--accent-foreground-dark);
+      --field-background: var(--field-background-dark);
+      --field-foreground: var(--foreground-dark);
+      --border: var(--separator-dark);
+      --separator: var(--separator-dark);
+
+      --slip-paper: #1a211c;
+      --slip-ink: #eef3e9;
+      --slip-ink-secondary: #b9c4b8;
+      --marker: #dff24a;
+      --on-marker: #14201a;
+    }
+  }
+}
+
+@theme inline {
+  --color-slip-paper: var(--slip-paper);
+  --color-slip-ink: var(--slip-ink);
+  --color-slip-ink-secondary: var(--slip-ink-secondary);
+  --color-marker: var(--marker);
+  --color-on-marker: var(--on-marker);
+}

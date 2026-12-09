@@ -1,0 +1,7 @@
+{
+  "displayName": "Scanner",
+  "slug": "scanner",
+  "scheme": "scanner",
+  "iosBundleIdentifier": "dev.scanner.app",
+  "androidPackage": "dev.scanner.app"
+}
