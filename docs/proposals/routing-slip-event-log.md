@@ -1,6 +1,6 @@
 # Proposal: an event log for the routing slip
 
-Status: proposal. This document does not change the v1 spec. The team must approve it before the storage work starts.
+Status: approved by the owner on 2026-12-09, with the decisions at the end of this document. This document does not change the v1 spec.
 
 ## Problem
 
@@ -65,11 +65,13 @@ The slip reads all events of one document and sorts them by `occurred_at`. Each 
 
 The first version of this logic is in `apps/mobile/src/library/domain/routing-slip.ts`, with sample data in place of the tables.
 
-## Open questions
+## Decisions
 
-1. Does a failed export get an event, so that the slip can show it?
-2. Does a second export to the same route add a second step, or replace the first one on the slip?
-3. Does the slip show the year when an event is not in the current year?
-4. Is a change of a document (crop, sign, added text) an event?
-5. Does `documents.route_id` hold the last route only, when a document goes to two routes?
-6. Does the line "No company server saw this scan." stay the same for each route kind?
+The owner made these decisions on 2026-12-09.
+
+1. A failed export writes no event. The export queue holds it, and the Document screen shows it from the queue with a Retry action. The slip shows only completed steps.
+2. Each send writes one `exported` event and is one step on the slip. This is also true for a second send to the same route.
+3. A step shows the year only when the event is not in the current year, for example "2 Dec 2025, 00:01".
+4. A change of a document (crop, filter, signature, added text) is not an event.
+5. `documents.route_id` holds the route of the last send only. The slip shows all routes.
+6. The line at the end of the slip is a statement that the app can prove. With no `exported` event: "This scan did not leave this phone." With one or more: "The app sent this scan only to the routes above." The app cannot know who operates the host of a route, thus it makes no statement about company servers.
