@@ -1,0 +1,11 @@
+node_modules/
+.expo/
+ios/
+android/
+dist/
+.kotlin/
+.metro-health-check*
+expo-env.d.ts
+*.tsbuildinfo
+.DS_Store
+.env*.local

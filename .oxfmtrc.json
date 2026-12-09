@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "sortImports": true,
+  "ignorePatterns": [
+    ".claude/",
+    "odd/",
+    "**/*.icon/",
+    "**/ios/",
+    "**/android/",
+    "**/.expo/",
+    "**/node_modules/",
+    "bun.lock",
+    "**/uniwind-types.d.ts",
+    "**/expo-env.d.ts"
+  ]
+}

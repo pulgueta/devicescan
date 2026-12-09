@@ -1,0 +1,7 @@
+telemetry = false
+
+[install]
+linker = "hoisted"
+
+[test]
+root = "apps/mobile/src"

@@ -1,0 +1,121 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "import", "react", "promise"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error"
+  },
+  "options": {
+    "typeAware": true
+  },
+  "ignorePatterns": [".claude/**", "**/uniwind-types.d.ts"],
+  "rules": {
+    "eqeqeq": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "react-native",
+            "importNames": ["StyleSheet"],
+            "message": "Do not use StyleSheet. Use className with theme tokens. Refer to ARCHITECTURE.md."
+          }
+        ]
+      }
+    ],
+    "import/no-cycle": "error",
+    "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }],
+    "react/exhaustive-deps": "error",
+    "react/forbid-component-props": [
+      "error",
+      {
+        "forbid": [
+          {
+            "propName": "style",
+            "message": "Do not use inline styles. Use className with theme tokens. Refer to ARCHITECTURE.md."
+          }
+        ]
+      }
+    ],
+    "react/react-in-jsx-scope": "off",
+    "react/rules-of-hooks": "error",
+    "typescript/consistent-type-imports": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/no-unnecessary-condition": "error",
+    "typescript/switch-exhaustiveness-check": "error",
+    "unicorn/filename-case": ["error", { "case": "kebabCase" }]
+  },
+  "overrides": [
+    {
+      "files": ["apps/mobile/src/*/domain/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "react",
+                  "react/**",
+                  "react-native*",
+                  "react-native*/**",
+                  "expo*",
+                  "expo*/**",
+                  "@expo/**",
+                  "heroui-native",
+                  "heroui-native/**",
+                  "uniwind",
+                  "uniwind/**"
+                ],
+                "message": "Domain code must not import React, React Native, Expo, HeroUI Native or Uniwind."
+              },
+              {
+                "group": [
+                  "**/application",
+                  "**/application/**",
+                  "**/infrastructure",
+                  "**/infrastructure/**",
+                  "**/ui",
+                  "**/ui/**"
+                ],
+                "message": "Domain code must not import the application, infrastructure or ui layer."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/mobile/src/*/application/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "react-native*",
+                  "react-native*/**",
+                  "expo*",
+                  "expo*/**",
+                  "@expo/**",
+                  "heroui-native",
+                  "heroui-native/**",
+                  "uniwind",
+                  "uniwind/**"
+                ],
+                "message": "Application code must not import React Native, Expo, HeroUI Native or Uniwind."
+              },
+              {
+                "group": ["**/infrastructure", "**/infrastructure/**", "**/ui", "**/ui/**"],
+                "message": "Application code must not import the infrastructure or ui layer."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
