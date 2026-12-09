@@ -1,6 +1,18 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 
-import { getDocument, getScanDestination, listRows } from "./composition-root";
+// The composition root imports native modules that do not load in Bun. These tests do not use them.
+const notInBun = () => {
+  throw new Error("This native module is not available in Bun.");
+};
+void mock.module("expo-crypto", () => ({ getRandomBytesAsync: notInBun }));
+void mock.module("expo-file-system", () => ({ File: notInBun, FileMode: {} }));
+void mock.module("expo-secure-store", () => ({ getItemAsync: notInBun, setItemAsync: notInBun }));
+void mock.module("expo-sqlite", () => ({
+  defaultDatabaseDirectory: "",
+  deleteDatabaseAsync: notInBun,
+  openDatabaseAsync: notInBun,
+}));
+const { getDocument, getScanDestination, listRows } = await import("./composition-root");
 
 describe("the app with the sample data", () => {
   test("shows the library of the design definition", async () => {

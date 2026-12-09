@@ -7,6 +7,11 @@ import {
   sampleDocumentEventLog,
   sampleDocumentRepository,
 } from "@/library/infrastructure/sample-library";
+import { getDatabaseKey } from "@/security/application/database-key";
+import { runStorageCheck } from "@/security/application/storage-check";
+import { randomBytes } from "@/security/infrastructure/random-bytes";
+import { secureKeyStore } from "@/security/infrastructure/secure-key-store";
+import { storageCheckDatabase } from "@/security/infrastructure/storage-check-database";
 
 // The one place that connects the adapters to the use cases. The UI imports only from this file
 // and from the application layer.
@@ -27,4 +32,9 @@ export function getDocument(id: string) {
 
 export function getScanDestination() {
   return getScanDestinationLine(deps.routes);
+}
+
+export async function checkStorage() {
+  const key = await getDatabaseKey({ keyStore: secureKeyStore, randomBytes });
+  return runStorageCheck({ ...storageCheckDatabase, now: () => performance.now() }, key);
 }

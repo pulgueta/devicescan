@@ -24,7 +24,7 @@ Each feature is a folder in `apps/mobile/src`.
 | `settings` | User preferences.                                            |
 | `shared`   | Code that two or more features use. It has no feature logic. |
 
-A folder exists only when it has code. Do not make empty folders. The modules that have code now are `capture`, `library`, `export` and `shared`.
+A folder exists only when it has code. Do not make empty folders. The modules that have code now are `capture`, `library`, `export`, `security` and `shared`.
 
 ## Folder rule
 
@@ -58,6 +58,12 @@ Oxlint enforces the rules for `domain` and `application` with `no-restricted-imp
 `apps/mobile/src/composition-root.ts` is the one place that selects the adapters. It exports one function for each use case that a screen needs. There is no dependency injection framework. At this time the adapters are in-memory sample data: `library/infrastructure/sample-library.ts` and `export/infrastructure/sample-routes.ts`. To connect real storage, write an adapter for each port and change only this file.
 
 The composition root also supplies the local time offset of the device. Application code does not read the time zone, thus the tests give the same result in each time zone.
+
+## Encrypted database
+
+The app database is a SQLCipher database with FTS5. The `expo-sqlite` config plugin in `apps/mobile/app.config.ts` turns on the two options. `security/application/database-key.ts` gives the database key: 256 random bits that the app makes on first use and keeps in the iOS Keychain or the Android Keystore with `expo-secure-store`. `shared/infrastructure/encrypted-database.ts` opens a database with this key and fails with a clear error when the key is wrong.
+
+The development screen `devicescan://dev/storage-check` proves the encryption, FTS5 and the search speed on a device. It writes its result to the Metro log in a line that starts with `STORAGE_CHECK`.
 
 ## Document event log
 
