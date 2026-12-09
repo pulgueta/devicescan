@@ -21,15 +21,17 @@ The app runs on iOS 17 or later and on Android 10 (API 29) or later.
 
 Run these commands from the repository root.
 
-| Command                | Function                                           |
-| ---------------------- | -------------------------------------------------- |
-| `bun install`          | Installs the dependencies of all workspaces.       |
-| `bun run lint`         | Examines the code with Oxlint.                     |
-| `bun run format`       | Formats the files with Oxfmt.                      |
-| `bun run format:check` | Makes sure that the files have the correct format. |
-| `bun run typecheck`    | Examines the types with TypeScript.                |
-| `bun run test`         | Runs the domain tests with `bun test`.             |
-| `bun run accuracy`     | Measures the edge accuracy on the test set.        |
+| Command                                        | Function                                               |
+| ---------------------------------------------- | ------------------------------------------------------ |
+| `bun install`                                  | Installs the dependencies of all workspaces.           |
+| `bun run lint`                                 | Examines the code with Oxlint.                         |
+| `bun run format`                               | Formats the files with Oxfmt.                          |
+| `bun run format:check`                         | Makes sure that the files have the correct format.     |
+| `bun run typecheck`                            | Examines the types with TypeScript.                    |
+| `bun run test`                                 | Runs the domain tests with `bun test`.                 |
+| `bun run accuracy`                             | Measures the edge accuracy on the test set.            |
+| `bun run check:apk <file.apk>`                 | Fails when the APK has a proprietary class or library. |
+| `bun run compare:apk <first.apk> <second.apk>` | Compares two APK files entry by entry.                 |
 
 Run these commands from `apps/mobile`.
 
@@ -45,6 +47,26 @@ Run these commands from `apps/mobile`.
 
 The app uses development builds. It does not run in Expo Go.
 
+## Android release build
+
+The release build compiles all Expo modules from source (`expo.autolinking.android.buildFromSource` in `apps/mobile/package.json`), as F-Droid requires. The debug build uses the same setting. The config plugin `apps/mobile/plugins/with-reproducible-android.js` removes the parts of the build that change with the build computer.
+
+Make the release APK from `apps/mobile`:
+
+```sh
+bun run x expo prebuild --platform android --clean
+cd android && ./gradlew assembleRelease
+```
+
+The APK is `android/app/build/outputs/apk/release/app-release.apk`. The Expo template signs it with the debug key. Then run the two checks from the repository root:
+
+```sh
+bun run check:apk apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+bun run compare:apk <first.apk> <second.apk>
+```
+
+`check:apk` gives exit code 1 when it finds Google Play Services, Firebase, ML Kit, Play Core, Install Referrer or Data Transport classes, or ML Kit libraries and models. `compare:apk` gives exit code 1 when the content of two builds is different. `fdroid/README.md` tells how to do the reproducible build proof.
+
 ## Repository layout
 
 ```
@@ -52,6 +74,8 @@ apps/
   mobile/    The Expo app for iOS and Android.
   web/       A placeholder for the website.
 docs/        Proposals and screenshots.
+fdroid/      The draft F-Droid metadata and the build proof.
+scripts/     The APK checks (check:apk, compare:apk).
 brand.json   The store name, the display name and the app identifiers.
 PRIVACY.md   The privacy policy for the stores.
 DESIGN.md    The design definition and the colour values.

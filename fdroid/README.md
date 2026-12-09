@@ -1,0 +1,50 @@
+# F-Droid
+
+`com.pulgueta.devicescan.yml` is a draft of the F-Droid build metadata. It goes into a later merge request to [fdroiddata](https://gitlab.com/fdroid/fdroiddata) as `metadata/com.pulgueta.devicescan.yml`. The app build does not use this file.
+
+## Release configuration
+
+- `apps/mobile/package.json` sets `expo.autolinking.android.buildFromSource` to `[".*"]`. Gradle compiles each Expo module from source and does not use the prebuilt AAR files in `node_modules/*/local-maven-repo`. The F-Droid scanner removes these AAR files. The debug build uses the same setting, so each developer build and the F-Droid build compile the same code. Cost: a clean release build has 1,493 Gradle tasks in place of 1,035, and took 6 min 46 s in place of 5 min 58 s (+13 %, warm dependency cache). On this computer the APK is the same, byte for byte, with and without the setting.
+- `apps/mobile/plugins/with-reproducible-android.js` sets `reactNativeDevServerIp=localhost` (without it, the React Native Gradle plugin writes the IP address of the build computer into the package) and turns off the dependency information block (Google Play reads it, and it is encrypted, so it is not reproducible).
+- The release package does not contain the Expo development client. `expo-dev-launcher` and `expo-dev-menu` compile only an empty package class in a release build (`src/disableInRelease`). The Google Play Services and ML Kit libraries of the launcher are debug dependencies only.
+
+## What is proved
+
+Proved on 2026-12-09 on macOS on Apple silicon (arm64), Gradle 9.4.1, NDK 27.1.12297006, JDK 25 with the JDK 17 toolchain:
+
+- Two release builds from a clean state (no `android` folder, no native `build` or `.cxx` folders, no Gradle build cache, no configuration cache) give the same APK file, byte for byte. Each package has the four default ABIs (`armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64`), 1,335 entries and 137 MB. The Expo template signs the release package with the debug key. The signature is the same because the key and the content are the same.
+- `bun run check:apk` finds 0 proprietary classes, libraries and model files in the release package. In a debug package it finds 3,648 (3,089 Google Play Services classes, 269 Data Transport, 203 ML Kit, 83 Firebase, `libbarhopper_v3.so` and 3 ML Kit model files), all from the development launcher.
+
+## What is not proved
+
+- A build on the F-Droid build server (Debian, x86_64). NDK output is different on macOS and on Linux, so the APK from this computer is not the APK that F-Droid makes. The Linux container build is a later step.
+- The F-Droid scanner and `fdroid build` with this metadata. The `scanignore` and `scandelete` entries follow other Expo apps in fdroiddata; they are not tested.
+- The F-Droid policy names Node.js, not Bun. If F-Droid refuses Bun, the recipe needs an npm lock file.
+- `commit: v0.1.0` is a placeholder. No release tag exists.
+- The four ABIs give a large package. The decision for one APK for each ABI comes with the first release.
+
+## Do the checks again
+
+From the repository root:
+
+```sh
+# 1. Clean state.
+rm -rf apps/mobile/android
+find node_modules packages -maxdepth 6 \( -name .cxx -o -name build \) -type d -path '*/android/*' -prune -exec rm -rf {} +
+
+# 2. Release build.
+cd apps/mobile
+bun run x expo prebuild --platform android --clean
+cd android
+./gradlew assembleRelease --no-build-cache --no-configuration-cache
+cp app/build/outputs/apk/release/app-release.apk /tmp/release-1.apk
+cd ../../..
+
+# 3. Do steps 1 and 2 again, and copy the APK to /tmp/release-2.apk.
+
+# 4. The checks.
+bun run check:apk /tmp/release-1.apk
+bun run compare:apk /tmp/release-1.apk /tmp/release-2.apk
+```
+
+`check:apk` gives exit code 0 when it finds nothing and 1 when it finds a proprietary class or library. `compare:apk` compares the entry names and a SHA-256 of each uncompressed entry. It shows the JAR signature files (`META-INF/*.SF`, `*.RSA`, `MANIFEST.MF`) separately and gives exit code 1 when the content is different.

@@ -1,0 +1,56 @@
+# DRAFT for a later merge request to fdroiddata (metadata/com.pulgueta.devicescan.yml).
+# The app build does not use this file. Refer to fdroid/README.md for what is proved and what is not.
+Categories:
+  - Camera
+  - Graphics
+License: MIT
+SourceCode: https://github.com/pulgueta/devicescan
+IssueTracker: https://github.com/pulgueta/devicescan/issues
+
+AutoName: DeviceScan
+
+RepoType: git
+Repo: https://github.com/pulgueta/devicescan.git
+
+Builds:
+  - versionName: 0.1.0
+    versionCode: 1
+    # TODO(owner): the release tag, for example v0.1.0. No release tag exists yet.
+    commit: v0.1.0
+    # fdroidserver requires the subdir after the checkout. apps/mobile/android is made by
+    # `expo prebuild`, so the subdir is the app folder, and `build` and `output` give the Gradle step.
+    subdir: apps/mobile
+    sudo:
+      - apt-get update
+      - apt-get install -y unzip
+      # Bun 1.4.4 from the official release. The SHA-256 is the value in the official
+      # SHASUMS256.txt of the release (examined on 2026-12-09).
+      - curl -fsSL -o /tmp/bun-linux-x64.zip https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-linux-x64.zip
+      - echo 'bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c  /tmp/bun-linux-x64.zip' | sha256sum -c -
+      - unzip -q /tmp/bun-linux-x64.zip -d /opt
+      - install -m 755 /opt/bun-linux-x64/bun /usr/local/bin/bun
+    init: cd ../.. && bun install --frozen-lockfile
+    output: android/app/build/outputs/apk/release/app-release-unsigned.apk
+    prebuild:
+      - bun run x expo prebuild --platform android --no-install
+      # fdroidserver removes signing configurations before prebuild, but expo prebuild makes the
+      # Android project after that. The Expo template signs the release build with the debug key.
+      - sed -i -e '/signingConfig signingConfigs.debug/d' android/app/build.gradle
+    build: cd android && gradle assembleRelease
+    scanignore:
+      # The JavaScript bundle compiler of React Native. The build runs it on the build server.
+      - node_modules/hermes-compiler/hermesc
+      # The development launcher refers to Google Play Services and ML Kit in its Gradle file.
+      # It is a debug dependency only; the release package does not contain it (`bun run check:apk`).
+      - node_modules/expo-dev-launcher
+    scandelete:
+      # Prebuilt libraries in node_modules, for example the Expo module AAR files in
+      # local-maven-repo. The app builds all Expo modules from source
+      # (expo.autolinking.android.buildFromSource in apps/mobile/package.json).
+      - node_modules
+    ndk: 27.1.12297006
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 0.1.0
+CurrentVersionCode: 1
