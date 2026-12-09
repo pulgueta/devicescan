@@ -55,11 +55,11 @@ The parent asks one question at a time. An answer is recorded here and in the do
 
 ## Tasks
 
-- [ ] T1 Encrypted database proof. Route: delegated writer (2+ non-trivial files, native configuration). Test first for the key use case. Checks: root lint, format check, type check, tests; Expo Doctor; iOS and Android builds; the storage check passes on the two devices.
+- [x] T1 Encrypted database proof. Done. Commits e893dda, a9c20e1, c08b52b. Route: delegated writer (2+ non-trivial files, native configuration). Test first for the key use case. Checks: root lint, format check, type check, tests; Expo Doctor; iOS and Android builds; the storage check passes on the two devices.
 - [ ] T2 Nitro image pipeline spike. Route: delegated writer. Checks: root checks; C++ core tests; builds on the two systems; time for one full-resolution page on each device.
 - [ ] T3 F-Droid build proof. Route: delegated writer. Checks: two clean release builds give the same APK content; a scan finds no Google Play Services class; draft metadata.
 - [ ] T4 Test set (F41): format, measure, runner, and the FairScan photos with marked corners. Route: delegated writer. Test first for the measure. The FairScan files keep their licence (CC BY-NC-SA 4.0) in their own folder, with attribution, and never go into the app bundle.
-- [ ] T5 Apply the owner decisions: the year on a slip step (Q3), the line at the end of the slip (Q6), the minimum OS versions (Q8). Route: parent inline after T1 (small, understood changes). Test first for Q3 and Q6.
+- [x] T5 Apply the owner decisions. Done. Commit 6a2f8ad and the minimum OS commit. Scope: the year on a slip step (Q3), the line at the end of the slip (Q6), the minimum OS versions (Q8). Route: parent inline after T1 (small, understood changes). Test first for Q3 and Q6.
 - [ ] T6 Gate check and report. Route: parent.
 
 ## Acceptance criteria
@@ -72,8 +72,43 @@ The parent asks one question at a time. An answer is recorded here and in the do
 
 ## Progress and evidence
 
-(Updated after each task.)
+### T1 Encrypted database proof (2026-12-09)
+
+Route: delegated writer (Claude Opus 5.5; the Codex provider had no quota). Independent check: one read-only reviewer (Claude Opus 5.5), because the risk assessment was `high` (untracked files, not assessable). Parent: spot check and device check.
+
+Answer to the spec question: `expo-sqlite` 58.0.18 with `useSQLCipher` and `enableFTS` gives SQLCipher 4.17.0 with FTS5 on iOS and Android. `op-sqlite` is not necessary.
+
+| Check | iOS Simulator (iPhone 18 Pro, iOS 27.0) | Android Emulator (Pixel 10 Pro, Android 17.0) |
+| --- | --- | --- |
+| Opens with the key | Pass, SQLCipher 4.17.0 community | Pass, SQLCipher 4.17.0 community |
+| Makes an FTS5 table | Pass | Pass |
+| Finds 100 of 1,000 documents | Pass, 1 ms | Pass, 7 ms |
+| Refuses a wrong key | Pass, "Error code 26: file is not a database" | Pass, same error |
+| File is not plain SQLite | Pass | Pass |
+
+These are the parent runs after the review corrections. The devices are a simulator and an emulator, not physical phones.
+
+Review result: no blocking defect. Corrected: each open gets its own connection (a cached open connection ignores a new key); one key request for each key store (two callers could make two keys); the check screen shows a failed run; the file check needs 16 bytes; the wrong-key check passes only for the SQLite error; `expo-file-system` is declared. Not done: a unit test for `encrypted-database.ts` (its module mock can conflict with the mock in `composition-root.test.ts`; the device check covers the code).
+
+Facts for later tasks:
+
+- Android links a prebuilt `libcrypto.so` from the Maven artifact `io.github.ronickg:openssl:3.3.2-1`. T3 must replace it with a build from source, or the F-Droid build fails.
+- `withExclusiveTransactionAsync()` opens a connection without the key. Do not use it with the encrypted database.
+- `expo prebuild --clean` removes `android/local.properties`. An Android build from a shell needs `ANDROID_HOME`.
+- Open for M1: the access level of the key in the system key store, and what a system backup does with the database.
+
+### T5 Owner decisions (2026-12-09)
+
+Route: parent inline. Test first for Q3 and Q6 (failing tests seen, then 67 pass).
+
+- Q3: `formatDay` adds the year when it is not the current year. The use case gets the time from a `now` port.
+- Q6: the use case gives `closingLine`. Device check: "The app sent this scan only to the routes above." for the electricity bill and "This scan did not leave this phone." for the passport, on the two devices.
+- Q8: `ios.deploymentTarget` 17.0 and `android.minSdkVersion` 29. The two builds passed and the app starts on the two devices.
+
+Not changed: the date in the Library list has no year. Q3 was about the slip only.
+
+Root checks after T1 and T5: `bun run test` 67 pass, `bun run lint` no findings, `bun run typecheck` exit 0, `bun run format:check` pass. Expo Doctor 20/20.
 
 ## Next step
 
-T1.
+T2.
