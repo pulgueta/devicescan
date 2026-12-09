@@ -25,7 +25,12 @@
       }
     ],
     "import/no-cycle": "error",
-    "import/no-unassigned-import": ["error", { "allow": ["**/*.css"] }],
+    "import/no-unassigned-import": [
+      "error",
+      {
+        "allow": ["**/*.css"]
+      }
+    ],
     "react/exhaustive-deps": "error",
     "react/forbid-component-props": [
       "error",
@@ -45,7 +50,13 @@
     "typescript/no-non-null-assertion": "error",
     "typescript/no-unnecessary-condition": "error",
     "typescript/switch-exhaustiveness-check": "error",
-    "unicorn/filename-case": ["error", { "case": "kebabCase" }]
+    "unicorn/filename-case": [
+      "error",
+      {
+        "case": "kebabCase"
+      }
+    ],
+    "unicorn/no-array-sort": "off"
   },
   "overrides": [
     {
@@ -78,9 +89,10 @@
                   "**/infrastructure",
                   "**/infrastructure/**",
                   "**/ui",
-                  "**/ui/**"
+                  "**/ui/**",
+                  "**/composition-root"
                 ],
-                "message": "Domain code must not import the application, infrastructure or ui layer."
+                "message": "Domain code must not import the application, infrastructure or ui layer, or the composition root."
               }
             ]
           }
@@ -109,8 +121,68 @@
                 "message": "Application code must not import React Native, Expo, HeroUI Native or Uniwind."
               },
               {
-                "group": ["**/infrastructure", "**/infrastructure/**", "**/ui", "**/ui/**"],
-                "message": "Application code must not import the infrastructure or ui layer."
+                "group": [
+                  "**/infrastructure",
+                  "**/infrastructure/**",
+                  "**/ui",
+                  "**/ui/**",
+                  "**/composition-root"
+                ],
+                "message": "Application code must not import the infrastructure or ui layer, or the composition root."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/mobile/src/*/ui/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "react-native",
+                "importNames": ["StyleSheet"],
+                "message": "Do not use StyleSheet. Use className with theme tokens. Refer to ARCHITECTURE.md."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["**/infrastructure", "**/infrastructure/**"],
+                "message": "UI code must not import the infrastructure layer. Get data from composition-root.ts."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/mobile/src/app/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "react-native",
+                "importNames": ["StyleSheet"],
+                "message": "Do not use StyleSheet. Use className with theme tokens. Refer to ARCHITECTURE.md."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "**/domain",
+                  "**/domain/**",
+                  "**/application",
+                  "**/application/**",
+                  "**/infrastructure",
+                  "**/infrastructure/**",
+                  "**/composition-root"
+                ],
+                "message": "A route file must be thin. Import a screen from a ui folder."
               }
             ]
           }
