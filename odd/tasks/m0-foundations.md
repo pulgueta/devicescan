@@ -52,15 +52,17 @@ The parent asks one question at a time. An answer is recorded here and in the do
 | Q6 | Does the line "No company server saw this scan." stay the same for each route kind? | Slip text | No. Not sent: "This scan did not leave this phone." Sent: "The app sent this scan only to the routes above." |
 | Q7 | Where do the photos of the test set come from? | T4 | The FairScan dataset files go in the repository with their licence (CC BY-NC-SA 4.0). |
 | Q8 | Minimum OS versions: the Expo SDK 58 minimums, or higher? | App configuration | iOS 17 and Android 10 (API 29). |
+| Q9 | Does the library go into the system backups (iCloud, Google)? | Key store level, app configuration | No. The library stays out of system backups and the key stays on this phone. The app backup file (F14) is the one way to move a library. |
 
 ## Tasks
 
 - [x] T1 Encrypted database proof. Done. Commits e893dda, a9c20e1, c08b52b. Route: delegated writer (2+ non-trivial files, native configuration). Test first for the key use case. Checks: root lint, format check, type check, tests; Expo Doctor; iOS and Android builds; the storage check passes on the two devices.
-- [ ] T2 Nitro image pipeline spike. Route: delegated writer. Checks: root checks; C++ core tests; builds on the two systems; time for one full-resolution page on each device.
+- [x] T2 Nitro image pipeline spike. Done. Commits 2284963, f128651, c54e3ae. Route: delegated writer. Checks: root checks; C++ core tests; builds on the two systems; time for one full-resolution page on each device.
 - [ ] T3 F-Droid build proof. Route: delegated writer. Checks: two clean release builds give the same APK content; a scan finds no Google Play Services class; draft metadata.
 - [ ] T4 Test set (F41): format, measure, runner, and the FairScan photos with marked corners. Route: delegated writer. Test first for the measure. The FairScan files keep their licence (CC BY-NC-SA 4.0) in their own folder, with attribution, and never go into the app bundle.
-- [x] T5 Apply the owner decisions. Done. Commit 6a2f8ad and the minimum OS commit. Scope: the year on a slip step (Q3), the line at the end of the slip (Q6), the minimum OS versions (Q8). Route: parent inline after T1 (small, understood changes). Test first for Q3 and Q6.
+- [x] T5 Apply the owner decisions. Done. Commits 6a2f8ad and ed3a516. Scope: the year on a slip step (Q3), the line at the end of the slip (Q6), the minimum OS versions (Q8). Route: parent inline after T1 (small, understood changes). Test first for Q3 and Q6.
 - [ ] T6 Gate check and report. Route: parent.
+- [x] T7 Apply Q9. Done. Commit dce0005. Scope: a key store level that keeps the key on this phone, and `android.allowBackup` off. The iOS library folder leaves the backup in M1, when the folder exists. Route: parent inline (small, understood changes).
 
 ## Acceptance criteria
 
@@ -109,6 +111,55 @@ Not changed: the date in the Library list has no year. Q3 was about the slip onl
 
 Root checks after T1 and T5: `bun run test` 67 pass, `bun run lint` no findings, `bun run typecheck` exit 0, `bun run format:check` pass. Expo Doctor 20/20.
 
+### T2 Nitro image pipeline spike (2026-12-09)
+
+Route: delegated writer (Claude Opus 5.5), then one read-only reviewer (Claude Opus 5.5; the risk assessment was `high`, not assessable), then one writer for the corrections. Parent: spot checks, builds and device checks.
+
+Result: `packages/image-pipeline` is a Nitro Module (0.37.2) with a C++ core: decode JPEG, perspective correction, enhancement, encode JPEG (stb_image 2.34 and stb_image_write 1.19, source in the repository). The work runs off the JS thread. The development screen `devicescan://dev/pipeline-check` processes a generated 12-megapixel test photo 5 times.
+
+| One page, 3181 × 2634 px | iOS Simulator (iPhone 18 Pro, iOS 27.0) | Android Emulator (Pixel 10 Pro, Android 17.0) |
+| --- | --- | --- |
+| Total, median | 190 ms | 258 ms |
+| Total, maximum | 223 ms | 269 ms |
+| Decode, median | 52 ms | 78 ms |
+| Perspective, median | 62 ms | 81 ms |
+| Enhance, median | 26 ms | 31 ms |
+| Encode, median | 46 ms | 66 ms |
+| Limit 1,500 ms | Pass | Pass |
+
+These devices run on an Apple silicon computer. They are not mid-range phones, so these times do not prove the gate for a phone. The margin is large (about 6 times). The clock does not include edge detection, EXIF, or the wait for a thread.
+
+The storage check (T1) passes again on the two devices with these builds: 5 of 5.
+
+Review result: one blocking finding and five corrections, all corrected.
+
+- The check measured C++ without optimization (iOS Debug `-O0`: 2,187 ms). The package now uses `-O2` in each configuration (`ImagePipeline.podspec`, `android/CMakeLists.txt`).
+- Image size: the byte count uses 64 bits; an image or a page above 64 megapixels or below 1 pixel gives an error before memory is allocated.
+- Corners in mirrored order give an error. The order is top-left, top-right, bottom-right, bottom-left.
+- The Hybrid Object is made on first use, so a registration failure cannot stop the app at start.
+- Screen text corrected.
+
+Defect found on the device: the Android library `libImagePipeline.so` replaced `libimagepipeline.so` of Fresco in the package, because macOS ignores letter case. React Native could not load images. The library is now `libDeviceScanImagePipeline.so`.
+
+Root checks after T2: `bun run test` 75 pass, `bun run test:native` all checks pass, `bun run lint` no findings, `bun run typecheck` exit 0, `bun run format:check` pass.
+
+Open for M1 (not corrected in the spike):
+
+- No EXIF orientation. The stb decoder is not hardened for hostile files.
+- A thin grey line at the corrected edge. The enhancement makes large dark areas white.
+- The output file is not written with a temporary name and a rename.
+- The 64-megapixel limit refuses photos from 108-megapixel and 200-megapixel sensors at full size.
+- `android/build.gradle` of the package uses `react-native:+` (Nitro template). T3 must check this for a reproducible build.
+
+### T7 Backup decision Q9 (2026-12-09)
+
+Route: parent inline.
+
+- The key store writes the key with the level "after first unlock, this device only". iOS does not put the key in a backup or in iCloud Keychain. A job can read the key when the phone is locked after the first unlock. M3 (app lock) can make this level stricter.
+- `android.allowBackup` is off. The package manifest shows `allowBackup=false`.
+- Device check: after a reset of the simulator keychain, the app made a new key with the new level and the storage check passed 5 of 5 on iOS. The storage check passed 5 of 5 on Android with the new build.
+- Open for M1: exclude the iOS library folder from the backup when the folder exists.
+
 ## Next step
 
-T2.
+T3. A read-only research task collects the F-Droid rules and the prebuilt files in the build before the writer starts.
