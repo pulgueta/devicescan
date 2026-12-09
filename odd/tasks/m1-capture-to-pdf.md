@@ -1,0 +1,117 @@
+# m1-capture-to-pdf
+
+Locator: `odd/tasks/m1-capture-to-pdf.md`. Engram mirror: `odd/m1-capture-to-pdf/tasks`.
+
+## Objective
+
+Milestone M1 of the v1 spec, "Capture to PDF": a person takes or imports photos of a document, the app makes clean pages, and the person saves or shares a PDF. Features F01 to F09, F29, F34, F35, F36.
+
+## Problem and why
+
+After M0 the app has proofs, not a scanner: the Library shows sample data, the scan screen is static, and no page is stored. M1 gives the first complete use: capture, automatic processing, review, export. The storage schema comes first, because each later task writes documents, pages and events.
+
+## Scope
+
+In scope, with the acceptance text of the spec:
+
+| Feature | Acceptance (spec) |
+| --- | --- |
+| F01 Capture | "Outline updates at 15 fps or more. Auto-capture fires only when the outline is stable and sharp. The switch setting is kept between sessions." |
+| F02 Auto processing | "A full-resolution page is ready in 1.5 s or less on a mid-range phone. With no outline found, the app keeps the full photo and shows the manual crop." |
+| F03 Filters | "Changing a filter shows the result in 500 ms or less. Original keeps the unprocessed pixels." |
+| F04 Batch | "Undo is available for delete. Order in the strip equals order in the PDF." |
+| F05 Manual crop | "Corners snap to detected edges. The magnifier is available to the screen reader as an adjustable value." |
+| F06 Quality warning | "Warning text says what is wrong and what to do. The user can keep the page." |
+| F07 Import | "Imported images go through F02. Imported PDF pages keep their resolution." |
+| F08 Export | "With a target size, the output is equal to or less than the target, or the app says it cannot reach it. Export of 10 pages takes 5 s or less without OCR." |
+| F09 Share and save | "No storage permission on Android 10 and later. Works with Nextcloud as a document provider." |
+| F29 Shadow removal | "The page background is even on the shadow photos of the test set (F41). Text contrast does not decrease." |
+| F34 Capture controls | "The default lens is the main lens, not the ultra-wide lens. The lens choice is kept between sessions." |
+| F35 Keep the original | "A page edited 10 times has the same quality as a page edited once. Settings show the space that originals use and can delete them." |
+| F36 More filters | "The slider shows the result in 500 ms or less. The intensity is kept for each page." |
+
+Not in scope: OCR and search (M2), app lock and widgets (M3), tools and modes (M4), network targets (M5). The capture screen must not block F16 (spoken guidance, and the full flow with a screen reader only).
+
+Not planned yet: the spec asks for a test of `expo-widgets` on Android in M1. It is not in the feature list of M1; the parent decides at the gate (T18) if it moves to M3.
+
+## Constraints
+
+- The owner decisions of M0 stay in force (`odd/tasks/m0-foundations.md`, Q1 to Q11) and the approved storage proposal (`docs/proposals/routing-slip-event-log.md`).
+- Each new native package must pass `bun run check:apk` on a release package, and `expo.autolinking.android.buildFromSource` stays `[".*"]`.
+- No new permission except the camera. No network use. No model download in the base install except the edge detection model.
+- The encrypted database must not use `withExclusiveTransactionAsync()` (it opens a connection without the key).
+- Page files are encrypted from the first save, so that no migration is necessary later.
+- One writer at a time. The parent does the device checks.
+
+## Decisions
+
+| Decision | Result | Reason |
+| --- | --- | --- |
+| Delivery strategy | `exception-ok` | Same as M0: the owner pushes to `main` directly, and no pull request flow is in use. The forecast is approximately 7,000 changed lines in 18 tasks. |
+| Branch | `feat/m1-capture-to-pdf` from `feat/m0-foundations` (6137856) | M1 builds on unpublished M0 commits. M1 started while the Linux proof of M0 (T3 part 2) ran; the last M0 commits (the Linux result, the gate report) are also on this branch. |
+| Review switch | Off (global) | The parent does a spot check for each task, and uses an independent reviewer when the risk assessment is high. |
+| Order | Vertical slices | After the schema and the page store, the first slice gives a visible result: import one photo, corrected page, saved document in the Library. |
+
+## Technical unknowns (highest risk first)
+
+- U1 Edge detection on Android. The spec chose an own segmentation model (ExecuTorch in a Nitro frame processor) with a classic contour detector as the required fallback. Open: the training data (owner question Q12), the runtime, the release figure. First step: the classic C++ detector in `packages/image-pipeline`, measured with `bun run accuracy` (baseline 39.5 %).
+- U2 Camera library. The spec chose VisionCamera V5. Not installed; support for React Native 0.88 and the absence of ML Kit classes must be verified with a spike and `check:apk`.
+- U3 Edge detection on iOS: Apple Vision document segmentation (system framework).
+- U4 Pipeline additions: EXIF orientation, PNG, safe decoding, temporary file and rename, filters with intensity, blur and glare measures, shadow removal, large sensors (downscale in the pipeline, keep the original).
+- U5 PDF writer: own C++ writer in the pipeline; PDFs are made only at export.
+- U6 Page file encryption: AES-256-GCM with `react-native-quick-crypto` (spec). Not installed.
+- U7 PDF import: PDFKit on iOS and `PdfRenderer` on Android (system code) through a small Expo Module.
+
+## Owner questions
+
+The parent asks one question at a time. The numbers continue from M0.
+
+| ID | Question | Blocks | Answer |
+| --- | --- | --- | --- |
+| Q12 | What is the default title of a new document before automatic names (F33) exist? | T3 | Open |
+| Q13 | Which training data can the Android detection model use? (The FairScan photos are CC BY-NC-SA 4.0.) | T5, T7 | Open |
+| Q14 | Which modes does the camera show in M1? (`DESIGN.md` shows Document, ID card, Book, Receipts; F01 lists no modes.) | T6 | Open |
+| Q15 | What does "imported PDF pages keep their resolution" mean? | T16 | Open |
+
+## Tasks
+
+- [ ] T1 Storage schema v1 with migrations: `documents`, `pages`, `document_events`, `routes`, `settings`; SQLite adapters for the document repository and the event log; one transaction for an event and its column. Route: one writer. Test first: repository, append-only log, `route_id` rule. Device check: the schema on the two devices.
+- [ ] T2 Encrypted page store: AES-256-GCM files behind a port. Depends on T1. Route: one writer. Test first: wrong key, one nonce for each file. Device check.
+- [ ] T3 First vertical slice: import one photo, full-frame quadrilateral, processed page, saved document, visible in the Library with a thumbnail. Events `captured`, `processed`, `encrypted`. The composition root changes from sample data to SQLite. Depends on T1, T2, Q12. Route: one writer. Test first: the save-document use case. Device check.
+- [ ] T4 Pipeline hardening: EXIF, PNG, temporary file and rename, large-sensor limit and downscale. No dependency. Route: one writer. Test first: C++ host tests. Device check (time).
+- [ ] T5 Classic C++ edge detector and the host accuracy harness; the "no outline, show manual crop" flag (F02). Depends on T4, Q13. Route: one writer. Test first: synthetic quadrilaterals.
+- [ ] T6 Camera spike, then the capture screen: preview, shutter, torch, `check:apk`. Depends on T3, Q14. Route: one writer. No test first for the native and visual part (exception recorded here). Device check.
+- [ ] T7 Live outline at 15 fps or more, auto-capture with a stability rule, the kept switch; Vision on iOS; spoken state for the screen reader. Depends on T5, T6. Route: one writer. Test first: the stability rule. Device check.
+- [ ] T8 Batch and review: thumbnail strip, retake, rotate, delete with undo, reorder; the interrupted batch is kept. Depends on T7. Route: one writer. Test first: the batch reducer. Device check.
+- [ ] T9 Manual crop with magnifier, snap, and an adjustable value for the screen reader (F05). Depends on T8. Route: one writer. Test first: snap mathematics. Device check with VoiceOver and TalkBack.
+- [ ] T10 Filters (F03, F36) with intensity for each page; render again from the original (F35). Depends on T4, T8. Route: one writer. Test first: the 10-edit quality test. Device check (500 ms).
+- [ ] T11 PDF writer and export (F08): sizes, quality, target size, JPEG and PNG. Depends on T4. Route: one writer. Test first. Device check (10 pages in 5 s).
+- [ ] T12 Share and save (F09): share sheet, folder picker, last folder kept, temporary folder cleanup; the `exported` event only on success. Depends on T11. Route: one writer. Test first: the event rule. Device check (a document provider).
+- [ ] T13 Quality warning (F06): blur and glare measures, warning text. Depends on T4, T8. Route: one writer. Test first. Device check.
+- [ ] T14 Shadow removal (F29) with a switch for each page. Depends on T10. Route: one writer. Test first: an evenness measure on the shadow photos. Device check.
+- [ ] T15 Capture controls (F34): volume key, lens list (main lens by default, kept), automatic torch, timer. Depends on T7. Route: one writer. Test first: the lens choice. Device check (a physical phone for the volume key).
+- [ ] T16 Import from the photo library, files and PDF (F07). Depends on T3, Q15. Route: one writer. Test first. Device check.
+- [ ] T17 Settings: the space that originals use and a delete action (F35); confirm before unsaved pages are discarded. Depends on T10. Route: parent inline. Test first. Device check.
+- [ ] T18 M1 gate: accuracy figure, times on physical phones, `check:apk` on the release package, the flow with a screen reader. Route: parent.
+
+## Acceptance criteria
+
+- Each feature in the scope table meets its acceptance text, with the evidence recorded here.
+- `bun run accuracy` gives a figure for the Android detector and for the iOS detector, and the figure is in the gate report.
+- A release package passes `bun run check:apk` and `bun run compare:apk` (two builds).
+- Lint, format check, type check and tests pass from the root.
+- The release manifest has no permission except the camera.
+
+## Risks to the M0 results
+
+- F-Droid proof: a camera or model package can bring ML Kit or Google Play Services classes, or a binary from a repository that the policy does not permit. Check: `check:apk` in T6 and for each new native package.
+- Page time: detection, EXIF, encryption and the write of the original add to the 1.5 s. The M0 figures come from a simulator and an emulator. Check: a full capture-to-saved-page time, and a mid-range physical Android phone at T18.
+- Privacy: a package can add a permission or a download. Check: the permissions of the merged release manifest at each new dependency.
+
+## Progress and evidence
+
+No task is complete.
+
+## Next step
+
+T1 (writer). T4 can follow without an owner answer. Q12 is the first owner question.
