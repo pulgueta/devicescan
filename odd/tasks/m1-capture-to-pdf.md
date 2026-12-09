@@ -68,7 +68,7 @@ The parent asks one question at a time. The numbers continue from M0.
 
 | ID | Question | Blocks | Answer |
 | --- | --- | --- | --- |
-| Q12 | What is the default title of a new document before automatic names (F33) exist? | T3 | Open |
+| Q12 | What is the default title of a new document before automatic names (F33) exist? | T3 | The date and time, for example "Scan 9 Dec 2026, 14:02". The person can rename it. Answered 2026-12-09. |
 | Q13 | Which training data can the Android detection model use? (The FairScan photos are CC BY-NC-SA 4.0.) | T5, T7 | Open |
 | Q14 | Which modes does the camera show in M1? (`DESIGN.md` shows Document, ID card, Book, Receipts; F01 lists no modes.) | T6 | Open |
 | Q15 | What does "imported PDF pages keep their resolution" mean? | T16 | Open |
