@@ -64,7 +64,18 @@ Use the real system components and materials. Do not imitate them.
 | ---- | --------- | -------------- |
 | Tint | `#1d7a45` | `#4cc27a`      |
 
-Backgrounds, grouped list surfaces and labels on iOS use the system values.
+Backgrounds, grouped list surfaces and labels on iOS use the system values, with one exception: secondary text in the light scheme uses the secondary label colour at 80% opacity (`#3c3c43cc`), not 60%. The 60% value gives a contrast of approximately 3.4:1 on white, which is below WCAG AA.
+
+### Page and camera (same in the two schemes, added in the first round)
+
+The mockup gives no values for these. They are assumptions.
+
+| Token          | Value       | Use                                               |
+| -------------- | ----------- | ------------------------------------------------- |
+| Page           | `#fffffb`   | A scanned page and its thumbnail                  |
+| Camera         | `#0b0f0c`   | Background of the Scan screen                     |
+| On camera      | `#ffffff`   | Text and icons on the camera image                |
+| Camera control | `#ffffff2e` | Background of a round control on the camera image |
 
 ## Screens
 

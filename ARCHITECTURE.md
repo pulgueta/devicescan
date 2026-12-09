@@ -24,7 +24,7 @@ Each feature is a folder in `apps/mobile/src`.
 | `settings` | User preferences.                                            |
 | `shared`   | Code that two or more features use. It has no feature logic. |
 
-A folder exists only when it has code. Do not make empty folders.
+A folder exists only when it has code. Do not make empty folders. The modules that have code now are `capture`, `library`, `export` and `shared`.
 
 ## Folder rule
 
@@ -37,18 +37,39 @@ apps/mobile/src/
     infrastructure/    Adapters for native modules and storage.
     ui/                Components and screen bodies.
   shared/ui/           Shared components and the theme.
+  composition-root.ts  Connects the adapters to the use cases.
   global.css           The theme tokens.
 ```
+
+A test file is adjacent to the code that it tests, with the name `<file>.test.ts`. `bun run test` runs all tests.
 
 ## Dependency rule
 
 - `domain` imports only domain code. It does not import React, React Native, Expo, HeroUI Native or Uniwind.
 - `application` imports `domain` and defines ports. It does not import React Native, Expo, HeroUI Native, Uniwind, `infrastructure` or `ui`.
 - `infrastructure` implements the ports.
-- `ui` calls `application`.
+- `ui` gets data only from `composition-root.ts`. It imports view-model types from `application`.
 - A route in `src/app` stays thin. It reads the route parameters and renders a screen from a feature.
 
 Oxlint enforces the rules for `domain` and `application` with `no-restricted-imports`. Refer to `.oxlintrc.json`.
+
+## Composition root
+
+`apps/mobile/src/composition-root.ts` is the one place that selects the adapters. It exports one function for each use case that a screen needs. There is no dependency injection framework. At this time the adapters are in-memory sample data: `library/infrastructure/sample-library.ts` and `export/infrastructure/sample-routes.ts`. To connect real storage, write an adapter for each port and change only this file.
+
+The composition root also supplies the local time offset of the device. Application code does not read the time zone, thus the tests give the same result in each time zone.
+
+## Document event log
+
+Each document has an append-only log of typed events: `captured`, `processed`, `encrypted` and `exported`. The types are in `library/domain/document-event.ts`. Only an `exported` event sends a document out of the phone.
+
+The routing slip on the Document screen reads only this log. `library/domain/routing-slip.ts` sorts the events by time and makes one step for each event. `library/application/document-detail.ts` makes the text of each step.
+
+The log is a proposal. It is not in the v1 spec. Refer to `docs/proposals/routing-slip-event-log.md` for the proposed tables and the open questions.
+
+## Runtime limits
+
+The app runs on Hermes. Hermes in React Native 0.88 does not have `Array.prototype.toSorted`. Use `.sort()` on a copy of the array. The Oxlint rule `unicorn/no-array-sort` is off for this reason.
 
 ## Styling rule
 
@@ -59,6 +80,7 @@ Oxlint enforces the rules for `domain` and `application` with `no-restricted-imp
 - Do not use arbitrary colour values such as `bg-[#fff]`.
 - Colours come only from the tokens in `apps/mobile/src/global.css`. `DESIGN.md` is the source of the values.
 - A native navigation prop that needs a colour value gets it from the theme with `useThemeColor` or `useCSSVariable`.
+- A system symbol gets its colour from a token with `ThemedSymbol` from `shared/ui` and `tintColorClassName="accent-<token>"`.
 - Native Material 3 and iOS system components are permitted outside HeroUI Native, for example the tab bar and the Android FAB.
 
 Oxlint enforces the first two rules. A review enforces the others.

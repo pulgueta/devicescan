@@ -6,7 +6,7 @@ A free, open-source document scanner for iOS and Android.
 - All processing occurs on the device.
 - The name `scanner` is a placeholder. `brand.json` holds the product name and the app identifiers.
 
-The project is at an early stage. The app shows the navigation shell and placeholder screens.
+The project is at an early stage. The app shows three screens (Library, Scan, Document) with sample data. It does not capture, read, encrypt or send documents yet.
 
 ## Requirements
 
@@ -48,6 +48,7 @@ The app uses development builds. It does not run in Expo Go.
 apps/
   mobile/    The Expo app for iOS and Android.
   web/       A placeholder for the website.
+docs/        Proposals and screenshots.
 brand.json   The product name and the app identifiers.
 DESIGN.md    The design definition and the colour values.
 ARCHITECTURE.md
