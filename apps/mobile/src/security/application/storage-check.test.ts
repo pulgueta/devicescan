@@ -1,6 +1,6 @@
-/// <reference types="bun-types/sqlite" />
-import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
+
+import { bunSqlDatabase } from "@/shared/test-support/bun-sql-database";
 
 import type { CheckDatabase, StorageCheckDeps } from "./storage-check";
 import { runStorageCheck } from "./storage-check";
@@ -8,18 +8,7 @@ import { runStorageCheck } from "./storage-check";
 const KEY = "ab".repeat(32);
 
 // bun:sqlite has FTS5 but no SQLCipher. Thus this stand-in shows the result for a plain database.
-function plainDatabase(): CheckDatabase {
-  const db = new Database(":memory:");
-  return {
-    execAsync: async (sql) => {
-      db.run(sql);
-    },
-    runAsync: async (sql, params) => db.query(sql).run(...params),
-    getAllAsync: async <T>(sql: string, params: (string | number)[]) =>
-      db.query<T, (string | number)[]>(sql).all(...params),
-    closeAsync: async () => db.close(),
-  };
-}
+const plainDatabase = bunSqlDatabase;
 
 function deps(overrides: Partial<StorageCheckDeps> = {}): StorageCheckDeps & { removed: number } {
   const result = {
@@ -32,6 +21,7 @@ function deps(overrides: Partial<StorageCheckDeps> = {}): StorageCheckDeps & { r
     remove: async () => {
       result.removed += 1;
     },
+    checkSchema: async () => ({ pass: true, value: "Version 1" }),
     now: () => 0,
     ...overrides,
   };
@@ -48,12 +38,13 @@ describe("runStorageCheck", () => {
       ["Opens with the key", false],
       ["Makes an FTS5 table", true],
       ["Finds 100 of 1,000 documents", true],
+      ["Schema version 1 stores a document, 2 pages and 3 events", true],
       ["Refuses a wrong key", true],
       ["File is not plain SQLite", false],
     ]);
     expect(items[0]?.value).toBe("No cipher version");
     expect(items[2]?.value).toBe("100 rows in 0 ms");
-    expect(items[4]?.value).toBe("53 51 4c 69 74 65 20 66 6f 72 6d 61 74 20 33 00");
+    expect(items[5]?.value).toBe("53 51 4c 69 74 65 20 66 6f 72 6d 61 74 20 33 00");
     expect(check.removed).toBe(2);
   });
 
@@ -71,7 +62,7 @@ describe("runStorageCheck", () => {
   test("fails the wrong-key item when the wrong key opens the database", async () => {
     const items = await runStorageCheck(deps({ open: async () => plainDatabase() }), KEY);
 
-    expect(items[3]).toEqual({ label: "Refuses a wrong key", pass: false, value: "Opened" });
+    expect(items[4]).toEqual({ label: "Refuses a wrong key", pass: false, value: "Opened" });
   });
 
   test("fails the wrong-key item when the open fails for a different reason", async () => {
@@ -89,7 +80,7 @@ describe("runStorageCheck", () => {
       KEY,
     );
 
-    expect(items[3]).toEqual({
+    expect(items[4]).toEqual({
       label: "Refuses a wrong key",
       pass: false,
       value: "database is locked",
@@ -107,8 +98,31 @@ describe("runStorageCheck", () => {
       KEY,
     );
 
-    expect(withEncryptedFile[4]?.pass).toBe(true);
-    expect(withEmptyFile[4]?.pass).toBe(false);
+    expect(withEncryptedFile[5]?.pass).toBe(true);
+    expect(withEmptyFile[5]?.pass).toBe(false);
+  });
+
+  test("runs the schema item on the open check database and shows its failure", async () => {
+    let opened: CheckDatabase | undefined;
+    const items = await runStorageCheck(
+      deps({
+        open: async () => {
+          opened = plainDatabase();
+          return opened;
+        },
+        checkSchema: async (db) => {
+          expect(db === opened).toBe(true);
+          throw new Error("Migration 1 failed.");
+        },
+      }),
+      KEY,
+    );
+
+    expect(items[3]).toEqual({
+      label: "Schema version 1 stores a document, 2 pages and 3 events",
+      pass: false,
+      value: "Migration 1 failed.",
+    });
   });
 
   test("stops after the first item when the database does not open", async () => {

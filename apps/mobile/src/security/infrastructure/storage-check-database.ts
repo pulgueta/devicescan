@@ -4,6 +4,7 @@ import { defaultDatabaseDirectory, deleteDatabaseAsync } from "expo-sqlite";
 import { openEncryptedDatabase } from "@/shared/infrastructure/encrypted-database";
 
 import type { StorageCheckDeps } from "../application/storage-check";
+import { checkSchema } from "./schema-check";
 
 const NAME = "storage-check.db";
 
@@ -25,4 +26,5 @@ export const storageCheckDatabase: Omit<StorageCheckDeps, "now"> = {
   remove: async () => {
     if (databaseFile().exists) await deleteDatabaseAsync(NAME);
   },
+  checkSchema,
 };

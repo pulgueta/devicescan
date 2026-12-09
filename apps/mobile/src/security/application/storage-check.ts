@@ -1,8 +1,7 @@
+import type { SqlDatabase } from "@/shared/application/sql-database";
+
 /** The part of a database connection that the storage check uses. */
-export type CheckDatabase = {
-  execAsync(sql: string): Promise<void>;
-  runAsync(sql: string, params: (string | number)[]): Promise<unknown>;
-  getAllAsync<T>(sql: string, params: (string | number)[]): Promise<T[]>;
+export type CheckDatabase = SqlDatabase & {
   closeAsync(): Promise<void>;
 };
 
@@ -13,6 +12,8 @@ export type StorageCheckDeps = {
   fileHeader(): Promise<Uint8Array>;
   /** Removes the check database file, if it exists. */
   remove(): Promise<void>;
+  /** Applies the app schema to the open check database, and stores and reads a sample document. */
+  checkSchema(db: SqlDatabase): Promise<Omit<StorageCheckItem, "label">>;
   /** Gives a time in milliseconds. */
   now(): number;
 };
@@ -26,6 +27,8 @@ export type StorageCheckItem = {
 const DOCUMENT_COUNT = 1000;
 const WORDS_PER_DOCUMENT = 200;
 const MAX_QUERY_MS = 200;
+// The app schema has a table with the name "documents". Thus the search table has another name.
+const SEARCH_TABLE = "search_check";
 // Each tenth document has this word. It is not in WORDS.
 const MARKER = "zephyr";
 const WRONG_KEY = "00".repeat(32);
@@ -88,8 +91,8 @@ function message(error: unknown): string {
 }
 
 /**
- * Proves on the device that the encrypted database works: SQLCipher, FTS5, search speed, a wrong
- * key and the file content. The check uses its own database file and removes it at the end.
+ * Proves on the device that the encrypted database works: SQLCipher, FTS5, search speed, the app
+ * schema with the storage adapters, a wrong key and the file content. The check uses its own database file and removes it at the end.
  */
 export async function runStorageCheck(
   deps: StorageCheckDeps,
@@ -121,7 +124,7 @@ export async function runStorageCheck(
   });
 
   await check("Makes an FTS5 table", async () => {
-    await db.execAsync("CREATE VIRTUAL TABLE documents USING fts5(title, tags, body)");
+    await db.execAsync(`CREATE VIRTUAL TABLE ${SEARCH_TABLE} USING fts5(title, tags, body)`);
     return { pass: true, value: "Done" };
   });
 
@@ -129,7 +132,7 @@ export async function runStorageCheck(
     // One statement inserts all documents. It is one call to the native module.
     const indexes = Array.from({ length: DOCUMENT_COUNT }, (_, position) => position + 1);
     await db.runAsync(
-      `INSERT INTO documents (rowid, title, tags, body) VALUES ${indexes.map(() => "(?, ?, ?, ?)").join(", ")}`,
+      `INSERT INTO ${SEARCH_TABLE} (rowid, title, tags, body) VALUES ${indexes.map(() => "(?, ?, ?, ?)").join(", ")}`,
       indexes.flatMap((index) => [
         index,
         `Document ${index}`,
@@ -140,7 +143,7 @@ export async function runStorageCheck(
 
     const start = deps.now();
     const rows = await db.getAllAsync<{ rowid: number }>(
-      "SELECT rowid FROM documents WHERE documents MATCH ?",
+      `SELECT rowid FROM ${SEARCH_TABLE} WHERE ${SEARCH_TABLE} MATCH ?`,
       [MARKER],
     );
     const ms = Math.round(deps.now() - start);
@@ -149,6 +152,10 @@ export async function runStorageCheck(
       rows.length === DOCUMENT_COUNT / 10 && rows.every((row) => row.rowid % 10 === 0);
     return { pass: expected && ms <= MAX_QUERY_MS, value: `${rows.length} rows in ${ms} ms` };
   });
+
+  await check("Schema version 1 stores a document, 2 pages and 3 events", () =>
+    deps.checkSchema(db),
+  );
 
   await db.closeAsync();
 
