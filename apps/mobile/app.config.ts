@@ -43,6 +43,8 @@ const config: ExpoConfig = {
         dark: { backgroundColor: "#0f1511" },
       },
     ],
+    // The release build gives the same APK content on each computer (F-Droid). See fdroid/README.md.
+    "./plugins/with-reproducible-android.js",
   ],
   experiments: {
     typedRoutes: true,
