@@ -218,6 +218,28 @@ Not proved yet (part 2): a build on Linux x86_64, the F-Droid scanner, and `fdro
 
 Effect on development: `reactNativeDevServerIp=localhost` also applies to debug builds. A physical Android phone connects to Metro through `adb reverse` (which `expo run:android` sets up), or the developer types the address in the development client.
 
+### T3 F-Droid build proof, part 2: Linux x86_64 (2026-12-09, not complete)
+
+Route: delegated verification task on a clone of commit 09efd06, in a Debian 13 container (linux/amd64 under Rosetta in OrbStack). Result: no Linux package. The work stopped two times because free disk space on the Mac went below 6 GB (the build data, and macOS swap up to 13.7 GB on the same disk). The task removed its containers, images and volumes.
+
+Proved:
+
+- The F-Droid build server uses Debian trixie with JDK 21, and Gradle JVM download is off. The React Native Gradle plugin and `expo-modules-core` ask for a JDK 17 toolchain, so the recipe must install JDK 17.
+- Expo autolinking runs `node` in the Gradle settings. The recipe must install Node.js (22.13 or later) in addition to Bun.
+- The F-Droid tools run the source scan after `prebuild`, so `node_modules` and the generated `android` folder exist at scan time.
+- `fdroid lint` refuses `cd dir && command` in a step, and `fdroid rewritemeta` removes all comments. The corrected draft (commit below) passes `fdroid lint` (only two false category messages from the temporary folder) and `rewritemeta` makes no change.
+- Bun 1.4.4 linux-x64 runs under emulation; its SHA-256 in the draft is correct.
+
+Not proved:
+
+- That two Linux builds give the same package, and that a Linux package is equal to the macOS package.
+- `check:apk` on a Linux package, the F-Droid scanner and `fdroid build`.
+- The JDK 17 line (from Debian bookworm) and the Node.js line of the corrected draft in a real `fdroid build`.
+
+Figures for the next attempt: one arm64-only build needs approximately 8 GB of disk at its peak; two builds one after the other need 10 to 12 GB free all the time, plus room for swap. The scripts and logs are in the session scratch folder `t3-linux/` (not durable).
+
+Owner question Q17 (open): where does the next attempt run (more free disk on this Mac, a Linux x86_64 computer, or GitHub Actions).
+
 ## Next step
 
-T3 part 2: the Linux x86_64 proof runs in a local container on a clone of commit 09efd06 (verification task at work). Then T6 (gate check and report). In parallel: a read-only plan proposal for M1.
+Q17 (where the Linux proof runs again). Then T3 part 2 again, then T6 (gate check and report). M1 continues in `odd/tasks/m1-capture-to-pdf.md`.
