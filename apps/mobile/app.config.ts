@@ -13,6 +13,7 @@ const config: ExpoConfig = {
   icon: "./assets/images/icon.png",
   ios: {
     bundleIdentifier: brand.iosBundleIdentifier,
+    deploymentTarget: "17.0",
     icon: "./assets/expo.icon",
   },
   android: {
@@ -27,6 +28,8 @@ const config: ExpoConfig = {
   },
   plugins: [
     "expo-router",
+    // Android 10. The iOS minimum is `ios.deploymentTarget`.
+    ["expo-build-properties", { android: { minSdkVersion: 29 } }],
     "expo-secure-store",
     ["expo-sqlite", { useSQLCipher: true, enableFTS: true }],
     [

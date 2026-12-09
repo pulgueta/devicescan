@@ -13,7 +13,9 @@ The project is at an early stage. The app shows three screens (Library, Scan, Do
 - Bun 1.4 or later.
 - Node.js 22.13 or later. The Expo CLI runs on Node.js.
 - iOS: Xcode 26.4 or later and CocoaPods.
-- Android: the Android SDK (platform 37, NDK 27.1) and a JDK that Gradle 9 can use. Gradle gets the JDK 17 toolchain for the build.
+- Android: the Android SDK (platform 37, NDK 27.1) and a JDK that Gradle 9 can use. Gradle gets the JDK 17 toolchain for the build. Set `ANDROID_HOME` to the SDK folder.
+
+The app runs on iOS 17 or later and on Android 10 (API 29) or later.
 
 ## Commands
 
