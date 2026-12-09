@@ -2,16 +2,19 @@ import "../global.css";
 import { Stack } from "expo-router";
 
 import { AppProviders } from "@/shared/ui/app-providers";
+import { useStatusBarStyle } from "@/shared/ui/use-status-bar-style";
 
 export default function RootLayout() {
+  const statusBarStyle = useStatusBarStyle();
+
   return (
     <AppProviders>
-      <Stack>
+      <Stack screenOptions={{ statusBarStyle }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen
           name="document/[id]"
           options={{
-            title: "Document",
+            title: "",
             headerBackButtonDisplayMode: "minimal",
             headerShadowVisible: false,
             headerTransparent: process.env.EXPO_OS === "ios",
@@ -19,7 +22,7 @@ export default function RootLayout() {
         />
         <Stack.Screen
           name="scan"
-          options={{ presentation: "fullScreenModal", headerShown: false }}
+          options={{ presentation: "fullScreenModal", headerShown: false, statusBarStyle: "light" }}
         />
       </Stack>
     </AppProviders>

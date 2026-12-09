@@ -8,6 +8,11 @@
  * loses its scheme. Thus each platform block sets a light value and a dark
  * value, and the scheme blocks select one of them.
  * The colour values come from DESIGN.md. Change them there first.
+ *
+ * Tokens that are not in DESIGN.md, with the same value in the two schemes:
+ * `page` is a scanned page (the light paper colour), and `camera`, `on-camera`
+ * and `camera-control` are for the Scan screen, where the camera image is the
+ * background in each scheme.
  */
 @layer theme {
   :root {
@@ -55,7 +60,7 @@
       --surface-tertiary-dark: #3a3a3c;
       --overlay-light: #ffffff; /* secondarySystemGroupedBackground, elevated */
       --overlay-dark: #2c2c2e;
-      --muted-light: #3c3c4399; /* secondaryLabel */
+      --muted-light: #3c3c43cc; /* secondaryLabel at 80% for WCAG AA contrast */
       --muted-dark: #ebebf599;
       --default-light: #e5e5ea; /* systemGray5 */
       --default-dark: #2c2c2e;
@@ -93,6 +98,10 @@
       --slip-ink-secondary: #46524a;
       --marker: #dff24a;
       --on-marker: #14201a;
+      --page: #fffffb;
+      --camera: #0b0f0c;
+      --on-camera: #ffffff;
+      --camera-control: #ffffff2e;
     }
 
     @variant dark {
@@ -117,6 +126,10 @@
       --slip-ink-secondary: #b9c4b8;
       --marker: #dff24a;
       --on-marker: #14201a;
+      --page: #fffffb;
+      --camera: #0b0f0c;
+      --on-camera: #ffffff;
+      --camera-control: #ffffff2e;
     }
   }
 }
@@ -127,4 +140,8 @@
   --color-slip-ink-secondary: var(--slip-ink-secondary);
   --color-marker: var(--marker);
   --color-on-marker: var(--on-marker);
+  --color-page: var(--page);
+  --color-camera: var(--camera);
+  --color-on-camera: var(--on-camera);
+  --color-camera-control: var(--camera-control);
 }
