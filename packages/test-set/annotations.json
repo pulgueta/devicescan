@@ -1,0 +1,1302 @@
+[
+  {
+    "path": "photos/fairscan/IMG_20250614_202917.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [117, 63],
+      [737, 11],
+      [762, 656],
+      [143, 649]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250614_204058.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [125.64, 298.39],
+      [593.82, 288.55],
+      [597, 651],
+      [146, 651]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250614_204311.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [171, 36],
+      [808, 133],
+      [700, 593],
+      [163, 485]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250614_205022.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [147, 226],
+      [800.64, 43.85],
+      [962, 587],
+      [213, 728]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250614_210955.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [46, 52],
+      [860, 93],
+      [777, 681],
+      [91, 617]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250614_211156.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [221, 321],
+      [742.3, 185.52],
+      [848.36, 629.45],
+      [289, 712]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250615_185252.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [53, 78],
+      [949, 41],
+      [972, 696],
+      [72, 701]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250615_191637.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [402, 231],
+      [938, 384],
+      [796, 697],
+      [318, 574]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250616_133207.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [204, 34],
+      [939, 173],
+      [934, 675],
+      [89, 568]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250616_133547.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [77, 206],
+      [762, 66],
+      [828, 611],
+      [208, 672]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250616_140259.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [72, 93],
+      [910, 22],
+      [933, 674],
+      [90, 660]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250616_144934.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [41.55, 80.97],
+      [892, 27],
+      [951, 646],
+      [50, 680]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250616_150052.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [110, 291],
+      [821, 40],
+      [965, 613],
+      [268, 737]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250616_150825.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [522, 19],
+      [853.67, 259],
+      [530, 743],
+      [149, 447]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250616_151210.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [71, 97],
+      [827, 61],
+      [837, 672],
+      [96, 673]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250616_152300.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [151.39, 224.91],
+      [622.61, 55.21],
+      [731, 421],
+      [278, 543]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250627_093354.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [103, 217],
+      [870, 52],
+      [936, 648],
+      [180.94, 712.03]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250627_163444.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [190.03, 45.36],
+      [777.91, 20.36],
+      [803.67, 616.2],
+      [213.52, 637.41]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250627_163920.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [187, 44],
+      [974.12, 76.42],
+      [895, 670],
+      [102, 577]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250627_163944.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [144, 288],
+      [766.55, 21.88],
+      [945, 468],
+      [334, 730]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250627_164209.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [79, 326],
+      [630, 334],
+      [625, 717],
+      [99, 696]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250627_210425.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [44, 59],
+      [931, 93],
+      [902, 463],
+      [76, 405]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250627_210501.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [76, 449],
+      [667, 350],
+      [702, 579],
+      [129, 690]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250627_210656.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [28, 233],
+      [899, 172],
+      [968, 537],
+      [75, 585]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250717_184358.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [230, 19],
+      [893, 146],
+      [752.06, 538.51],
+      [233, 410]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250717_184558.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [130.94, 114.3],
+      [801.39, 143.85],
+      [718, 716],
+      [124, 543]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250717_184712.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [130, 147],
+      [889, 148],
+      [998, 724],
+      [30, 730]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250717_201253.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [181, 72],
+      [700, 71],
+      [732, 404],
+      [66, 394]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250717_201457.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [549, 65],
+      [965, 103],
+      [949, 401],
+      [535, 384]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250717_201542.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [46, 35],
+      [840, 93],
+      [838.51, 616.58],
+      [37, 637]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250717_201627.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [84, 126],
+      [851, 120],
+      [803, 659],
+      [137, 596]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250717_202226.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [194, 91],
+      [460, 270],
+      [259, 569],
+      [21, 429]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250718_080532.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [337, 86],
+      [907, 121],
+      [939, 529],
+      [255, 468]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250718_080826.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [65, 140],
+      [498, 137],
+      [499, 458],
+      [93, 441]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/IMG_20250718_081554.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [79, 256],
+      [766, 26],
+      [920, 602],
+      [185, 731]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250802_154610473.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [278, 192],
+      [983, 190],
+      [1003, 696],
+      [268, 705]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250802_154644307.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [34, 177],
+      [576, 146],
+      [622, 909],
+      [76.93, 939.27]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250802_154711739.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [77, 145],
+      [612, 143],
+      [633, 933],
+      [57, 929]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250802_154742424.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [238, 62],
+      [721, 68],
+      [688, 752],
+      [219, 717]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250802_155724975.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [211, 114],
+      [726, 68],
+      [751, 442],
+      [233, 474]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250802_160219540.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [127, 111],
+      [932, 112],
+      [988, 676],
+      [119, 739]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250802_160241113.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [207, 123],
+      [704, 141],
+      [726, 849],
+      [194, 864]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250802_160354370.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [204, 253],
+      [684, 258],
+      [719, 958],
+      [200, 978]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250802_160456255.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [202, 100],
+      [722, 88],
+      [673, 826],
+      [162, 809]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250802_175940786.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [161, 49],
+      [961, 130],
+      [875, 645],
+      [142, 628]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250802_180035172.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [201, 286],
+      [572, 321],
+      [679, 884],
+      [184, 925]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250802_180137512.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [273, 153],
+      [784, 214],
+      [746, 602],
+      [129, 479]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250802_180157393.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [302, 293],
+      [825, 259],
+      [852, 713],
+      [193, 651]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250802_180249681.MP.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [262, 343],
+      [661, 349],
+      [723, 987],
+      [204, 974]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250805_151049424.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [193, 242],
+      [616, 195],
+      [634, 918],
+      [81, 863]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250805_151136421.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [66, 198],
+      [777, 80],
+      [870, 683],
+      [26, 712]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250805_151253391.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [102, 120],
+      [639, 61],
+      [730, 905],
+      [84, 910]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250805_151355497.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [183, 86],
+      [699, 162],
+      [630, 936],
+      [44, 857]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250805_151609339.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [213, 64],
+      [845, 252],
+      [802, 699],
+      [68, 604]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250805_151731737.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [116, 62],
+      [709, 74],
+      [663, 954],
+      [34, 898]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250805_151841469.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [124, 96],
+      [728, 151],
+      [600, 881],
+      [100, 881]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250805_152003143.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [226, 192],
+      [639, 217],
+      [640, 834],
+      [160, 805]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250805_152238299.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [125, 121],
+      [868, 103],
+      [897, 652],
+      [90, 655]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20250805_152811911.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [172, 67],
+      [923, 101],
+      [974, 663],
+      [80, 622]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251012_084226753.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [305, 75],
+      [661, 119],
+      [594, 646],
+      [222, 590]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251012_084657609.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [184, 107],
+      [587, 76],
+      [609, 702],
+      [176, 695]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251012_084742905.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [254, 184],
+      [743, 317],
+      [662, 669],
+      [132, 515]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251012_085110155.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [276, 218],
+      [843, 285],
+      [892, 685],
+      [224, 670]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251012_085238521.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [268, 153],
+      [779, 334],
+      [662, 707],
+      [110, 495]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251012_085308682.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [228, 121],
+      [813, 251],
+      [690, 728],
+      [70, 497]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251012_120223488.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [136, 101],
+      [871, 107],
+      [877.91, 559],
+      [116, 569]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251012_121208721.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [165, 201],
+      [875, 300],
+      [857, 566],
+      [123.36, 482.48]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251013_151129048.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [57, 370],
+      [553, 305],
+      [604, 664],
+      [86, 737]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251014_125835425.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [152, 320],
+      [490, 268],
+      [561, 873],
+      [129, 895]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251014_125938388.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [232, 106],
+      [599, 176],
+      [510, 767],
+      [104, 693]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251014_130736702.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [118, 262],
+      [514, 257],
+      [542, 884],
+      [117, 871]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251016_111123412.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [222, 320],
+      [839, 270],
+      [918, 702],
+      [211, 754]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251016_111255927.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [178, 207],
+      [944, 163],
+      [994, 726],
+      [119, 707]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251016_111406809.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [397, 319],
+      [758, 389],
+      [682, 1022],
+      [222, 883]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251016_111612970.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [78, 188],
+      [856, 217],
+      [873, 747],
+      [67, 710]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251018_135612333.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [236, 237],
+      [687, 284],
+      [705, 994],
+      [131, 989]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251018_135854581.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [142, 124],
+      [607, 122],
+      [706, 821],
+      [94, 848]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251018_141202799.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [293, 409],
+      [671, 389],
+      [708, 974],
+      [296, 944]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251018_141300711.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [471, 259],
+      [953, 280],
+      [938, 630],
+      [460, 578]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251018_145255978.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [230, 53],
+      [718, 149],
+      [585, 840],
+      [73, 751]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251018_145346377.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [162, 48],
+      [645, 86],
+      [612, 779],
+      [98, 739]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251018_145514974.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [338, 43],
+      [685, 190],
+      [669, 737],
+      [141, 634]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251019_060722348.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [60, 342],
+      [627, 256],
+      [727, 665],
+      [82, 761]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251019_075359662.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [157, 285],
+      [708, 284],
+      [726, 701],
+      [110, 701]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251019_080104912.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [81, 216],
+      [449, 209],
+      [465, 892],
+      [95, 903]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251019_080903141.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [377, 201],
+      [857, 289],
+      [824, 554],
+      [317, 455]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251019_082254399.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [20, 403],
+      [340, 287],
+      [517, 726],
+      [193, 861]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251019_082711433.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [381, 285],
+      [935, 282],
+      [976, 593],
+      [334, 563]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251019_083540436.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [46, 622],
+      [536, 549],
+      [580, 835],
+      [72, 895]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251019_083622881.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [168, 148],
+      [652, 130],
+      [669, 814],
+      [185, 827]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251019_165015326.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [157, 37],
+      [587, 66],
+      [579, 675],
+      [88, 658]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251020_112639882.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [446, 356],
+      [920, 380],
+      [918, 714],
+      [416, 652]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251020_113713810.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [258, 210],
+      [905, 293],
+      [896, 752],
+      [151, 643]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251020_114222685.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [317.3, 65.06],
+      [925, 70],
+      [926, 452],
+      [303, 424]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251026_135902033.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [112, 82],
+      [802, 92],
+      [798.74, 617.19],
+      [107.45, 610.52]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251026_135959651.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [93, 211],
+      [593.94, 230.94],
+      [566.35, 900.42],
+      [51, 878]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251026_140117939.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [108, 169],
+      [582.99, 216.04],
+      [519.35, 828.16],
+      [52, 780]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251026_143541534.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [241, 46],
+      [703, 80],
+      [653, 746],
+      [170, 701]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251026_143612630.jpg",
+    "category": "other",
+    "width": 1024,
+    "height": 768,
+    "corners": [
+      [210, 65],
+      [789, 210],
+      [694, 631],
+      [80, 475]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  },
+  {
+    "path": "photos/fairscan/PXL_20251026_143853014.jpg",
+    "category": "other",
+    "width": 768,
+    "height": 1024,
+    "corners": [
+      [3, 495],
+      [549, 250],
+      [734, 644],
+      [157, 901]
+    ],
+    "source": "FairScan dataset v2.1, val"
+  }
+]
