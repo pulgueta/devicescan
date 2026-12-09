@@ -6,16 +6,20 @@
   ],
   "scripts": {
     "accuracy": "bun packages/test-set/src/run-accuracy.ts",
+    "check:apk": "bun scripts/check-apk.ts",
+    "compare:apk": "bun scripts/compare-apk.ts",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint",
-    "test": "bun test --pass-with-no-tests && bun run --cwd packages/test-set test",
+    "test": "bun test --pass-with-no-tests && bun test ./scripts && bun run --cwd packages/test-set test",
     "test:native": "bun run --cwd packages/image-pipeline test:native",
-    "typecheck": "bun run --filter '*' typecheck"
+    "typecheck": "bun run --filter '*' typecheck && tsc -p scripts"
   },
   "devDependencies": {
+    "bun-types": "1.4.4",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",
-    "oxlint-tsgolint": "7.0.2009"
+    "oxlint-tsgolint": "7.0.2009",
+    "typescript": "~6.0.3"
   }
 }
