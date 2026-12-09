@@ -1,0 +1,132 @@
+import { describe, expect, test } from "bun:test";
+
+import type { Document } from "../domain/document";
+import type { DocumentEvent } from "../domain/document-event";
+import { getDocumentDetail } from "./document-detail";
+
+const bill: Document = {
+  id: "bill",
+  title: "Electricity bill",
+  docType: "receipt",
+  pageCount: 2,
+  createdAt: new Date("2026-12-01T13:02:00Z"),
+  routeId: "paperless",
+};
+
+const captured: DocumentEvent = {
+  kind: "captured",
+  documentId: "bill",
+  occurredAt: new Date("2026-12-01T13:02:00Z"),
+  pageCount: 2,
+};
+const processed: DocumentEvent = {
+  kind: "processed",
+  documentId: "bill",
+  occurredAt: new Date("2026-12-01T13:02:20Z"),
+  shadowsRemoved: true,
+  wordsFound: 412,
+};
+const encrypted: DocumentEvent = {
+  kind: "encrypted",
+  documentId: "bill",
+  occurredAt: new Date("2026-12-01T13:02:40Z"),
+};
+const exported: DocumentEvent = {
+  kind: "exported",
+  documentId: "bill",
+  occurredAt: new Date("2026-12-01T13:03:00Z"),
+  routeId: "paperless",
+  routeName: "Paperless-ngx",
+  host: "paperless.home",
+};
+
+function deps(events: DocumentEvent[], document: Document | null = bill) {
+  return {
+    documents: { list: async () => [], findById: async () => document },
+    events: { eventsFor: async () => events },
+    utcOffsetAt: () => 60,
+  };
+}
+
+describe("getDocumentDetail", () => {
+  test("gives nothing for a document that is not on the phone", async () => {
+    expect(await getDocumentDetail(deps([], null), "unknown")).toBeNull();
+  });
+
+  test("gives the title and the position of the first page", async () => {
+    const detail = await getDocumentDetail(deps([]), "bill");
+
+    expect(detail).toMatchObject({ title: "Electricity bill", pagePosition: "1 of 2" });
+  });
+
+  test("writes the routing slip of the sample document", async () => {
+    const detail = await getDocumentDetail(
+      deps([captured, processed, encrypted, exported]),
+      "bill",
+    );
+
+    expect(detail?.steps).toEqual([
+      { position: 1, title: "Captured", detail: "2 pages · 1 Dec, 14:02", leavesPhone: false },
+      {
+        position: 2,
+        title: "Cleaned and read on this phone",
+        detail: "Shadows removed · 412 words found",
+        leavesPhone: false,
+      },
+      {
+        position: 3,
+        title: "Encrypted on this phone",
+        detail: "Only your passcode opens it",
+        leavesPhone: false,
+      },
+      {
+        position: 4,
+        title: "Sent to your Paperless-ngx",
+        detail: "paperless.home · 14:03",
+        leavesPhone: true,
+      },
+    ]);
+  });
+
+  test("puts the steps in time order when the log is not in order", async () => {
+    const detail = await getDocumentDetail(deps([exported, captured]), "bill");
+
+    expect(detail?.steps.map((step) => step.title)).toEqual([
+      "Captured",
+      "Sent to your Paperless-ngx",
+    ]);
+  });
+
+  test("has no step that leaves the phone for a document with no export", async () => {
+    const detail = await getDocumentDetail(deps([captured, processed, encrypted]), "bill");
+
+    expect(detail?.steps.map((step) => step.leavesPhone)).toEqual([false, false, false]);
+  });
+
+  test("has no steps for a document with an empty log", async () => {
+    expect((await getDocumentDetail(deps([]), "bill"))?.steps).toEqual([]);
+  });
+
+  test("gives the day of an export that is not on the day of the step before it", async () => {
+    const nextDay = { ...exported, occurredAt: new Date("2026-12-02T08:10:00Z") };
+    const detail = await getDocumentDetail(deps([captured, nextDay]), "bill");
+
+    expect(detail?.steps.at(-1)?.detail).toBe("paperless.home · 2 Dec, 09:10");
+  });
+
+  test("gives the day of an export that is not on the day of the last step that shows a day", async () => {
+    const lateCapture = { ...captured, occurredAt: new Date("2026-12-01T22:59:00Z") };
+    const afterMidnight = { ...processed, occurredAt: new Date("2026-12-01T23:00:30Z") };
+    const nextDay = { ...exported, occurredAt: new Date("2026-12-01T23:01:00Z") };
+    const detail = await getDocumentDetail(deps([lateCapture, afterMidnight, nextDay]), "bill");
+
+    expect(detail?.steps.at(-1)?.detail).toBe("paperless.home · 2 Dec, 00:01");
+  });
+
+  test("gives the word count only when no shadows were removed", async () => {
+    const plain = { ...processed, shadowsRemoved: false, wordsFound: 1 };
+    const detail = await getDocumentDetail(deps([plain]), "bill");
+
+    expect(detail?.steps[0]?.detail).toBe("1 word found");
+  });
+});
