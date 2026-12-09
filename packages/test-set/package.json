@@ -1,0 +1,16 @@
+{
+  "name": "test-set",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Document photos with marked corners and the edge accuracy check. The app does not use this package.",
+  "license": "SEE LICENSE IN README.md",
+  "scripts": {
+    "accuracy": "bun src/run-accuracy.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "bun-types": "1.4.4",
+    "typescript": "~6.0.3"
+  }
+}

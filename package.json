@@ -5,10 +5,11 @@
     "packages/*"
   ],
   "scripts": {
+    "accuracy": "bun packages/test-set/src/run-accuracy.ts",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint",
-    "test": "bun test --pass-with-no-tests",
+    "test": "bun test --pass-with-no-tests && bun run --cwd packages/test-set test",
     "test:native": "bun run --cwd packages/image-pipeline test:native",
     "typecheck": "bun run --filter '*' typecheck"
   },
