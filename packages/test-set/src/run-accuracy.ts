@@ -10,8 +10,8 @@
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { summarize, weakIou } from "./accuracy";
-import { readAnnotations, readPredictions } from "./annotations";
+import { reportLines, summarize } from "./accuracy";
+import { categories, readAnnotations, readPredictions } from "./annotations";
 import type { Photo, Predictions } from "./annotations";
 import { iou } from "./quad";
 
@@ -65,21 +65,16 @@ try {
 
 const result = summarize(
   photos.map((photo) => ({
-    category: photo.category,
+    categories: photo.categories,
     iou: iou(predictions.get(photo.path) ?? null, photo.corners),
   })),
 );
 
 const detector = options.predictions ?? "baseline (full image frame)";
 console.log(`Detector: ${detector}`);
-for (const [category, figure] of Object.entries(result.categories)) {
-  console.log(
-    `${category.padEnd(10)} ${String(figure.photos).padStart(4)} photos  ${figure.percent.toFixed(1)}%`,
-  );
+for (const line of reportLines(result, categories)) {
+  console.log(line);
 }
-console.log(
-  `${"all".padEnd(10)} ${String(result.photos).padStart(4)} photos  ${result.percent.toFixed(1)}%  (${result.belowThreshold} photos with IoU below ${weakIou})`,
-);
 console.log(`ACCURACY ${JSON.stringify(result)}`);
 
 if (minimum !== undefined && result.percent < minimum) {

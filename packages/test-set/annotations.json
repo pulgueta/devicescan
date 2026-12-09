@@ -1,7 +1,7 @@
 [
   {
     "path": "photos/fairscan/IMG_20250614_202917.jpg",
-    "category": "other",
+    "categories": ["book"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -14,7 +14,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250614_204058.jpg",
-    "category": "other",
+    "categories": ["book"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -27,7 +27,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250614_204311.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -40,7 +40,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250614_205022.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -53,7 +53,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250614_210955.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -66,7 +66,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250614_211156.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -79,7 +79,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250615_185252.jpg",
-    "category": "other",
+    "categories": ["book"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -92,7 +92,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250615_191637.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -105,7 +105,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250616_133207.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -118,7 +118,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250616_133547.jpg",
-    "category": "other",
+    "categories": ["plain", "low-light"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -131,7 +131,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250616_140259.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -144,7 +144,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250616_144934.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -157,7 +157,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250616_150052.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -170,7 +170,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250616_150825.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -183,7 +183,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250616_151210.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -196,7 +196,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250616_152300.jpg",
-    "category": "other",
+    "categories": ["book"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -209,7 +209,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250627_093354.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -222,7 +222,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250627_163444.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -235,7 +235,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250627_163920.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -248,7 +248,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250627_163944.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -261,7 +261,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250627_164209.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -274,7 +274,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250627_210425.jpg",
-    "category": "other",
+    "categories": ["receipt"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -287,7 +287,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250627_210501.jpg",
-    "category": "other",
+    "categories": ["receipt"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -300,7 +300,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250627_210656.jpg",
-    "category": "other",
+    "categories": ["receipt"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -313,7 +313,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250717_184358.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -326,7 +326,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250717_184558.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -339,7 +339,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250717_184712.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -352,7 +352,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250717_201253.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -365,7 +365,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250717_201457.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -378,7 +378,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250717_201542.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -391,7 +391,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250717_201627.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -404,7 +404,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250717_202226.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -417,7 +417,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250718_080532.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -430,7 +430,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250718_080826.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -443,7 +443,7 @@
   },
   {
     "path": "photos/fairscan/IMG_20250718_081554.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -456,7 +456,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250802_154610473.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -469,7 +469,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250802_154644307.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -482,7 +482,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250802_154711739.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -495,7 +495,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250802_154742424.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -508,7 +508,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250802_155724975.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -521,7 +521,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250802_160219540.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -534,7 +534,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250802_160241113.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -547,7 +547,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250802_160354370.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -560,7 +560,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250802_160456255.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -573,7 +573,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250802_175940786.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -586,7 +586,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250802_180035172.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -599,7 +599,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250802_180137512.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -612,7 +612,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250802_180157393.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -625,7 +625,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250802_180249681.MP.jpg",
-    "category": "other",
+    "categories": ["plain", "shadow"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -638,7 +638,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250805_151049424.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -651,7 +651,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250805_151136421.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -664,7 +664,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250805_151253391.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -677,7 +677,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250805_151355497.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -690,7 +690,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250805_151609339.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -703,7 +703,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250805_151731737.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -716,7 +716,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250805_151841469.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -729,7 +729,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250805_152003143.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -742,7 +742,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250805_152238299.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -755,7 +755,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20250805_152811911.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -768,7 +768,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251012_084226753.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -781,7 +781,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251012_084657609.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -794,7 +794,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251012_084742905.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -807,7 +807,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251012_085110155.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -820,7 +820,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251012_085238521.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -833,7 +833,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251012_085308682.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -846,7 +846,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251012_120223488.jpg",
-    "category": "other",
+    "categories": ["receipt"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -859,7 +859,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251012_121208721.jpg",
-    "category": "other",
+    "categories": ["receipt"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -872,7 +872,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251013_151129048.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -885,7 +885,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251014_125835425.jpg",
-    "category": "other",
+    "categories": ["book"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -898,7 +898,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251014_125938388.jpg",
-    "category": "other",
+    "categories": ["book", "shadow"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -911,7 +911,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251014_130736702.jpg",
-    "category": "other",
+    "categories": ["book"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -924,7 +924,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251016_111123412.jpg",
-    "category": "other",
+    "categories": ["book"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -937,7 +937,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251016_111255927.jpg",
-    "category": "other",
+    "categories": ["book", "shadow"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -950,7 +950,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251016_111406809.jpg",
-    "category": "other",
+    "categories": ["book"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -963,7 +963,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251016_111612970.jpg",
-    "category": "other",
+    "categories": ["book"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -976,7 +976,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251018_135612333.jpg",
-    "category": "other",
+    "categories": ["book"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -989,7 +989,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251018_135854581.jpg",
-    "category": "other",
+    "categories": ["book"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -1002,7 +1002,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251018_141202799.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -1015,7 +1015,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251018_141300711.jpg",
-    "category": "other",
+    "categories": ["plain", "shadow"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -1028,7 +1028,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251018_145255978.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -1041,7 +1041,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251018_145346377.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -1054,7 +1054,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251018_145514974.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -1067,7 +1067,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251019_060722348.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -1080,7 +1080,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251019_075359662.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -1093,7 +1093,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251019_080104912.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -1106,7 +1106,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251019_080903141.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -1119,7 +1119,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251019_082254399.jpg",
-    "category": "other",
+    "categories": ["plain", "shadow"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -1132,7 +1132,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251019_082711433.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -1145,7 +1145,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251019_083540436.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -1158,7 +1158,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251019_083622881.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -1171,7 +1171,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251019_165015326.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -1184,7 +1184,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251020_112639882.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -1197,7 +1197,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251020_113713810.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -1210,7 +1210,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251020_114222685.jpg",
-    "category": "other",
+    "categories": ["other"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -1223,7 +1223,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251026_135902033.jpg",
-    "category": "other",
+    "categories": ["book"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -1236,7 +1236,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251026_135959651.jpg",
-    "category": "other",
+    "categories": ["book"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -1249,7 +1249,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251026_140117939.jpg",
-    "category": "other",
+    "categories": ["book"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -1262,7 +1262,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251026_143541534.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [
@@ -1275,7 +1275,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251026_143612630.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 1024,
     "height": 768,
     "corners": [
@@ -1288,7 +1288,7 @@
   },
   {
     "path": "photos/fairscan/PXL_20251026_143853014.jpg",
-    "category": "other",
+    "categories": ["plain"],
     "width": 768,
     "height": 1024,
     "corners": [

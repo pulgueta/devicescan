@@ -11,13 +11,17 @@
  * it takes at most 100 at equal intervals. It copies these photos, writes `annotations.json` and
  * copies the licence of the dataset.
  *
+ * The dataset has no categories. The script takes the categories of each photo from `labels.json`
+ * (our labels). A photo without an entry gets the category `other`.
+ *
  * The script reads only data files. It does not run code from the dataset.
  */
 import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { inflateSync } from "node:zlib";
 
-import type { Photo } from "../src/annotations";
+import { readLabels } from "../src/annotations";
+import type { Category, Photo } from "../src/annotations";
 import type { Point, Quad } from "../src/quad";
 
 const release = "v2.1";
@@ -145,6 +149,8 @@ if (dataset === "") {
   process.exit(1);
 }
 
+const labels = await readLabels(join(packageFolder, "labels.json"));
+
 const names = (await readdir(join(dataset, "val/quads")))
   .filter((file) => file.endsWith(".txt"))
   .map((file) => basename(file, ".txt"))
@@ -172,10 +178,12 @@ async function measure(name: string): Promise<{ photo: Photo; maskIou: number }>
     return [Math.round(x * 100) / 100, Math.round(y * 100) / 100];
   });
   const corners = orderCorners(points);
+  const path = `${photoFolder}/${name}.jpg`;
+  const categories: Category[] = labels.get(path) ?? ["other"];
   return {
     photo: {
-      path: `${photoFolder}/${name}.jpg`,
-      category: "other",
+      path,
+      categories,
       width: size.width,
       height: size.height,
       corners,
@@ -199,6 +207,14 @@ const photos = Array.from(
   { length: count },
   (_, i) => kept[Math.floor((i * kept.length) / count)],
 ).filter((photo) => photo !== undefined);
+
+const unknownLabel = [...labels.keys()].find(
+  (path) => !photos.some((photo) => photo.path === path),
+);
+if (unknownLabel !== undefined) {
+  console.error(`labels.json: "${unknownLabel}" is not a photo of the set.`);
+  process.exit(1);
+}
 
 await mkdir(join(packageFolder, photoFolder), { recursive: true });
 await Promise.all([

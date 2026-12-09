@@ -11,7 +11,8 @@ export type Category = (typeof categories)[number];
 export interface Photo {
   /** The path of the photo file, relative to the folder of the annotation file. */
   path: string;
-  category: Category;
+  /** One or more categories, without duplicates. "other" is permitted only as the single entry. */
+  categories: Category[];
   width: number;
   height: number;
   /** Top-left, top-right, bottom-right, bottom-left, in pixels. */
@@ -57,19 +58,41 @@ async function readJson(file: string): Promise<unknown> {
   }
 }
 
+/** Gives the categories, or an error message when the list is not correct. */
+function toCategories(value: unknown): Category[] | string {
+  if (!Array.isArray(value) || value.length === 0) {
+    return "the categories must be a list with one or more values";
+  }
+  const result: Category[] = [];
+  for (const item of value) {
+    const category = categories.find((name) => name === item);
+    if (category === undefined) {
+      return `the category "${String(item)}" is not one of: ${categories.join(", ")}`;
+    }
+    if (result.includes(category)) {
+      return `the category "${category}" occurs two times`;
+    }
+    result.push(category);
+  }
+  if (result.includes("other") && result.length > 1) {
+    return 'the category "other" must be the only category';
+  }
+  return result;
+}
+
 /** Gives the photo, or an error message when the entry is not correct. */
 function toPhoto(entry: unknown): Photo | string {
   if (!isRecord(entry)) {
     return "the entry must be an object";
   }
   const { path, width, height, source } = entry;
-  const category = categories.find((name) => name === entry["category"]);
+  const photoCategories = toCategories(entry["categories"]);
   const corners = toQuad(entry["corners"]);
   if (typeof path !== "string" || path === "") {
     return "the path must be a text that is not empty";
   }
-  if (category === undefined) {
-    return `the category must be one of: ${categories.join(", ")}`;
+  if (typeof photoCategories === "string") {
+    return photoCategories;
   }
   if (!isPositiveInteger(width) || !isPositiveInteger(height)) {
     return "the width and the height must be positive integers";
@@ -91,7 +114,7 @@ function toPhoto(entry: unknown): Photo | string {
   if (corners.some(([x, y]) => x + y < first)) {
     return "the first corner must be the top-left corner (the smallest x + y)";
   }
-  return { path, category, width, height, corners, source };
+  return { path, categories: photoCategories, width, height, corners, source };
 }
 
 /** Reads and validates the annotation file. Throws an error that names the first incorrect photo. */
@@ -120,6 +143,29 @@ export async function readAnnotations(file: string): Promise<Photo[]> {
     throw new Error(`${file}: the photo file "${missing.path}" does not exist.`);
   }
   return photos;
+}
+
+/**
+ * Reads the labels file: an object with a "labels" object that maps a photo path to its categories.
+ * Throws an error that names the first incorrect photo.
+ */
+export async function readLabels(file: string): Promise<Map<string, Category[]>> {
+  const data = await readJson(file);
+  const labels = isRecord(data) ? data["labels"] : undefined;
+  if (!isRecord(labels)) {
+    throw new Error(
+      `${file}: the file must contain an object "labels" that maps each photo path to categories.`,
+    );
+  }
+  const result = new Map<string, Category[]>();
+  for (const [path, value] of Object.entries(labels)) {
+    const photoCategories = toCategories(value);
+    if (typeof photoCategories === "string") {
+      throw new Error(`${file}: "${path}": ${photoCategories}.`);
+    }
+    result.set(path, photoCategories);
+  }
+  return result;
 }
 
 /**

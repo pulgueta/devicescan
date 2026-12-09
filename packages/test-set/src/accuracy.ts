@@ -2,7 +2,7 @@
 export const weakIou = 0.9;
 
 export interface PhotoScore {
-  category: string;
+  categories: readonly string[];
   iou: number;
 }
 
@@ -25,16 +25,38 @@ function figure(scores: readonly PhotoScore[]): Figure {
   return { photos: scores.length, meanIou, percent: Math.round(meanIou * 1000) / 10 };
 }
 
-/** Gives the mean IoU of the set, the mean IoU of each category and the count of weak detections. */
+/**
+ * Gives the mean IoU of the set, the mean IoU of each category and the count of weak detections.
+ * A photo counts in each of its categories, but only one time in the figure of the set.
+ */
 export function summarize(scores: readonly PhotoScore[]): AccuracyResult {
-  const groups = Map.groupBy(scores, (score) => score.category);
   const categories: Record<string, Figure> = {};
-  for (const [category, group] of groups) {
-    categories[category] = figure(group);
+  for (const category of new Set(scores.flatMap((score) => score.categories))) {
+    categories[category] = figure(scores.filter((score) => score.categories.includes(category)));
   }
   return {
     ...figure(scores),
     belowThreshold: scores.filter((score) => score.iou < weakIou).length,
     categories,
   };
+}
+
+function countLine(name: string, photos: number): string {
+  return `${name.padEnd(10)} ${String(photos).padStart(4)} photos`;
+}
+
+/**
+ * Gives the lines of the report: one line for each category in the given order, also for a category
+ * with 0 photos, then the line for all photos.
+ */
+export function reportLines(result: AccuracyResult, order: readonly string[]): string[] {
+  return [
+    ...order.map((name) => {
+      const category = result.categories[name];
+      return category === undefined
+        ? countLine(name, 0)
+        : `${countLine(name, category.photos)}  ${category.percent.toFixed(1)}%`;
+    }),
+    `${countLine("all", result.photos)}  ${result.percent.toFixed(1)}%  (${result.belowThreshold} photos with IoU below ${weakIou})`,
+  ];
 }

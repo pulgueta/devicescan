@@ -3,13 +3,13 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { readAnnotations, readPredictions } from "./annotations";
+import { readAnnotations, readLabels, readPredictions } from "./annotations";
 
 let folder = "";
 
 const photo = {
   path: "photo.jpg",
-  category: "plain",
+  categories: ["plain"],
   width: 100,
   height: 80,
   corners: [
@@ -47,12 +47,14 @@ afterAll(async () => {
 
 describe("readAnnotations", () => {
   test("reads a correct file", async () => {
-    const photos = await readAnnotations(await write("ok.json", [photo]));
+    const photos = await readAnnotations(
+      await write("ok.json", [{ ...photo, categories: ["book", "shadow"] }]),
+    );
 
     expect(photos).toEqual([
       {
         ...photo,
-        category: "plain",
+        categories: ["book", "shadow"],
         corners: [
           [10, 10],
           [90, 12],
@@ -69,10 +71,42 @@ describe("readAnnotations", () => {
     expect(await errorOf(readAnnotations(file))).toContain("must contain a list of photos");
   });
 
-  test("rejects an unknown category", async () => {
-    const file = await write("category.json", [{ ...photo, category: "letter" }]);
+  test("rejects a photo without a list of categories", async () => {
+    const file = await write("no-list.json", [{ ...photo, categories: "plain" }]);
 
-    expect(await errorOf(readAnnotations(file))).toContain("the category must be one of");
+    expect(await errorOf(readAnnotations(file))).toContain(
+      "the categories must be a list with one or more values",
+    );
+  });
+
+  test("rejects an empty list of categories", async () => {
+    const file = await write("empty.json", [{ ...photo, categories: [] }]);
+
+    expect(await errorOf(readAnnotations(file))).toContain(
+      "the categories must be a list with one or more values",
+    );
+  });
+
+  test("rejects an unknown category", async () => {
+    const file = await write("category.json", [{ ...photo, categories: ["plain", "letter"] }]);
+
+    expect(await errorOf(readAnnotations(file))).toContain(
+      'the category "letter" is not one of: plain, shadow, book, receipt, low-light, other',
+    );
+  });
+
+  test("rejects a category that occurs two times", async () => {
+    const file = await write("duplicate.json", [{ ...photo, categories: ["book", "book"] }]);
+
+    expect(await errorOf(readAnnotations(file))).toContain('the category "book" occurs two times');
+  });
+
+  test("rejects other together with a different category", async () => {
+    const file = await write("other.json", [{ ...photo, categories: ["other", "shadow"] }]);
+
+    expect(await errorOf(readAnnotations(file))).toContain(
+      'the category "other" must be the only category',
+    );
   });
 
   test("rejects a missing photo file", async () => {
@@ -130,10 +164,55 @@ describe("readPredictions", () => {
   });
 });
 
+describe("readLabels", () => {
+  test("reads the categories of each photo path", async () => {
+    const file = await write("labels.json", {
+      about: "Test labels.",
+      labels: { "a.jpg": ["book", "shadow"], "b.jpg": ["other"] },
+    });
+
+    expect(await readLabels(file)).toEqual(
+      new Map([
+        ["a.jpg", ["book", "shadow"]],
+        ["b.jpg", ["other"]],
+      ]),
+    );
+  });
+
+  test("rejects incorrect categories and names the photo", async () => {
+    const file = await write("bad-labels.json", {
+      about: "Test labels.",
+      labels: { "a.jpg": ["other", "book"] },
+    });
+
+    expect(await errorOf(readLabels(file))).toContain(
+      '"a.jpg": the category "other" must be the only category',
+    );
+  });
+
+  test("rejects a file without a labels object", async () => {
+    const file = await write("no-labels.json", { about: "Test labels." });
+
+    expect(await errorOf(readLabels(file))).toContain("must contain an object");
+  });
+});
+
 describe("annotations.json", () => {
+  const packageFolder = join(import.meta.dir, "..");
+
   test("is a correct annotation file", async () => {
-    const photos = await readAnnotations(join(import.meta.dir, "..", "annotations.json"));
+    const photos = await readAnnotations(join(packageFolder, "annotations.json"));
 
     expect(photos.length).toBeGreaterThan(0);
+  });
+
+  test("has the categories of labels.json, and other for a photo without a label", async () => {
+    const photos = await readAnnotations(join(packageFolder, "annotations.json"));
+    const labels = await readLabels(join(packageFolder, "labels.json"));
+
+    for (const { path, categories } of photos) {
+      expect({ path, categories }).toEqual({ path, categories: labels.get(path) ?? ["other"] });
+    }
+    expect([...labels.keys()].filter((path) => !photos.some((p) => p.path === path))).toEqual([]);
   });
 });
