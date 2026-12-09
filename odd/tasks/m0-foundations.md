@@ -40,7 +40,7 @@ Not in scope: the features of M1 to M6, the storage schema (first task of M1, af
 
 ## Owner questions
 
-The parent asks one question at a time. An answer is recorded here and in the document that it changes. The owner answered Q1 to Q8 on 2026-12-09.
+The parent asks one question at a time. An answer is recorded here and in the document that it changes. The owner answered Q1 to Q10 on 2026-12-09.
 
 | ID | Question | Blocks | Answer |
 | --- | --- | --- | --- |
@@ -52,6 +52,7 @@ The parent asks one question at a time. An answer is recorded here and in the do
 | Q6 | Does the line "No company server saw this scan." stay the same for each route kind? | Slip text | No. Not sent: "This scan did not leave this phone." Sent: "The app sent this scan only to the routes above." |
 | Q7 | Where do the photos of the test set come from? | T4 | The FairScan dataset files go in the repository with their licence (CC BY-NC-SA 4.0). |
 | Q8 | Minimum OS versions: the Expo SDK 58 minimums, or higher? | App configuration | iOS 17 and Android 10 (API 29). |
+| Q10 | The FairScan photos have no labels. How do we get the five categories of the spec? | T4 | We label the 100 photos now by inspection. The owner examines the list afterwards. |
 | Q9 | Does the library go into the system backups (iCloud, Google)? | Key store level, app configuration | No. The library stays out of system backups and the key stays on this phone. The app backup file (F14) is the one way to move a library. |
 
 ## Tasks
@@ -197,8 +198,24 @@ Route: delegated writer (Claude Opus 5.5). Test first for the measure (10 failin
 Open:
 
 - The dataset has no labels. All 100 photos have the category `other`. The five categories of the spec (plain pages, shadows, books, receipts, low light) have no photo yet. Owner question Q10.
-- The risk assessment for this work was not possible before the commit (new files). An independent review of T4 runs after the commit.
+- Risk assessment of the T4 commits: `medium`, under the review budget. The writer's checks and the parent spot check are the verification. No separate reviewer.
+
+### T3 F-Droid build proof, part 1: macOS (2026-12-09)
+
+Route: delegated writer (Claude Opus 5.5). Test first for the class check (failing tests seen, then 14 pass). Parent: spot check of the two scripts on the two packages, and the release package on the Android Emulator.
+
+- Commits 0cce10e, add4231, 77e1f99.
+- Configuration: `expo.autolinking.android.buildFromSource` is `[".*"]` for each build (+13 % build time). The config plugin `apps/mobile/plugins/with-reproducible-android.js` sets `reactNativeDevServerIp=localhost` and turns off the dependency information block.
+- Two release builds from a clean state gave the same file, byte for byte (SHA-256 `c01a44c7…`): 1,335 entries, 0 different, 137 MB, four ABIs, Gradle 9.4.1, NDK 27.1.12297006. Build time 10 min 22 s (first) and 6 min 46 s.
+- `bun run check:apk`: 0 findings in the release package; 3,648 findings in the debug package (all from the development launcher). This script is the CI check of the spec.
+- Each dependency of the release build is open source. `libcrypto.so` is the prebuilt OpenSSL from Maven Central.
+- Device check: the release package starts on the Android Emulator and shows the Library. The development routes are closed.
+- Draft metadata: `fdroid/com.pulgueta.devicescan.yml` with `fdroid/README.md` (what is proved and what is not). The Bun 1.4.4 checksum is verified against the official checksum file.
+
+Not proved yet (part 2): a build on Linux x86_64, the F-Droid scanner, and `fdroid build` with the draft metadata. NDK output is different on macOS and Linux, so the macOS proof shows only that the build is deterministic on one computer.
+
+Effect on development: `reactNativeDevServerIp=localhost` also applies to debug builds. A physical Android phone connects to Metro through `adb reverse` (which `expo run:android` sets up), or the developer types the address in the development client.
 
 ## Next step
 
-The T3 writer: release configuration, the class check, draft metadata, two clean release builds on macOS, then the Linux container build.
+T4b: the category labels (writer at work). T3 part 2: the Linux proof; owner question Q11 (where the Linux build runs). Then T6.
