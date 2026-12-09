@@ -90,6 +90,12 @@ After a change to the spec file, run `bun run specs` in `packages/image-pipeline
 
 In the app, `imaging/application/ports.ts` is the port and `imaging/infrastructure/nitro-image-pipeline.ts` is the adapter. The development screen `devicescan://dev/pipeline-check` writes a synthetic 12-megapixel photo, processes it 5 times, and shows the time of each stage against the 1.5 s limit. It writes its result to the Metro log in a line that starts with `PIPELINE_CHECK`.
 
+## Test set
+
+`packages/test-set` is the public set of document photos with marked corners (F41). It has 100 photos from the FairScan dataset, `annotations.json` with the corners of each page, and the check `bun run accuracy`. The check gives the mean intersection over union (IoU) of the detected and the marked quadrilaterals as a percentage. `--minimum <percent>` gives exit code 1 when the figure is lower than the figure of the last release.
+
+The app does not depend on this package, thus Metro never bundles the photos. The photos and the annotations are under CC BY-NC-SA 4.0, not under the MIT licence. Refer to `packages/test-set/README.md`.
+
 ## Document event log
 
 Each document has an append-only log of typed events: `captured`, `processed`, `encrypted` and `exported`. The types are in `library/domain/document-event.ts`. Only an `exported` event sends a document out of the phone.

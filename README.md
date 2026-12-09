@@ -29,6 +29,7 @@ Run these commands from the repository root.
 | `bun run format:check` | Makes sure that the files have the correct format. |
 | `bun run typecheck`    | Examines the types with TypeScript.                |
 | `bun run test`         | Runs the domain tests with `bun test`.             |
+| `bun run accuracy`     | Measures the edge accuracy on the test set.        |
 
 Run these commands from `apps/mobile`.
 
