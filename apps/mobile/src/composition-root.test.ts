@@ -1,0 +1,72 @@
+import { describe, expect, test } from "bun:test";
+
+import { getDocument, getScanDestination, listRows } from "./composition-root";
+
+describe("the app with the sample data", () => {
+  test("shows the library of the design definition", async () => {
+    const rows = await listRows({ docType: "all", query: "" });
+
+    expect(rows.map((row) => [row.title, row.detail, row.routeTag, row.leftPhone])).toEqual([
+      ["Electricity bill", "2 pages · 1 Dec", "Phone → Paperless", true],
+      ["Rent contract 2026", "6 pages · 28 Nov", "Phone only", false],
+      ["Pharmacy receipt", "1 page · 27 Nov", "Phone → Paperless", true],
+      ["Passport", "2 pages · 20 Nov", "Phone only", false],
+      ["Bank letter", "1 page · 14 Nov", "Phone → NAS", true],
+      ["Car insurance", "3 pages · 9 Nov", "Phone only", false],
+    ]);
+  });
+
+  test("filters the library by type and by title", async () => {
+    const receipts = await listRows({ docType: "receipt", query: "" });
+    const letters = await listRows({ docType: "letter", query: "bank" });
+
+    expect(receipts.map((row) => row.title)).toEqual(["Electricity bill", "Pharmacy receipt"]);
+    expect(letters.map((row) => row.title)).toEqual(["Bank letter"]);
+  });
+
+  test("shows the routing slip of the design definition for the electricity bill", async () => {
+    const [bill] = await listRows({ docType: "all", query: "electricity" });
+    const detail = await getDocument(bill?.id ?? "");
+
+    expect(detail).toEqual({
+      title: "Electricity bill",
+      pagePosition: "1 of 2",
+      steps: [
+        { position: 1, title: "Captured", detail: "2 pages · 1 Dec, 14:02", leavesPhone: false },
+        {
+          position: 2,
+          title: "Cleaned and read on this phone",
+          detail: "Shadows removed · 412 words found",
+          leavesPhone: false,
+        },
+        {
+          position: 3,
+          title: "Encrypted on this phone",
+          detail: "Only your passcode opens it",
+          leavesPhone: false,
+        },
+        {
+          position: 4,
+          title: "Sent to your Paperless-ngx",
+          detail: "paperless.home · 14:03",
+          leavesPhone: true,
+        },
+      ],
+    });
+  });
+
+  test("keeps all steps of a phone-only document on the phone", async () => {
+    const [passport] = await listRows({ docType: "id", query: "" });
+    const detail = await getDocument(passport?.id ?? "");
+
+    expect(detail?.steps.map((step) => step.leavesPhone)).toEqual([false, false, false]);
+  });
+
+  test("gives nothing for an unknown document", async () => {
+    expect(await getDocument("unknown")).toBeNull();
+  });
+
+  test("sends a new scan to Paperless-ngx", async () => {
+    expect(await getScanDestination()).toEqual({ lead: "Goes to", emphasis: "your Paperless-ngx" });
+  });
+});

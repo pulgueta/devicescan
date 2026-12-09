@@ -1,0 +1,30 @@
+import { getScanDestinationLine } from "@/export/application/destination-line";
+import { sampleRouteRepository } from "@/export/infrastructure/sample-routes";
+import { getDocumentDetail } from "@/library/application/document-detail";
+import { listLibraryRows } from "@/library/application/library-rows";
+import type { LibraryFilter } from "@/library/application/library-rows";
+import {
+  sampleDocumentEventLog,
+  sampleDocumentRepository,
+} from "@/library/infrastructure/sample-library";
+
+// The one place that connects the adapters to the use cases. The UI imports only from this file
+// and from the application layer.
+const deps = {
+  documents: sampleDocumentRepository,
+  events: sampleDocumentEventLog,
+  routes: sampleRouteRepository,
+  utcOffsetAt: (instant: Date) => -instant.getTimezoneOffset(),
+};
+
+export function listRows(filter: LibraryFilter) {
+  return listLibraryRows(deps, filter);
+}
+
+export function getDocument(id: string) {
+  return getDocumentDetail(deps, id);
+}
+
+export function getScanDestination() {
+  return getScanDestinationLine(deps.routes);
+}
