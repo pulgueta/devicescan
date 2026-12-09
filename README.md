@@ -1,10 +1,10 @@
-# scanner
+# devicescan
 
 A free, open-source document scanner for iOS and Android.
 
 - No ads, no tracking, no subscription, no telemetry.
 - All processing occurs on the device.
-- The name `scanner` is a placeholder. `brand.json` holds the product name and the app identifiers.
+- The repository name is `devicescan`. The store name is "DeviceScan: OSS Scanner". `brand.json` holds the store name, the display name and the app identifiers.
 
 The project is at an early stage. The app shows three screens (Library, Scan, Document) with sample data. It does not capture, read, encrypt or send documents yet.
 
@@ -49,7 +49,8 @@ apps/
   mobile/    The Expo app for iOS and Android.
   web/       A placeholder for the website.
 docs/        Proposals and screenshots.
-brand.json   The product name and the app identifiers.
+brand.json   The store name, the display name and the app identifiers.
+PRIVACY.md   The privacy policy for the stores.
 DESIGN.md    The design definition and the colour values.
 ARCHITECTURE.md
 ```
@@ -97,6 +98,17 @@ Examine this decision again if the repository gets many packages with slow build
 ## Versions
 
 The versions that the Expo SDK specifies are more important than the `latest` tag on npm. For example, Expo SDK 58 uses TypeScript 6.0.x, not TypeScript 7. Use `bun run x expo install` to add or update a package of the app.
+
+## Privacy policy and store listings
+
+`PRIVACY.md` is the privacy policy. Use this URL in each store listing: https://github.com/pulgueta/devicescan/blob/main/PRIVACY.md
+
+Use the same text for the store forms, and make sure that it is still true when you submit the app:
+
+- App Store: "Data Not Collected".
+- Google Play, Data safety: no data collected and no data shared.
+
+These answers are true only while no SDK in the app sends data out of the phone. Check the dependencies again before each release.
 
 ## Licence
 
