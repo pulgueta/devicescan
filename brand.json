@@ -1,7 +1,8 @@
 {
-  "displayName": "Scanner",
-  "slug": "scanner",
-  "scheme": "scanner",
-  "iosBundleIdentifier": "dev.scanner.app",
-  "androidPackage": "dev.scanner.app"
+  "storeName": "DeviceScan: OSS Scanner",
+  "displayName": "DeviceScan",
+  "slug": "devicescan",
+  "scheme": "devicescan",
+  "iosBundleIdentifier": "com.pulgueta.devicescan",
+  "androidPackage": "com.pulgueta.devicescan"
 }
