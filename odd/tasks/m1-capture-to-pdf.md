@@ -54,7 +54,7 @@ Not planned yet: the spec asks for a test of `expo-widgets` on Android in M1. It
 
 ## Technical unknowns (highest risk first)
 
-- U1 Edge detection on Android. The spec chose an own segmentation model (ExecuTorch in a Nitro frame processor) with a classic contour detector as the required fallback. Open: the training data (owner question Q12), the runtime, the release figure. First step: the classic C++ detector in `packages/image-pipeline`, measured with `bun run accuracy` (baseline 39.5 %).
+- U1 Edge detection on Android. The spec chose an own segmentation model (ExecuTorch in a Nitro frame processor) with a classic contour detector as the required fallback. The owner chose the classic detector first (Q13), so the model is not in M1. Open for a later milestone: the own photo set, the runtime, the release figure. First step: the classic C++ detector in `packages/image-pipeline`, measured with `bun run accuracy` (baseline 39.5 %).
 - U2 Camera library. The spec chose VisionCamera V5. Not installed; support for React Native 0.88 and the absence of ML Kit classes must be verified with a spike and `check:apk`.
 - U3 Edge detection on iOS: Apple Vision document segmentation (system framework).
 - U4 Pipeline additions: EXIF orientation, PNG, safe decoding, temporary file and rename, filters with intensity, blur and glare measures, shadow removal, large sensors (downscale in the pipeline, keep the original).
@@ -69,13 +69,14 @@ The parent asks one question at a time. The numbers continue from M0.
 | ID | Question | Blocks | Answer |
 | --- | --- | --- | --- |
 | Q12 | What is the default title of a new document before automatic names (F33) exist? | T3 | The date and time, for example "Scan 9 Dec 2026, 14:02". The person can rename it. Answered 2026-12-09. |
-| Q13 | Which training data can the Android detection model use? (The FairScan photos are CC BY-NC-SA 4.0.) | T5, T7 | Open |
+| Q13 | Which training data can the Android detection model use? (The FairScan photos are CC BY-NC-SA 4.0.) | T5, T7 | Classic detector first. M1 ships the classic C++ contour detector with no model. We start an own photo set with a free licence, and a model comes later when that set is large enough. The FairScan photos stay for tests only. Answered 2026-12-09. |
 | Q14 | Which modes does the camera show in M1? (`DESIGN.md` shows Document, ID card, Book, Receipts; F01 lists no modes.) | T6 | Open |
 | Q15 | What does "imported PDF pages keep their resolution" mean? | T16 | Open |
+| Q16 | What does the closing line of the routing slip say after a share-sheet export? (The app does not know where a share goes.) | T12 | Open |
 
 ## Tasks
 
-- [ ] T1 Storage schema v1 with migrations: `documents`, `pages`, `document_events`, `routes`, `settings`; SQLite adapters for the document repository and the event log; one transaction for an event and its column. Route: one writer. Test first: repository, append-only log, `route_id` rule. Device check: the schema on the two devices.
+- [x] T1 Storage schema v1 with migrations: `documents`, `pages`, `document_events`, `routes`, `settings`; SQLite adapters for the document repository and the event log; one transaction for an event and its column. Route: one writer. Test first: repository, append-only log, `route_id` rule. Device check: the schema on the two devices.
 - [ ] T2 Encrypted page store: AES-256-GCM files behind a port. Depends on T1. Route: one writer. Test first: wrong key, one nonce for each file. Device check.
 - [ ] T3 First vertical slice: import one photo, full-frame quadrilateral, processed page, saved document, visible in the Library with a thumbnail. Events `captured`, `processed`, `encrypted`. The composition root changes from sample data to SQLite. Depends on T1, T2, Q12. Route: one writer. Test first: the save-document use case. Device check.
 - [ ] T4 Pipeline hardening: EXIF, PNG, temporary file and rename, large-sensor limit and downscale. No dependency. Route: one writer. Test first: C++ host tests. Device check (time).
@@ -86,7 +87,7 @@ The parent asks one question at a time. The numbers continue from M0.
 - [ ] T9 Manual crop with magnifier, snap, and an adjustable value for the screen reader (F05). Depends on T8. Route: one writer. Test first: snap mathematics. Device check with VoiceOver and TalkBack.
 - [ ] T10 Filters (F03, F36) with intensity for each page; render again from the original (F35). Depends on T4, T8. Route: one writer. Test first: the 10-edit quality test. Device check (500 ms).
 - [ ] T11 PDF writer and export (F08): sizes, quality, target size, JPEG and PNG. Depends on T4. Route: one writer. Test first. Device check (10 pages in 5 s).
-- [ ] T12 Share and save (F09): share sheet, folder picker, last folder kept, temporary folder cleanup; the `exported` event only on success. Depends on T11. Route: one writer. Test first: the event rule. Device check (a document provider).
+- [ ] T12 Share and save (F09): share sheet, folder picker, last folder kept, temporary folder cleanup; the `exported` event only on success; a fixed `routes` row for the share sheet in a new migration. Depends on T11, Q16. Route: one writer. Test first: the event rule. Device check (a document provider).
 - [ ] T13 Quality warning (F06): blur and glare measures, warning text. Depends on T4, T8. Route: one writer. Test first. Device check.
 - [ ] T14 Shadow removal (F29) with a switch for each page. Depends on T10. Route: one writer. Test first: an evenness measure on the shadow photos. Device check.
 - [ ] T15 Capture controls (F34): volume key, lens list (main lens by default, kept), automatic torch, timer. Depends on T7. Route: one writer. Test first: the lens choice. Device check (a physical phone for the volume key).
@@ -110,8 +111,39 @@ The parent asks one question at a time. The numbers continue from M0.
 
 ## Progress and evidence
 
-No task is complete.
+### T1 Storage schema v1 (done 2026-12-09)
+
+Route: one writer (delegated), one independent reviewer (the assessment was high: untracked files), then one writer for the corrections. Commits: e819e39 (transaction queue), f7b3c1b (schema and migration runner), 9ba09af (SQLite adapters), 6f0c065 (storage check item), 53487e0 (architecture text).
+
+Result:
+
+- Schema version 1 in `apps/mobile/src/shared/infrastructure/migrations.ts`. All tables are `STRICT`: `routes`, `documents`, `pages`, `document_events`, `settings`. The version is in `PRAGMA user_version`.
+- `document_events` is append-only: two triggers refuse UPDATE and DELETE, and `recursive_triggers` is on so that `INSERT OR REPLACE` is also refused. A delete of a document still removes its events (cascade).
+- `migrate()` turns foreign keys off while migrations run, runs `foreign_key_check` in each migration transaction, and turns foreign keys on at the end. A later table rebuild keeps the child rows.
+- One queue for each connection (`sql-transaction.ts`): `inTransaction` for each write, `inQueue` for each read and PRAGMA. The task gets a handle with no transaction method, so a nested transaction is not possible through the handle.
+- `DocumentStore.create` writes the document, its pages and its first events in one transaction. `EventRecorder.append` of an `exported` event sets `route_id` in the same transaction.
+
+Differences from the spec text, accepted by the review: no `page_count` column (a subquery gives it), no `updated_at`, `deleted_at` or `folder_id` (each can come with `ADD COLUMN`), new `filter_intensity` and `remove_shadows` (F36, F29), JSON checks on `crop_quad` and `payload_json`.
+
+Decisions for later tasks:
+
+- `route_id` stays `ON DELETE RESTRICT`. In M5, a route is hidden with a new `archived_at` column, not deleted.
+- `UNIQUE(document_id, position)` stays. A reorder (T8) uses two passes in one transaction: negative positions first, then the final ones.
+- No thumbnail column. A thumbnail is a file made from the first page.
+- A share-sheet export needs a fixed `routes` row (T12, Q16).
+
+Evidence:
+
+- `bun test` in `apps/mobile`: 117 pass, 0 fail. Root `test`, `lint`, `typecheck`, `format:check`: pass.
+- Device check after the corrections: `devicescan://dev/storage-check` gives 6 of 6 on the iOS Simulator and on the Android Emulator. The schema item reads version 1, foreign keys on and recursive triggers on from the SQLCipher connection, and proves that an UPDATE of an event is refused.
+- Review: no blocking defect; 4 corrections and 5 small items, all applied test-first.
+
+Known limits (accepted):
+
+- If two `migrate()` calls run at the same time and one fails, the other can run a later migration with foreign keys on. The app calls `migrate()` one time after the open.
+- In expo-sqlite, a failed `ROLLBACK` can hide the first error.
+- No lint rule stops production code from an import of `shared/test-support`; Metro fails at bundle time.
 
 ## Next step
 
-T1 (writer). T4 can follow without an owner answer. Q12 is the first owner question.
+T2 (writer), then T4, then T3. Q14 (camera modes) is the next owner question; it blocks T6.
