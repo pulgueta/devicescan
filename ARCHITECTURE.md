@@ -63,7 +63,51 @@ The composition root also supplies the local time offset of the device. Applicat
 
 The app database is a SQLCipher database with FTS5. The `expo-sqlite` config plugin in `apps/mobile/app.config.ts` turns on the two options. `security/application/database-key.ts` gives the database key: 256 random bits that the app makes on first use and keeps in the iOS Keychain or the Android Keystore with `expo-secure-store`. `shared/infrastructure/encrypted-database.ts` opens a database with this key and fails with a clear error when the key is wrong.
 
-The development screen `devicescan://dev/storage-check` proves the encryption, FTS5 and the search speed on a device. It writes its result to the Metro log in a line that starts with `STORAGE_CHECK`.
+The development screen `devicescan://dev/storage-check` proves the encryption, FTS5, the search speed and the app schema on a device. It writes its result to the Metro log in a line that starts with `STORAGE_CHECK`.
+
+## Storage schema
+
+`shared/infrastructure/migrations.ts` holds the schema of the app database as a list of migrations. Schema version 1 has these tables:
+
+| Table             | Contents                                                                                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `documents`       | `id`, `title`, `doc_type`, `created_at`, `route_id`. The page count comes from `pages`.                                                                            |
+| `pages`           | `id`, `document_id`, `position`, `image_file`, `original_file`, `filter`, `filter_intensity`, `remove_shadows`, `crop_quad` (JSON), `rotation`, `width`, `height`. |
+| `document_events` | `id`, `document_id`, `kind`, `occurred_at`, `payload_json`. Append-only.                                                                                           |
+| `routes`          | `id`, `kind`, `short_name`, `full_name`, `host`.                                                                                                                   |
+| `settings`        | `key`, `value`.                                                                                                                                                    |
+
+Times are integers in milliseconds, UTC. A list of names, for example the filters, has no `CHECK` constraint, because SQLite cannot change a constraint without a copy of the table. Each column with JSON (`crop_quad`, `payload_json`) has a `json_valid` `CHECK` constraint.
+
+Foreign keys:
+
+- The delete of a document deletes its pages and its events (`ON DELETE CASCADE`).
+- A route that a document holds in `route_id` cannot be deleted (`ON DELETE RESTRICT`). A `NULL` route would show "Phone only" for a document that left the phone.
+- Two triggers refuse an update or a delete of an event. Only the cascade delete of its document removes an event. `INSERT OR REPLACE` deletes the old row without the delete trigger, unless `PRAGMA recursive_triggers` is on. Thus `migrate()` turns it on.
+
+Migration rule:
+
+- `PRAGMA user_version` holds the schema version. `migrate()` applies each missing migration in its own transaction and sets the version in the same transaction. It reads the version again in each transaction, so two calls at the same time do not apply a migration two times. It gives the version that the database holds at the end.
+- `migrate()` fails with a clear error when the database has a newer version than the app.
+- Do not change a migration after a release. Add a new migration.
+- Call `migrate()` once after each open. It turns on foreign keys and recursive triggers, which SQLite sets for each connection.
+- Foreign keys are off while the migrations run, as the SQLite procedure for a table change says (copy, drop, rename). With foreign keys on, the drop of a table deletes the child rows (cascade). SQLite ignores `PRAGMA foreign_keys` in a transaction, thus `migrate()` sets it before the first migration and after the last one, also when a migration fails.
+- In each migration transaction, `PRAGMA foreign_key_check` runs after the statements of the migration. When it finds a broken reference, the migration fails and rolls back, and the version does not change.
+
+Transaction rule:
+
+- An event and the column that it changes are written in one transaction. For example, an `exported` event and `documents.route_id`.
+- A new document, its pages and its first events (for example `captured`, `processed`, `encrypted`) are written in one transaction (`DocumentStore.create()`). Thus no document is without an event. `EventRecorder.append()` writes the events after that.
+- Each statement on the app database goes through the queue of its connection in `shared/infrastructure/sql-transaction.ts`: `inTransaction()` for each write, `inQueue()` for each read and each `PRAGMA`. `withTransactionAsync()` of `expo-sqlite` is a plain `BEGIN` and `COMMIT` on the one connection. Without the queue, a second transaction can start in an open transaction, and a read can see rows that a rollback then removes.
+- The task of `inTransaction()` or `inQueue()` gets a handle with the statements of the connection. In the task, use only this handle. Do not call `inTransaction()`, `inQueue()` or a port method in a task: that call waits for the task, and the task waits for that call, so neither completes. A runtime check cannot tell a nested call from a call at the same time, and Hermes has no `AsyncLocalStorage`. Thus the rule is structural: in an adapter, the internal write functions take the handle, and each public method calls `inTransaction()` or `inQueue()` one time.
+- Do not use `withExclusiveTransactionAsync()` of `expo-sqlite`. It opens a connection without the database key.
+
+Adapters:
+
+- `shared/application/sql-database.ts` is the type of the connection that the adapters use. The `expo-sqlite` database matches it.
+- `library/infrastructure/sqlite-library.ts` implements the ports `DocumentRepository`, `DocumentStore`, `DocumentEventLog` and `EventRecorder`.
+- The tests run the adapters on an in-memory `bun:sqlite` database from `shared/test-support/bun-sql-database.ts`. Only tests import this file.
+- The screens use the sample data until the composition root changes to these adapters.
 
 ## Image pipeline
 
@@ -102,7 +146,7 @@ Each document has an append-only log of typed events: `captured`, `processed`, `
 
 The routing slip on the Document screen reads only this log. `library/domain/routing-slip.ts` sorts the events by time and makes one step for each event. `library/application/document-detail.ts` makes the text of each step.
 
-The log is a proposal. It is not in the v1 spec. Refer to `docs/proposals/routing-slip-event-log.md` for the proposed tables and the open questions.
+The log is not in the v1 spec. The owner approved it in `docs/proposals/routing-slip-event-log.md`. The table `document_events` holds it. Refer to [Storage schema](#storage-schema).
 
 ## Runtime limits
 
