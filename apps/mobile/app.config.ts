@@ -27,6 +27,8 @@ const config: ExpoConfig = {
   },
   plugins: [
     "expo-router",
+    "expo-secure-store",
+    ["expo-sqlite", { useSQLCipher: true, enableFTS: true }],
     [
       "expo-splash-screen",
       {
