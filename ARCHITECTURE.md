@@ -24,7 +24,7 @@ Each feature is a folder in `apps/mobile/src`.
 | `settings` | User preferences.                                            |
 | `shared`   | Code that two or more features use. It has no feature logic. |
 
-A folder exists only when it has code. Do not make empty folders. The modules that have code now are `capture`, `library`, `export`, `security` and `shared`.
+A folder exists only when it has code. Do not make empty folders. The modules that have code now are `capture`, `imaging`, `library`, `export`, `security` and `shared`. The native code of `imaging` is in the workspace package `packages/image-pipeline`. Refer to [Image pipeline](#image-pipeline).
 
 ## Folder rule
 
@@ -64,6 +64,31 @@ The composition root also supplies the local time offset of the device. Applicat
 The app database is a SQLCipher database with FTS5. The `expo-sqlite` config plugin in `apps/mobile/app.config.ts` turns on the two options. `security/application/database-key.ts` gives the database key: 256 random bits that the app makes on first use and keeps in the iOS Keychain or the Android Keystore with `expo-secure-store`. `shared/infrastructure/encrypted-database.ts` opens a database with this key and fails with a clear error when the key is wrong.
 
 The development screen `devicescan://dev/storage-check` proves the encryption, FTS5 and the search speed on a device. It writes its result to the Metro log in a line that starts with `STORAGE_CHECK`.
+
+## Image pipeline
+
+`packages/image-pipeline` is a Nitro Module (`react-native-nitro-modules` and its code generator `nitrogen`). It crops a page from a photo, corrects the perspective, makes the paper white and the text dark, and writes a JPEG file. The work runs on the Nitro thread pool, not on the JavaScript thread.
+
+```
+packages/image-pipeline/
+  src/specs/image-pipeline.nitro.ts  The TypeScript interface. Nitrogen reads it.
+  src/index.ts                       Makes the Hybrid Object `ImagePipeline`.
+  cpp/core/                          The shared core. Plain C++ 20 with no platform dependency.
+  cpp/vendor/stb/                    The JPEG decoder and encoder (stb, source only), with its licence.
+  cpp/HybridImagePipeline.*          Connects the core to the Nitro interface.
+  cpp/tests/core-tests.cpp           Host tests for the core.
+  nitrogen/generated/                Code from nitrogen. It is in git. Do not edit it.
+  ImagePipeline.podspec              iOS build: CocoaPods compiles cpp/ and the generated code.
+  android/                           Android build: CMake compiles the same cpp/ files.
+```
+
+The iOS pod and the Android CMake project compile the same files in `cpp/`. Only the entry points are different: the generated Objective-C++ file on iOS, and `cpp-adapter.cpp` with `ImagePipelinePackage.kt` on Android.
+
+After a change to the spec file, run `bun run specs` in `packages/image-pipeline` and commit the changed files in `nitrogen/generated`. The app build does not run nitrogen.
+
+`bun run test:native` at the repository root builds the host tests with the C++ compiler of the system and runs them. `bun run test` does not run them.
+
+In the app, `imaging/application/ports.ts` is the port and `imaging/infrastructure/nitro-image-pipeline.ts` is the adapter. The development screen `devicescan://dev/pipeline-check` writes a synthetic 12-megapixel photo, processes it 5 times, and shows the time of each stage against the 1.5 s limit. It writes its result to the Metro log in a line that starts with `PIPELINE_CHECK`.
 
 ## Document event log
 
