@@ -115,7 +115,9 @@ Steps in the sample:
 
 The last step in the sample leaves the phone. A step that leaves the phone has a 16 px marker-coloured dot with a 4 px ink ring.
 
-Below the trail is one bold line with the marker behind the text: "No company server saw this scan."
+Below the trail is one bold line with the marker behind the text. The line says only what the app can prove. For a scan with no export: "This scan did not leave this phone." For a scan with one or more exports: "The app sent this scan only to the routes above." The app makes no statement about company servers, because it cannot know who operates the host of a route.
+
+A step shows the year only when it is not the current year, for example "1 Dec 2025, 14:02".
 
 The routing slip is a mockup proposal. It is not in the v1 spec. It reads a log of processing and export events for each document.
 

@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, setSystemTime, test } from "bun:test";
 
 // The composition root imports native modules that do not load in Bun. These tests do not use them.
 const notInBun = () => {
@@ -13,6 +13,9 @@ void mock.module("expo-sqlite", () => ({
   openDatabaseAsync: notInBun,
 }));
 const { getDocument, getScanDestination, listRows } = await import("./composition-root");
+
+// The sample data is from 2026. A fixed clock keeps the year out of the dates.
+setSystemTime(new Date("2026-12-09T10:00:00Z"));
 
 describe("the app with the sample data", () => {
   test("shows the library of the design definition", async () => {
@@ -64,6 +67,7 @@ describe("the app with the sample data", () => {
           leavesPhone: true,
         },
       ],
+      closingLine: "The app sent this scan only to the routes above.",
     });
   });
 
@@ -72,6 +76,7 @@ describe("the app with the sample data", () => {
     const detail = await getDocument(passport?.id ?? "");
 
     expect(detail?.steps.map((step) => step.leavesPhone)).toEqual([false, false, false]);
+    expect(detail?.closingLine).toBe("This scan did not leave this phone.");
   });
 
   test("gives nothing for an unknown document", async () => {

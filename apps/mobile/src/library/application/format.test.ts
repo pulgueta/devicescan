@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { formatDayMonth, formatPageCount, formatTime, isSameDay } from "./format";
+import { formatDay, formatDayMonth, formatPageCount, formatTime, isSameDay } from "./format";
 
 const utc = () => 0;
 const berlinWinter = () => 60;
@@ -28,6 +28,25 @@ describe("formatDayMonth", () => {
 
     expect(formatDayMonth(lateEvening, berlinWinter)).toBe("1 Dec");
     expect(formatDayMonth(new Date("2026-12-01T02:00:00Z"), bogota)).toBe("30 Nov");
+  });
+});
+
+describe("formatDay", () => {
+  const now = new Date("2026-12-09T10:00:00Z");
+
+  test("gives no year for a day in the current year", () => {
+    expect(formatDay(new Date("2026-12-01T13:02:00Z"), now, utc)).toBe("1 Dec");
+  });
+
+  test("adds the year for a day in a different year", () => {
+    expect(formatDay(new Date("2025-12-02T00:01:00Z"), now, utc)).toBe("2 Dec 2025");
+  });
+
+  test("uses the year of the phone's zone, not the UTC year", () => {
+    const newYearInBerlin = new Date("2026-12-31T23:30:00Z");
+
+    expect(formatDay(newYearInBerlin, now, berlinWinter)).toBe("1 Jan 2027");
+    expect(formatDay(newYearInBerlin, newYearInBerlin, berlinWinter)).toBe("1 Jan");
   });
 });
 

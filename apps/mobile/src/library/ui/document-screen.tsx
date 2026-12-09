@@ -52,7 +52,7 @@ export function DocumentScreen({ id }: { id: string }) {
           />
           <Typography type="body-sm">{document.pagePosition}</Typography>
         </View>
-        <RoutingSlip steps={document.steps} />
+        <RoutingSlip steps={document.steps} closingLine={document.closingLine} />
       </ScrollView>
       <DocumentToolbar />
     </>

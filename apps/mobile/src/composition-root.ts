@@ -20,6 +20,7 @@ const deps = {
   events: sampleDocumentEventLog,
   routes: sampleRouteRepository,
   utcOffsetAt: (instant: Date) => -instant.getTimezoneOffset(),
+  now: () => new Date(),
 };
 
 export function listRows(filter: LibraryFilter) {

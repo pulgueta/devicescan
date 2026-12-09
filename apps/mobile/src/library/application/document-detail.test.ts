@@ -45,6 +45,7 @@ function deps(events: DocumentEvent[], document: Document | null = bill) {
     documents: { list: async () => [], findById: async () => document },
     events: { eventsFor: async () => events },
     utcOffsetAt: () => 60,
+    now: () => new Date("2026-12-09T10:00:00Z"),
   };
 }
 
@@ -121,6 +122,28 @@ describe("getDocumentDetail", () => {
     const detail = await getDocumentDetail(deps([lateCapture, afterMidnight, nextDay]), "bill");
 
     expect(detail?.steps.at(-1)?.detail).toBe("paperless.home · 2 Dec, 00:01");
+  });
+
+  test("adds the year to a step that is not in the current year", async () => {
+    const nextYear = { ...deps([captured, exported]), now: () => new Date("2027-01-05T10:00:00Z") };
+    const detail = await getDocumentDetail(nextYear, "bill");
+
+    expect(detail?.steps.map((step) => step.detail)).toEqual([
+      "2 pages · 1 Dec 2026, 14:02",
+      "paperless.home · 14:03",
+    ]);
+  });
+
+  test("says that a scan with no export did not leave the phone", async () => {
+    const detail = await getDocumentDetail(deps([captured, processed, encrypted]), "bill");
+
+    expect(detail?.closingLine).toBe("This scan did not leave this phone.");
+  });
+
+  test("says that the app sent an exported scan only to its routes", async () => {
+    const detail = await getDocumentDetail(deps([captured, exported]), "bill");
+
+    expect(detail?.closingLine).toBe("The app sent this scan only to the routes above.");
   });
 
   test("gives the word count only when no shadows were removed", async () => {

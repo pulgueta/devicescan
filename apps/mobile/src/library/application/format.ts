@@ -20,6 +20,14 @@ export function formatDayMonth(instant: Date, utcOffsetAt: UtcOffsetAt) {
   return `${local.getUTCDate()} ${monthNames.slice(month, month + 3)}`;
 }
 
+/** Gives the day and the month. Adds the year when it is not the year of `now`. */
+export function formatDay(instant: Date, now: Date, utcOffsetAt: UtcOffsetAt) {
+  const dayMonth = formatDayMonth(instant, utcOffsetAt);
+  const year = toLocal(instant, utcOffsetAt).getUTCFullYear();
+
+  return year === toLocal(now, utcOffsetAt).getUTCFullYear() ? dayMonth : `${dayMonth} ${year}`;
+}
+
 export function formatTime(instant: Date, utcOffsetAt: UtcOffsetAt) {
   const local = toLocal(instant, utcOffsetAt);
   const hours = String(local.getUTCHours()).padStart(2, "0");

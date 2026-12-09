@@ -43,7 +43,13 @@ function Step({ position, title, detail, leavesPhone, total }: SlipStepView & { 
   );
 }
 
-export function RoutingSlip({ steps }: { steps: SlipStepView[] }) {
+export function RoutingSlip({
+  steps,
+  closingLine,
+}: {
+  steps: SlipStepView[];
+  closingLine: string;
+}) {
   // With no steps there is no evidence for the line at the bottom.
   if (steps.length === 0) return null;
 
@@ -58,7 +64,7 @@ export function RoutingSlip({ steps }: { steps: SlipStepView[] }) {
         ))}
       </View>
       <Typography weight="bold" className="self-start bg-marker px-1 text-on-marker">
-        No company server saw this scan.
+        {closingLine}
       </Typography>
     </View>
   );
