@@ -40,7 +40,7 @@ Not in scope: the features of M1 to M6, the storage schema (first task of M1, af
 
 ## Owner questions
 
-The parent asks one question at a time. An answer is recorded here and in the document that it changes. The owner answered Q1 to Q10 on 2026-12-09.
+The parent asks one question at a time. An answer is recorded here and in the document that it changes. The owner answered Q1 to Q11 on 2026-12-09.
 
 | ID | Question | Blocks | Answer |
 | --- | --- | --- | --- |
@@ -52,6 +52,7 @@ The parent asks one question at a time. An answer is recorded here and in the do
 | Q6 | Does the line "No company server saw this scan." stay the same for each route kind? | Slip text | No. Not sent: "This scan did not leave this phone." Sent: "The app sent this scan only to the routes above." |
 | Q7 | Where do the photos of the test set come from? | T4 | The FairScan dataset files go in the repository with their licence (CC BY-NC-SA 4.0). |
 | Q8 | Minimum OS versions: the Expo SDK 58 minimums, or higher? | App configuration | iOS 17 and Android 10 (API 29). |
+| Q11 | Where does the Linux x86_64 proof of the release build run? | T3 part 2 | In a local container now (OrbStack, Debian x86_64 under emulation). |
 | Q10 | The FairScan photos have no labels. How do we get the five categories of the spec? | T4 | We label the 100 photos now by inspection. The owner examines the list afterwards. |
 | Q9 | Does the library go into the system backups (iCloud, Google)? | Key store level, app configuration | No. The library stays out of system backups and the key stays on this phone. The app backup file (F14) is the one way to move a library. |
 
@@ -197,7 +198,8 @@ Route: delegated writer (Claude Opus 5.5). Test first for the measure (10 failin
 
 Open:
 
-- The dataset has no labels. All 100 photos have the category `other`. The five categories of the spec (plain pages, shadows, books, receipts, low light) have no photo yet. Owner question Q10.
+- Labels (Q10, commit 09efd06, delegated writer, test first): a photo has one or more categories (`categories` list): the document type (plain, book, receipt) and each condition (shadow, low-light). Counts: plain 78, book 16, receipt 5, shadow 5, low-light 1, other 1. The labels are ours, made by inspection, in `packages/test-set/labels.json`; the import keeps them. Baseline for each category: plain 39.7 %, shadow 32.8 %, book 41.1 %, receipt 33.4 %, low-light 43.2 %, other 29.0 %.
+- Weak categories: shadow 5, receipt 5, low-light 1. The owner examines the labels; 7 photo prints have the label plain (the owner can prefer other). More photos for the weak categories are necessary before the category figures mean much.
 - Risk assessment of the T4 commits: `medium`, under the review budget. The writer's checks and the parent spot check are the verification. No separate reviewer.
 
 ### T3 F-Droid build proof, part 1: macOS (2026-12-09)
@@ -218,4 +220,4 @@ Effect on development: `reactNativeDevServerIp=localhost` also applies to debug 
 
 ## Next step
 
-T4b: the category labels (writer at work). T3 part 2: the Linux proof; owner question Q11 (where the Linux build runs). Then T6.
+T3 part 2: the Linux x86_64 proof runs in a local container on a clone of commit 09efd06 (verification task at work). Then T6 (gate check and report). In parallel: a read-only plan proposal for M1.
