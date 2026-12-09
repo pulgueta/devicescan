@@ -59,7 +59,7 @@ The parent asks one question at a time. An answer is recorded here and in the do
 - [x] T1 Encrypted database proof. Done. Commits e893dda, a9c20e1, c08b52b. Route: delegated writer (2+ non-trivial files, native configuration). Test first for the key use case. Checks: root lint, format check, type check, tests; Expo Doctor; iOS and Android builds; the storage check passes on the two devices.
 - [x] T2 Nitro image pipeline spike. Done. Commits 2284963, f128651, c54e3ae. Route: delegated writer. Checks: root checks; C++ core tests; builds on the two systems; time for one full-resolution page on each device.
 - [ ] T3 F-Droid build proof. Route: delegated writer. Checks: two clean release builds give the same APK content; a scan finds no Google Play Services class; draft metadata.
-- [ ] T4 Test set (F41): format, measure, runner, and the FairScan photos with marked corners. Route: delegated writer. Test first for the measure. The FairScan files keep their licence (CC BY-NC-SA 4.0) in their own folder, with attribution, and never go into the app bundle.
+- [x] T4 Test set (F41): format, measure, runner, and the FairScan photos with marked corners. Done. Commits ed7b190, 893fbba, 64a4c58. Route: delegated writer. Test first for the measure. The FairScan files keep their licence (CC BY-NC-SA 4.0) in their own folder, with attribution, and never go into the app bundle.
 - [x] T5 Apply the owner decisions. Done. Commits 6a2f8ad and ed3a516. Scope: the year on a slip step (Q3), the line at the end of the slip (Q6), the minimum OS versions (Q8). Route: parent inline after T1 (small, understood changes). Test first for Q3 and Q6.
 - [ ] T6 Gate check and report. Route: parent.
 - [x] T7 Apply Q9. Done. Commit dce0005. Scope: a key store level that keeps the key on this phone, and `android.allowBackup` off. The iOS library folder leaves the backup in M1, when the folder exists. Route: parent inline (small, understood changes).
@@ -94,7 +94,7 @@ Review result: no blocking defect. Corrected: each open gets its own connection 
 
 Facts for later tasks:
 
-- Android links a prebuilt `libcrypto.so` from the Maven artifact `io.github.ronickg:openssl:3.3.2-1`. T3 must replace it with a build from source, or the F-Droid build fails.
+- Android links a prebuilt `libcrypto.so` from the Maven artifact `io.github.ronickg:openssl:3.3.2-1`. The T3 research corrected the first conclusion: the artifact is on Maven Central, and the F-Droid policy permits it (see T3).
 - `withExclusiveTransactionAsync()` opens a connection without the key. Do not use it with the encrypted database.
 - `expo prebuild --clean` removes `android/local.properties`. An Android build from a shell needs `ANDROID_HOME`.
 - Open for M1: the access level of the key in the system key store, and what a system backup does with the database.
@@ -160,6 +160,45 @@ Route: parent inline.
 - Device check: after a reset of the simulator keychain, the app made a new key with the new level and the storage check passed 5 of 5 on iOS. The storage check passed 5 of 5 on Android with the new build.
 - Open for M1: exclude the iOS library folder from the backup when the folder exists.
 
+### T3 F-Droid build proof: research (2026-12-09)
+
+Route: one read-only research task (Claude Opus 5.5) before the writer. Sources: the F-Droid Inclusion Policy and Reproducible Builds pages, `fdroidserver/scanner.py`, three Expo recipes in fdroiddata (`com.mmazzarolo.breathly`, `social.holos.app`, `tech.dongdongbh.mindwtr`), and this repository.
+
+Facts:
+
+- The policy permits free prebuilt binaries from Maven Central, Google Maven and JitPack, and names Hermes. Thus `io.github.ronickg:openssl` (Maven Central) and the React Native and Hermes libraries are permitted. A reviewer can still ask for a source build of OpenSSL.
+- The scanner flags each binary in the source tree and in `node_modules`. The Expo recipes use `scandelete: node_modules`, `scanignore` for `hermesc` and for `expo-dev-launcher`, and `"autolinking":{"android":{"buildFromSource":[".*"]}}`, so that the build does not use the prebuilt Expo libraries.
+- The debug package has Google classes (3,088 `com/google/android/gms`, 83 Firebase, 203 ML Kit, and `libbarhopper_v3.so`). They come only from `expo-dev-launcher`, which is a debug-only dependency. No release package exists yet; T3 must show 0 such classes in the release package.
+- The React Native Gradle plugin writes the IP address of the build computer into each build type. A reproducible build must set `reactNativeDevServerIp=localhost`. Other known causes of differences: `baseline.prof`, the dependency information block, build paths, the count of processors.
+- The React Native Gradle plugin replaces `react-native:+` with a fixed version. This is not a problem.
+- No Expo app in F-Droid uses Bun, and none has the reproducible label.
+- NDK output is different between macOS and Linux. Only a Linux x86_64 build (the F-Droid build server image) can prove an F-Droid reproducible build. This computer has an arm64 processor, so that build runs under emulation.
+
+Decisions by the parent (technical, with the spec as the rule):
+
+- The spec asks for a reproducible F-Droid build, so T3 keeps this target: step 1 on macOS (two clean release builds, compared entry by entry), step 2 in the Linux container.
+- Keep the OpenSSL from Maven Central. A source build stays as an option if an F-Droid reviewer asks for it.
+- `scanignore` for the development launcher, as in the Expo recipes.
+- The draft recipe uses Bun from the official release file with a checksum. Risk: the policy names Node.js, not Bun. If F-Droid refuses Bun, the recipe needs an npm lock file.
+- The app keeps the four default ABIs for now. The decision for one ABI or more comes with the first release (M6).
+
+### T4 Test set F41 (2026-12-09)
+
+Route: delegated writer (Claude Opus 5.5). Test first for the measure (10 failing tests seen, then pass). Parent: spot check, and a look at one photo with its corners.
+
+- `packages/test-set` holds the format (`annotations.json`), the measure and the runner. The app does not depend on it, so the photos never go into the app.
+- Measure: the intersection over union (IoU) of the detected and the marked quadrilateral, exact polygon mathematics. An absent detection or a detection that is not a convex quadrilateral gives 0. The figure for the set is the mean IoU as a percentage.
+- Runner: `bun run accuracy`, with `--predictions <file>` and `--minimum <percent>` (exit code 1 when the figure is lower; this is the release rule of the spec).
+- Photos: 100 photos from the FairScan dataset v2.1 (`val` part), 27 MB, licence CC BY-NC-SA 4.0 with `LICENSE` and `ATTRIBUTION.md` in `photos/fairscan/`. This folder is not under the MIT licence of the repository.
+- Fact that changed the plan: the dataset has its own marked quadrilaterals (`quads/*.txt`, examined by hand by its author) for 633 photos. The corners come from these files, not from the masks. The masks are a check only: photos with a mask IoU below 0.95 are left out (5 photos).
+- Figure in M0: 39.5 % with the baseline detector (the full image frame). The real detector comes in M1.
+- Root checks: `bun run test` 75 pass (app) and 22 pass (test set); lint, type check and format check pass.
+
+Open:
+
+- The dataset has no labels. All 100 photos have the category `other`. The five categories of the spec (plain pages, shadows, books, receipts, low light) have no photo yet. Owner question Q10.
+- The risk assessment for this work was not possible before the commit (new files). An independent review of T4 runs after the commit.
+
 ## Next step
 
-T3. A read-only research task collects the F-Droid rules and the prebuilt files in the build before the writer starts.
+The T3 writer: release configuration, the class check, draft metadata, two clean release builds on macOS, then the Linux container build.
