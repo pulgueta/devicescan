@@ -18,6 +18,8 @@ const config: ExpoConfig = {
   },
   android: {
     package: brand.androidPackage,
+    // The library does not go into a system backup. The backup file of the app moves a library.
+    allowBackup: false,
     adaptiveIcon: {
       backgroundColor: "#E6F4FE",
       foregroundImage: "./assets/images/android-icon-foreground.png",

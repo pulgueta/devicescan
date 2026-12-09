@@ -7,7 +7,11 @@ const notInBun = () => {
 void mock.module("expo-crypto", () => ({ getRandomBytesAsync: notInBun }));
 void mock.module("expo-file-system", () => ({ File: notInBun, FileMode: {}, Paths: {} }));
 void mock.module("image-pipeline", () => ({ getImagePipeline: notInBun }));
-void mock.module("expo-secure-store", () => ({ getItemAsync: notInBun, setItemAsync: notInBun }));
+void mock.module("expo-secure-store", () => ({
+  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 0,
+  getItemAsync: notInBun,
+  setItemAsync: notInBun,
+}));
 void mock.module("expo-sqlite", () => ({
   defaultDatabaseDirectory: "",
   deleteDatabaseAsync: notInBun,
