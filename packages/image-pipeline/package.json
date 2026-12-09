@@ -1,0 +1,24 @@
+{
+  "name": "image-pipeline",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Crops, corrects the perspective of and enhances page photos with one shared C++ core.",
+  "license": "MIT",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "react-native": "src/index.ts",
+  "scripts": {
+    "specs": "nitrogen --logLevel=\"warning\"",
+    "test:native": "mkdir -p build && c++ -std=c++20 -O2 -Wall -Wextra -Icpp cpp/core/*.cpp cpp/tests/core-tests.cpp -o build/core-tests && build/core-tests",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "nitrogen": "0.37.2",
+    "react-native-nitro-modules": "0.37.2",
+    "typescript": "~6.0.3"
+  },
+  "peerDependencies": {
+    "react-native": "*",
+    "react-native-nitro-modules": "0.37.2"
+  }
+}

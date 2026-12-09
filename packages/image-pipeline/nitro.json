@@ -1,0 +1,20 @@
+{
+  "$schema": "https://nitro.margelo.com/nitro.schema.json",
+  "cxxNamespace": ["imagepipeline"],
+  "ios": {
+    "iosModuleName": "ImagePipeline"
+  },
+  "android": {
+    "androidNamespace": ["imagepipeline"],
+    "androidCxxLibName": "DeviceScanImagePipeline"
+  },
+  "autolinking": {
+    "ImagePipeline": {
+      "all": {
+        "language": "c++",
+        "implementationClassName": "HybridImagePipeline"
+      }
+    }
+  },
+  "ignorePaths": ["**/node_modules"]
+}

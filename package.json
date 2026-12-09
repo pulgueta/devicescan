@@ -9,6 +9,7 @@
     "format:check": "oxfmt --check",
     "lint": "oxlint",
     "test": "bun test --pass-with-no-tests",
+    "test:native": "bun run --cwd packages/image-pipeline test:native",
     "typecheck": "bun run --filter '*' typecheck"
   },
   "devDependencies": {

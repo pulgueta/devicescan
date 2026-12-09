@@ -1,0 +1,8 @@
+# The root .gitignore ignores the generated ios/ and android/ folders of the app. In this package,
+# these folders are source code.
+!android/
+!ios/
+
+build/
+android/build/
+android/.cxx/
