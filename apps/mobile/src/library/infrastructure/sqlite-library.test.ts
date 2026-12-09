@@ -1,0 +1,342 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+
+import { migrate } from "@/shared/infrastructure/migrations";
+import { inTransaction } from "@/shared/infrastructure/sql-transaction";
+import { bunSqlDatabase } from "@/shared/test-support/bun-sql-database";
+
+import type { NewDocument } from "../application/ports";
+import type { DocumentEvent } from "../domain/document-event";
+import type { Page } from "../domain/page";
+import { sqliteDocumentEventLog, sqliteDocumentRepository } from "./sqlite-library";
+
+const bill: NewDocument = {
+  id: "bill",
+  title: "Electricity bill",
+  docType: "receipt",
+  createdAt: new Date("2026-12-01T13:02:00Z"),
+};
+
+const letter: NewDocument = {
+  id: "letter",
+  title: "Bank letter",
+  docType: "letter",
+  createdAt: new Date("2026-11-14T15:05:00Z"),
+};
+
+function page(id: string, overrides: Partial<Page> = {}): Page {
+  return {
+    id,
+    imageFile: `${id}.page`,
+    originalFile: `${id}.original`,
+    filter: "auto",
+    filterIntensity: 1,
+    removeShadows: true,
+    cropQuad: {
+      topLeft: { x: 10, y: 20 },
+      topRight: { x: 3990, y: 15 },
+      bottomRight: { x: 4000, y: 3000 },
+      bottomLeft: { x: 5, y: 2990 },
+    },
+    rotation: 0,
+    width: 2480,
+    height: 3508,
+    ...overrides,
+  };
+}
+
+const at = (minute: number) => new Date(Date.UTC(2026, 11, 1, 13, minute));
+
+/** The first event of a new document. */
+function captured(documentId: string, pageCount: number, minute = 0): DocumentEvent {
+  return { kind: "captured", documentId, occurredAt: at(minute), pageCount };
+}
+
+function exported(documentId: string, routeId: string, minute: number): DocumentEvent {
+  return {
+    kind: "exported",
+    documentId,
+    occurredAt: at(minute),
+    routeId,
+    routeName: routeId === "nas" ? "Home NAS" : "Paperless-ngx",
+    host: `${routeId}.home`,
+  };
+}
+
+let db: ReturnType<typeof bunSqlDatabase>;
+let documents: ReturnType<typeof sqliteDocumentRepository>;
+let log: ReturnType<typeof sqliteDocumentEventLog>;
+
+beforeEach(async () => {
+  db = bunSqlDatabase();
+  await migrate(db);
+  await db.execAsync(`
+    INSERT INTO routes (id, kind, short_name, full_name, host) VALUES
+      ('paperless', 'paperless', 'Paperless', 'Paperless-ngx', 'paperless.home'),
+      ('nas', 'smb', 'NAS', 'Home NAS', 'nas.home');
+  `);
+  documents = sqliteDocumentRepository(db);
+  log = sqliteDocumentEventLog(db);
+});
+
+const failure = (promise: Promise<unknown>) => promise.then(() => null).catch(String);
+
+describe("SQLite document repository", () => {
+  test("saves a document with its pages and reads them in order", async () => {
+    const pages = [
+      page("p2", { originalFile: null, filter: "whiteboard", filterIntensity: 0.4 }),
+      page("p1", { removeShadows: false, rotation: 270 }),
+    ];
+
+    await documents.create(bill, pages, [captured("bill", 2)]);
+
+    expect(await documents.findById("bill")).toEqual({ ...bill, pageCount: 2, routeId: null });
+    expect(await documents.pagesOf("bill")).toEqual(pages);
+  });
+
+  test("writes the first events with the document, in their order", async () => {
+    const processed: DocumentEvent = {
+      kind: "processed",
+      documentId: "bill",
+      occurredAt: at(0),
+      shadowsRemoved: false,
+      wordsFound: 0,
+    };
+    const encrypted: DocumentEvent = { kind: "encrypted", documentId: "bill", occurredAt: at(0) };
+
+    await documents.create(bill, [page("b1")], [captured("bill", 1), processed, encrypted]);
+
+    expect(await log.eventsFor("bill")).toEqual([captured("bill", 1), processed, encrypted]);
+  });
+
+  test("saves nothing when a first event fails", async () => {
+    const error = await failure(
+      documents.create(bill, [page("b1")], [captured("bill", 1), exported("bill", "unknown", 1)]),
+    );
+
+    expect(error).toContain("FOREIGN KEY");
+    expect(await documents.findById("bill")).toBeNull();
+    expect(await documents.pagesOf("bill")).toEqual([]);
+    expect(await log.eventsFor("bill")).toEqual([]);
+  });
+
+  test("refuses a first event of another document", async () => {
+    await documents.create(letter, [page("l1")], [captured("letter", 1)]);
+
+    const error = await failure(documents.create(bill, [page("b1")], [captured("letter", 1)]));
+
+    expect(error).toContain("The event is for the document letter, not for the document bill.");
+    expect(await documents.findById("bill")).toBeNull();
+    expect(await log.eventsFor("letter")).toEqual([captured("letter", 1)]);
+  });
+
+  test("lists the documents with the newest first", async () => {
+    await documents.create(letter, [page("l1")], [captured("letter", 1)]);
+    await documents.create(bill, [page("b1"), page("b2")], [captured("bill", 2)]);
+
+    expect(await documents.list()).toEqual([
+      { ...bill, pageCount: 2, routeId: null },
+      { ...letter, pageCount: 1, routeId: null },
+    ]);
+  });
+
+  test("gives nothing for an unknown document", async () => {
+    expect(await documents.findById("unknown")).toBeNull();
+    expect(await documents.pagesOf("unknown")).toEqual([]);
+  });
+
+  test("does not list a document of an open transaction that then fails", async () => {
+    const inserted = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    const failed = inTransaction(db, async (tx) => {
+      await tx.runAsync(
+        "INSERT INTO documents (id, title, doc_type, created_at) VALUES (?, ?, ?, ?)",
+        ["draft", "Draft", "other", 0],
+      );
+      inserted.resolve();
+      await gate.promise;
+      throw new Error("The save failed.");
+    });
+    // The list starts while the transaction is open and has a document that is not committed.
+    await inserted.promise;
+    const listed = documents.list();
+
+    gate.resolve();
+
+    expect(await failure(failed)).toContain("The save failed.");
+    expect(await listed).toEqual([]);
+  });
+
+  test("refuses to read a value that the app does not know", async () => {
+    await documents.create(bill, [page("b1")], [captured("bill", 1)]);
+    await db.execAsync("UPDATE pages SET filter = 'sepia'");
+
+    expect(await failure(documents.pagesOf("bill"))).toContain(
+      "The column pages.filter has a value that the app does not know: sepia",
+    );
+  });
+
+  test("saves nothing when one page fails", async () => {
+    await documents.create(letter, [page("p1")], [captured("letter", 1)]);
+
+    // The page id "p1" is already in use. Thus the second page fails.
+    const error = await failure(
+      documents.create(bill, [page("p0"), page("p1")], [captured("bill", 2)]),
+    );
+
+    expect(error).toContain("UNIQUE");
+    expect(await documents.findById("bill")).toBeNull();
+    expect(await documents.pagesOf("letter")).toEqual([page("p1")]);
+  });
+
+  test("refuses a crop quadrilateral that is not JSON", async () => {
+    await documents.create(bill, [page("b1")], [captured("bill", 1)]);
+
+    expect(await failure(db.execAsync("UPDATE pages SET crop_quad = '{\"topLeft\":'"))).toContain(
+      "CHECK constraint failed",
+    );
+  });
+});
+
+describe("SQLite event log", () => {
+  beforeEach(async () => {
+    await documents.create(bill, [page("b1"), page("b2")], [captured("bill", 2, 2)]);
+    await documents.create(letter, [page("l1")], [captured("letter", 1, 1)]);
+  });
+
+  test("gives the events of one document in the order of their time", async () => {
+    const encrypted: DocumentEvent = { kind: "encrypted", documentId: "bill", occurredAt: at(4) };
+    const otherDocument: DocumentEvent = {
+      kind: "encrypted",
+      documentId: "letter",
+      occurredAt: at(1),
+    };
+    const processed: DocumentEvent = {
+      kind: "processed",
+      documentId: "bill",
+      occurredAt: at(3),
+      shadowsRemoved: true,
+      wordsFound: 412,
+    };
+    // The appends run at the same time. Each one waits for the transaction before it.
+    await Promise.all([encrypted, otherDocument, processed].map((event) => log.append(event)));
+
+    expect(await log.eventsFor("bill")).toEqual([captured("bill", 2, 2), processed, encrypted]);
+    expect(await log.eventsFor("unknown")).toEqual([]);
+  });
+
+  test("keeps the order of append for events at the same time", async () => {
+    await log.append({ kind: "encrypted", documentId: "bill", occurredAt: at(5) });
+    await log.append(exported("bill", "nas", 5));
+
+    expect((await log.eventsFor("bill")).map((event) => event.kind)).toEqual([
+      "captured",
+      "encrypted",
+      "exported",
+    ]);
+  });
+
+  test("refuses a change or a deletion of an event", async () => {
+    expect(await failure(db.execAsync("UPDATE document_events SET kind = 'encrypted'"))).toContain(
+      "The event log is append-only.",
+    );
+    expect(await failure(db.execAsync("DELETE FROM document_events"))).toContain(
+      "The event log is append-only.",
+    );
+    expect(await log.eventsFor("bill")).toEqual([captured("bill", 2, 2)]);
+  });
+
+  test("refuses an INSERT OR REPLACE with the id of an event", async () => {
+    const row = await db.getFirstAsync<{ id: string }>(
+      "SELECT id FROM document_events WHERE document_id = ?",
+      ["bill"],
+    );
+
+    const error = await failure(
+      db.runAsync(
+        `INSERT OR REPLACE INTO document_events (id, document_id, kind, occurred_at, payload_json)
+        VALUES (?, 'bill', 'captured', 99, '{"pageCount":42}')`,
+        [row?.id ?? ""],
+      ),
+    );
+
+    expect(error).toContain("The event log is append-only.");
+    expect(await log.eventsFor("bill")).toEqual([captured("bill", 2, 2)]);
+  });
+
+  test("refuses a payload that is not JSON", async () => {
+    const error = await failure(
+      db.runAsync(
+        "INSERT INTO document_events (document_id, kind, occurred_at, payload_json) VALUES (?, ?, ?, ?)",
+        ["bill", "encrypted", 5, "{damaged"],
+      ),
+    );
+
+    expect(error).toContain("CHECK constraint failed");
+    expect(await log.eventsFor("bill")).toEqual([captured("bill", 2, 2)]);
+  });
+
+  test("sets the route of the document with each export, and keeps each send", async () => {
+    await log.append(exported("bill", "paperless", 10));
+    await log.append(exported("bill", "nas", 11));
+    await log.append(exported("bill", "nas", 12));
+
+    expect((await documents.findById("bill"))?.routeId).toBe("nas");
+    expect((await documents.findById("letter"))?.routeId).toBeNull();
+    expect(await log.eventsFor("bill")).toEqual([
+      captured("bill", 2, 2),
+      exported("bill", "paperless", 10),
+      exported("bill", "nas", 11),
+      exported("bill", "nas", 12),
+    ]);
+  });
+
+  test("writes neither the export event nor the route when the export cannot be saved", async () => {
+    await log.append(exported("bill", "paperless", 10));
+
+    const error = await failure(log.append(exported("bill", "unknown-route", 11)));
+
+    expect(error).toContain("FOREIGN KEY");
+    expect((await documents.findById("bill"))?.routeId).toBe("paperless");
+    expect(await log.eventsFor("bill")).toEqual([
+      captured("bill", 2, 2),
+      exported("bill", "paperless", 10),
+    ]);
+  });
+
+  test("refuses an event for an unknown document", async () => {
+    const error = await failure(
+      log.append({ kind: "encrypted", documentId: "unknown", occurredAt: at(1) }),
+    );
+
+    expect(error).toContain("FOREIGN KEY");
+  });
+});
+
+describe("foreign key rules", () => {
+  test("deletes the pages and the events of a deleted document, and nothing else", async () => {
+    await documents.create(bill, [page("b1"), page("b2")], [captured("bill", 2)]);
+    await documents.create(letter, [page("l1")], [captured("letter", 1)]);
+    await log.append(exported("bill", "paperless", 10));
+
+    await db.runAsync("DELETE FROM documents WHERE id = ?", ["bill"]);
+
+    expect(await documents.pagesOf("bill")).toEqual([]);
+    expect(await log.eventsFor("bill")).toEqual([]);
+    expect(await documents.pagesOf("letter")).toEqual([page("l1")]);
+    expect(await log.eventsFor("letter")).toEqual([captured("letter", 1)]);
+    expect(await db.getAllAsync("SELECT id FROM routes ORDER BY id", [])).toEqual([
+      { id: "nas" },
+      { id: "paperless" },
+    ]);
+  });
+
+  test("refuses to delete a route that a document holds", async () => {
+    await documents.create(bill, [page("b1")], [captured("bill", 1)]);
+    await log.append(exported("bill", "paperless", 10));
+
+    const error = await failure(db.runAsync("DELETE FROM routes WHERE id = ?", ["paperless"]));
+
+    expect(error).toContain("FOREIGN KEY");
+    expect((await documents.findById("bill"))?.routeId).toBe("paperless");
+  });
+});
