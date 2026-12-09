@@ -1,5 +1,8 @@
 import { getScanDestinationLine } from "@/export/application/destination-line";
 import { sampleRouteRepository } from "@/export/infrastructure/sample-routes";
+import { removePipelineCheckFiles, runPipelineCheck } from "@/imaging/application/pipeline-check";
+import { cacheFiles } from "@/imaging/infrastructure/cache-files";
+import { nitroImagePipeline } from "@/imaging/infrastructure/nitro-image-pipeline";
 import { getDocumentDetail } from "@/library/application/document-detail";
 import { listLibraryRows } from "@/library/application/library-rows";
 import type { LibraryFilter } from "@/library/application/library-rows";
@@ -38,4 +41,12 @@ export function getScanDestination() {
 export async function checkStorage() {
   const key = await getDatabaseKey({ keyStore: secureKeyStore, randomBytes });
   return runStorageCheck({ ...storageCheckDatabase, now: () => performance.now() }, key);
+}
+
+export function checkPipeline() {
+  return runPipelineCheck({ pipeline: nitroImagePipeline, files: cacheFiles });
+}
+
+export function removePipelineCheckOutput() {
+  return removePipelineCheckFiles(cacheFiles);
 }

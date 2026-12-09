@@ -5,7 +5,8 @@ const notInBun = () => {
   throw new Error("This native module is not available in Bun.");
 };
 void mock.module("expo-crypto", () => ({ getRandomBytesAsync: notInBun }));
-void mock.module("expo-file-system", () => ({ File: notInBun, FileMode: {} }));
+void mock.module("expo-file-system", () => ({ File: notInBun, FileMode: {}, Paths: {} }));
+void mock.module("image-pipeline", () => ({ getImagePipeline: notInBun }));
 void mock.module("expo-secure-store", () => ({ getItemAsync: notInBun, setItemAsync: notInBun }));
 void mock.module("expo-sqlite", () => ({
   defaultDatabaseDirectory: "",
