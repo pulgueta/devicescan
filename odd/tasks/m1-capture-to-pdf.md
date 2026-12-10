@@ -70,14 +70,14 @@ The parent asks one question at a time. The numbers continue from M0.
 | --- | --- | --- | --- |
 | Q12 | What is the default title of a new document before automatic names (F33) exist? | T3 | The date and time, for example "Scan 9 Dec 2026, 14:02". The person can rename it. Answered 2026-12-09. |
 | Q13 | Which training data can the Android detection model use? (The FairScan photos are CC BY-NC-SA 4.0.) | T5, T7 | Classic detector first. M1 ships the classic C++ contour detector with no model. We start an own photo set with a free licence, and a model comes later when that set is large enough. The FairScan photos stay for tests only. Answered 2026-12-09. |
-| Q14 | Which modes does the camera show in M1? (`DESIGN.md` shows Document, ID card, Book, Receipts; F01 lists no modes.) | T6 | Open |
-| Q15 | What does "imported PDF pages keep their resolution" mean? | T16 | Open |
-| Q16 | What does the closing line of the routing slip say after a share-sheet export? (The app does not know where a share goes.) | T12 | Open |
+| Q14 | Which modes does the camera show in M1? (`DESIGN.md` shows Document, ID card, Book, Receipts; F01 lists no modes.) | T6 | No mode selector. In M1 the camera shows only Document capture. The selector comes in M4, when the other modes work. Answered 2026-12-09. |
+| Q15 | What does "imported PDF pages keep their resolution" mean? | T16 | Each PDF page is drawn at 300 dpi (A4 is approximately 2480 x 3508 pixels) with the system PDF code, with no crop and no filter. Answered 2026-12-09. |
+| Q16 | What does the closing line of the routing slip say after a share-sheet export? (The app does not know where a share goes.) | T12 | Say what the app can prove. Step: "Shared through the share sheet". Closing line: "The app gave this scan to the share sheet. It does not know where the scan went after that." Answered 2026-12-09. |
 
 ## Tasks
 
 - [x] T1 Storage schema v1 with migrations: `documents`, `pages`, `document_events`, `routes`, `settings`; SQLite adapters for the document repository and the event log; one transaction for an event and its column. Route: one writer. Test first: repository, append-only log, `route_id` rule. Device check: the schema on the two devices.
-- [ ] T2 Encrypted page store: AES-256-GCM files behind a port. Depends on T1. Route: one writer. Test first: wrong key, one nonce for each file. Device check.
+- [x] T2 Encrypted page store: AES-256-GCM files behind a port. Depends on T1. Route: one writer. Test first: wrong key, one nonce for each file. Device check.
 - [ ] T3 First vertical slice: import one photo, full-frame quadrilateral, processed page, saved document, visible in the Library with a thumbnail. Events `captured`, `processed`, `encrypted`. The composition root changes from sample data to SQLite. Depends on T1, T2, Q12. Route: one writer. Test first: the save-document use case. Device check.
 - [ ] T4 Pipeline hardening: EXIF, PNG, temporary file and rename, large-sensor limit and downscale. No dependency. Route: one writer. Test first: C++ host tests. Device check (time).
 - [ ] T5 Classic C++ edge detector and the host accuracy harness; the "no outline, show manual crop" flag (F02). Depends on T4, Q13. Route: one writer. Test first: synthetic quadrilaterals.
@@ -144,6 +144,42 @@ Known limits (accepted):
 - In expo-sqlite, a failed `ROLLBACK` can hide the first error.
 - No lint rule stops production code from an import of `shared/test-support`; Metro fails at bundle time.
 
+### T2 Encrypted page store (done 2026-12-09)
+
+Route: one writer (delegated), one independent reviewer (the assessment was high: untracked files), one writer for the corrections; the parent changed two mock lines in `composition-root.test.ts`. Commits: see `git log` for `chore(mobile): add react-native-quick-crypto` to `docs(fdroid): list the prebuilt openssl libraries`.
+
+Result:
+
+- `react-native-quick-crypto` 1.1.10 and `react-native-quick-base64` 3.0.3. No config plugin and no global polyfill.
+- File format version 1: `0x01` | 12-byte random nonce | ciphertext | 16-byte GCM tag. The version byte is the additional authenticated data.
+- Key: HKDF-SHA256 of the data key (the key that also opens the database), empty salt, info `page-files/v1`, 32 bytes. No second secret in the key store.
+- `PageFiles` port: `write`, `read`, `remove`, `removeTemporaryFiles`. Page files are write-once: a new version of a page gets a new name, the database keeps that name, and the caller removes the old file after the commit. A write goes to a unique temporary file and then moves to its name; the move refuses a target that exists.
+- Guarantees: after an app crash, a name has the complete file or no file, and a temporary file can stay. A power loss is not covered (`expo-file-system` 58 has no fsync). A damaged file fails on read because of the GCM tag.
+
+For later tasks:
+
+- T3 calls `removeTemporaryFiles()` at the app start, before a write.
+- T10 (render again) and T8 write each new version with a new name.
+- T11 (export) measures memory in a loop over many pages: a 20 MB page needs approximately 60 to 80 MB at the peak.
+
+Evidence:
+
+- `bun test` in `apps/mobile`: 160 pass, 0 fail. Root `test`, `lint`, `typecheck`, `format:check`: pass.
+- Device check, `devicescan://dev/storage-check`: 7 of 7 on the two devices. The new item runs test case 16 of the GCM specification through the device cipher, writes two files and compares their nonces, proves that the plain bytes are not on disk and that a wrong key is refused. Times for 5 MB: iOS Simulator 35 ms write and 9 ms read; Android Emulator 111 ms write and 61 ms read.
+- Release package (macOS, four ABIs): `bun run check:apk` gives 0 findings (1,339 entries, 9,126 classes). The package grew from 137 MB to 173 MB: `libQuickCrypto.so` is 9.4 MB for arm64-v8a.
+- Review: no blocking defect; 5 corrections, all applied test-first. Mutations of the AAD and of the plain-bytes offset now fail tests.
+
+F-Droid facts:
+
+- Android links a second prebuilt OpenSSL from Maven Central: `io.github.ronickg:openssl-static:3.6.2-3` (quick-crypto), in addition to `io.github.ronickg:openssl:3.3.2-1` (SQLCipher). The M0 decision stays: keep the Maven Central libraries; a source build is an option if an F-Droid reviewer asks. `fdroid/README.md` lists the two libraries.
+- On iOS, `pod install` downloads a prebuilt OpenSSL xcframework from the quick-crypto GitHub releases and checks a pinned SHA-256.
+
+Known limits (accepted):
+
+- The concurrency guarantee of a write holds for one JavaScript runtime only. A share extension that writes page files is not covered.
+- `removeTemporaryFiles()` and the folder list are not proved on a device yet; T3 does that.
+- The package size increase (approximately 9 MB for each ABI) goes to the gate report.
+
 ## Next step
 
-T2 (writer), then T4, then T3. Q14 (camera modes) is the next owner question; it blocks T6.
+T3 (writer), then T4. No owner question is open for M1 (Q12 to Q16 are answered).

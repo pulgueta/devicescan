@@ -238,8 +238,8 @@ Not proved:
 
 Figures for the next attempt: one arm64-only build needs approximately 8 GB of disk at its peak; two builds one after the other need 10 to 12 GB free all the time, plus room for swap. The scripts and logs are in the session scratch folder `t3-linux/` (not durable).
 
-Owner question Q17 (open): where does the next attempt run (more free disk on this Mac, a Linux x86_64 computer, or GitHub Actions).
+Owner question Q17 (where the next attempt runs), answered 2026-12-09: on this Mac again. The owner freed disk space (65 GB free, measured).
 
 ## Next step
 
-Q17 (where the Linux proof runs again). Then T3 part 2 again, then T6 (gate check and report). M1 continues in `odd/tasks/m1-capture-to-pdf.md`.
+T3 part 2 again in the local container (Q17), on a commit that contains the M1 T2 encryption package. Then T6 (gate check and report). M1 continues in `odd/tasks/m1-capture-to-pdf.md`.
