@@ -182,4 +182,4 @@ Known limits (accepted):
 
 ## Next step
 
-T3 (writer), then T4. No owner question is open for M1 (Q12 to Q16 are answered).
+T4 (writer, at work), then T3: the first slice needs the EXIF orientation and the thumbnail resize of T4. No owner question is open for M1 (Q12 to Q16 are answered).
