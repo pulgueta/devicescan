@@ -118,6 +118,24 @@ function toCropQuad(json: string): CropQuad {
   };
 }
 
+/**
+ * Reads the record that the detector found no outline. It is a key in the crop quadrilateral JSON,
+ * because it tells where the crop comes from. Thus it needs no new column.
+ */
+function isNoOutlineFound(json: string): boolean {
+  const value = fieldsOf(json).get("noOutlineFound");
+  if (value === undefined) return false;
+  if (value === true) return true;
+  throw invalid("pages.crop_quad", json);
+}
+
+/** The JSON of the crop quadrilateral, with the record that the detector found no outline. */
+function cropQuadJson(page: Page): string {
+  return JSON.stringify(
+    page.noOutlineFound === true ? { ...page.cropQuad, noOutlineFound: true } : page.cropQuad,
+  );
+}
+
 function toPage(row: PageRow): Page {
   const rotation = ROTATIONS.find((value) => value === row.rotation);
   if (rotation === undefined) throw invalid("pages.rotation", row.rotation);
@@ -130,6 +148,7 @@ function toPage(row: PageRow): Page {
     filterIntensity: row.filter_intensity,
     removeShadows: row.remove_shadows === 1,
     cropQuad: toCropQuad(row.crop_quad),
+    ...(isNoOutlineFound(row.crop_quad) ? { noOutlineFound: true } : {}),
     rotation,
     width: row.width,
     height: row.height,
@@ -246,7 +265,7 @@ export function sqliteDocumentRepository(db: SqlDatabase): DocumentRepository & 
               page.filter,
               page.filterIntensity,
               page.removeShadows ? 1 : 0,
-              JSON.stringify(page.cropQuad),
+              cropQuadJson(page),
               page.rotation,
               page.width,
               page.height,

@@ -35,6 +35,12 @@ export type Page = {
   /** `false` when the user turned off shadow removal for this page (F29). */
   removeShadows: boolean;
   cropQuad: CropQuad;
+  /**
+   * `true` when the outline detector found no page in the photo. Then `cropQuad` is the full photo,
+   * and the user must set the crop by hand (T9). The field is not there when the detector found the
+   * page, or when the user set the crop.
+   */
+  noOutlineFound?: true;
   /** Clockwise rotation in degrees. */
   rotation: 0 | 90 | 180 | 270;
   /** The size of the processed page in pixels. */

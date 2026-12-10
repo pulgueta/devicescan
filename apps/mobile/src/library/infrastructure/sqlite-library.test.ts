@@ -199,6 +199,31 @@ describe("SQLite document repository", () => {
     expect(await documents.pagesOf("letter")).toEqual([page("p1")]);
   });
 
+  test("keeps the record that the detector found no outline in the crop quadrilateral", async () => {
+    const pages = [page("p1", { noOutlineFound: true }), page("p2")];
+
+    await documents.create(bill, pages, [captured("bill", 2)]);
+
+    expect(await documents.pagesOf("bill")).toEqual(pages);
+    const rows = await db.getAllAsync<{ crop_quad: string }>(
+      "SELECT crop_quad FROM pages ORDER BY position",
+      [],
+    );
+    expect(rows.map((row) => JSON.parse(row.crop_quad))).toEqual([
+      { ...page("p1").cropQuad, noOutlineFound: true },
+      page("p2").cropQuad,
+    ]);
+  });
+
+  test("refuses a record of no outline that is not true", async () => {
+    await documents.create(bill, [page("b1")], [captured("bill", 1)]);
+    await db.execAsync("UPDATE pages SET crop_quad = json_set(crop_quad, '$.noOutlineFound', 0)");
+
+    expect(await failure(documents.pagesOf("bill"))).toContain(
+      "The column pages.crop_quad has a value that the app does not know",
+    );
+  });
+
   test("refuses a crop quadrilateral that is not JSON", async () => {
     await documents.create(bill, [page("b1")], [captured("bill", 1)]);
 

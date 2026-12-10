@@ -8,7 +8,7 @@ import { NEW_PAGE_SETTINGS } from "@/library/domain/page";
 import type { PhotoPicker } from "./ports";
 
 export type ImportPhotoDeps = {
-  pipeline: Pick<ImagePipeline, "photoSize" | "process" | "resize">;
+  pipeline: Pick<ImagePipeline, "process" | "resize">;
   workFiles: WorkFiles;
   pageFiles: PageFiles;
   documents: DocumentStore;
@@ -30,7 +30,7 @@ export type ImportResult =
 // The long edge of a thumbnail in the Library, in pixels.
 const THUMBNAIL_EDGE = 400;
 
-/** The four corners of the full photo. An import has no outline detection yet. */
+/** The four corners of the full photo, for a photo with no outline that the detector found. */
 function fullFrame(width: number, height: number): Quad {
   return {
     topLeft: { x: 0, y: 0 },
@@ -49,9 +49,10 @@ async function removeEach(names: readonly string[], remove: (name: string) => Pr
 }
 
 /**
- * Makes a document with one page from a photo in the work folder: the page from the full photo, a
- * thumbnail, three encrypted page files (the page, the original photo and the thumbnail), then the
- * rows and the first events in one database transaction. Gives the id of the new document.
+ * Makes a document with one page from a photo in the work folder: the page in the outline that the
+ * detector found (or the full photo, with the record that no outline was found), a thumbnail,
+ * three encrypted page files (the page, the original photo and the thumbnail), then the rows and
+ * the first events in one database transaction. Gives the id of the new document.
  *
  * The files come first, then the database. When a step fails, the page files of this call are
  * removed and the error goes to the caller. The plain files of this call in the work folder (the
@@ -68,10 +69,11 @@ export async function importPhoto(deps: ImportPhotoDeps, photoName: string): Pro
   const written: string[] = [];
 
   try {
-    const source = workFiles.path(photoName);
-    const { width, height } = await pipeline.photoSize(source);
-    const cropQuad = fullFrame(width, height);
-    const page = await pipeline.process(source, cropQuad, workFiles.path(pageWork));
+    // One call decodes the photo one time: it finds the outline and makes the page in it, or in the
+    // full photo when it found no outline.
+    const page = await pipeline.process(workFiles.path(photoName), null, workFiles.path(pageWork));
+    const corners = page.detect?.corners ?? null;
+    const cropQuad = corners ?? fullFrame(page.sourceWidth, page.sourceHeight);
     await pipeline.resize(workFiles.path(pageWork), workFiles.path(thumbnailWork), THUMBNAIL_EDGE);
     const processedAt = now();
 
@@ -102,6 +104,7 @@ export async function importPhoto(deps: ImportPhotoDeps, photoName: string): Pro
           originalFile: names.originalFile,
           ...NEW_PAGE_SETTINGS,
           cropQuad,
+          ...(corners === null ? { noOutlineFound: true as const } : {}),
           width: page.width,
           height: page.height,
         },

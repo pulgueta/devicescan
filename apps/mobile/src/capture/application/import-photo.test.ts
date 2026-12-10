@@ -11,8 +11,19 @@ const textOf = (bytes: Uint8Array | undefined) => new TextDecoder().decode(bytes
 const nameOf = (path: string) => path.replace("/work/", "");
 const failure = (promise: Promise<unknown>) => promise.then(() => "no error", String);
 
-/** Fakes of all ports. `calls` has each call in its order. */
-function fakes() {
+/** The outline that the fake detector finds, in the upright 4032 x 3024 photo. */
+const outline: Quad = {
+  topLeft: { x: 410, y: 160 },
+  topRight: { x: 3620, y: 230 },
+  bottomRight: { x: 3700, y: 2890 },
+  bottomLeft: { x: 350, y: 2810 },
+};
+
+/**
+ * Fakes of all ports. `calls` has each call in its order. The detector of `process` finds
+ * `detected`, or no outline for null.
+ */
+function fakes(detected: Quad | null = outline) {
   const calls: string[] = [];
   const work = new Map<string, Uint8Array>([["photo-0.jpg", bytesOf("photo")]]);
   const stored = new Map<string, Uint8Array>();
@@ -27,11 +38,6 @@ function fakes() {
 
   const deps: ImportPhotoDeps = {
     pipeline: {
-      photoSize: async (path) => {
-        calls.push(`photoSize ${nameOf(path)}`);
-        fail("photoSize");
-        return { width: 4032, height: 3024 };
-      },
       process: async (input, corners, output) => {
         calls.push(`process ${nameOf(input)} ${JSON.stringify(corners)} ${nameOf(output)}`);
         fail("process");
@@ -48,6 +54,11 @@ function fakes() {
           sourceHeight: 3024,
           workingWidth: 4032,
           workingHeight: 3024,
+          // The pipeline runs the detector only when the caller gives no corners.
+          detect:
+            corners === null
+              ? { corners: detected, confidence: detected ? 0.95 : 0.3, detectMs: 1 }
+              : null,
         };
       },
       resize: async (input, output, maxEdge) => {
@@ -110,15 +121,15 @@ const fullFrame: Quad = {
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 9, 13, minute));
 
 describe("importPhoto", () => {
-  test("makes the page and the thumbnail, stores the files, then writes the rows", async () => {
+  test("makes the page in one pipeline call that finds the outline, then the thumbnail, stores the files, then writes the rows", async () => {
     const { deps, calls } = fakes();
 
     await importPhoto(deps, "photo-0.jpg");
 
-    // id1 is the document, id2 the page, id3 the work files, id4 and id5 the page files.
+    // id1 is the document, id2 the page, id3 the work files, id4 and id5 the page files. The
+    // photo is decoded one time: the call with no corners finds the outline and makes the page.
     expect(calls).toEqual([
-      "photoSize photo-0.jpg",
-      `process photo-0.jpg ${JSON.stringify(fullFrame)} id3-page.jpg`,
+      "process photo-0.jpg null id3-page.jpg",
       "resize id3-page.jpg id3-thumbnail.jpg 400",
       "write page-id4",
       "write original-id5",
@@ -162,7 +173,7 @@ describe("importPhoto", () => {
             filter: "auto",
             filterIntensity: 1,
             removeShadows: false,
-            cropQuad: fullFrame,
+            cropQuad: outline,
             rotation: 0,
             width: 2480,
             height: 3508,
@@ -173,6 +184,23 @@ describe("importPhoto", () => {
     ]);
   });
 
+  test("keeps the full photo and records it when the detector finds no outline", async () => {
+    const { deps, calls, created } = fakes(null);
+
+    await importPhoto(deps, "photo-0.jpg");
+
+    expect(calls[0]).toBe("process photo-0.jpg null id3-page.jpg");
+    const [, pages, events] = created[0] ?? [];
+    expect(pages).toEqual([expect.objectContaining({ cropQuad: fullFrame, noOutlineFound: true })]);
+    // The page is cleaned but not cropped: the processed event does not say more than that.
+    expect(events).toContainEqual({
+      kind: "processed",
+      documentId: "id1",
+      occurredAt: at(3),
+      shadowsRemoved: false,
+    });
+  });
+
   test("leaves no plain file in the work folder", async () => {
     const { deps, work } = fakes();
 
@@ -181,7 +209,7 @@ describe("importPhoto", () => {
     expect([...work.keys()]).toEqual([]);
   });
 
-  for (const step of ["photoSize", "process", "resize"]) {
+  for (const step of ["process", "resize"]) {
     test(`stores nothing and removes the plain files when the pipeline step ${step} fails`, async () => {
       const { deps, calls, work, stored, created, failAt } = fakes();
       failAt.add(step);
@@ -300,7 +328,7 @@ describe("importPickedPhoto", () => {
 
     await importPickedPhoto({ ...deps, picker }, () => calls.push("picked"));
 
-    expect(calls.slice(0, 3)).toEqual(["pick", "picked", "photoSize photo-0.jpg"]);
+    expect(calls.slice(0, 3)).toEqual(["pick", "picked", "process photo-0.jpg null id3-page.jpg"]);
   });
 
   test("does not tell the caller when the person cancels", async () => {

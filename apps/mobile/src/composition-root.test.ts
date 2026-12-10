@@ -26,6 +26,8 @@ const notInBun = () => {
 
 // The files, by path. A path is the folder names and the file name, joined with "/".
 const disk = new Map<string, Uint8Array>();
+// The corners argument of each call to the native `process`.
+const nativeCorners: unknown[] = [];
 const bytesOf = (text: string) => new TextEncoder().encode(text);
 // A part is a string or a fake folder or file with a `uri`.
 const pathOf = (parts: unknown[]) =>
@@ -122,10 +124,13 @@ void mock.module("expo-secure-store", () => ({
 }));
 void mock.module("image-pipeline", () => ({
   getImagePipeline: () => ({
-    photoSize: async () => ({ width: 4032, height: 3024 }),
-    process: async (_input: string, _corners: unknown, output: string) => {
+    process: async (_input: string, corners: unknown, output: string) => {
+      nativeCorners.push(corners);
       disk.set(output, bytesOf("page"));
-      return { width: 4032, height: 3024 };
+      // With no corners from the caller and no outline: Nitro gives no corners property. With
+      // corners from the caller: Nitro gives no detect property.
+      const detect = corners === undefined ? { detect: { confidence: 0.2, detectMs: 1 } } : {};
+      return { width: 4032, height: 3024, sourceWidth: 4032, sourceHeight: 3024, ...detect };
     },
     resize: async (_input: string, output: string) => {
       disk.set(output, bytesOf("thumbnail"));
@@ -169,6 +174,7 @@ const {
   listRows,
   startApp,
 } = await import("./composition-root");
+const { nitroImagePipeline } = await import("./imaging/infrastructure/nitro-image-pipeline");
 
 const now = new Date("2026-12-09T13:02:00Z");
 setSystemTime(now);
@@ -236,6 +242,30 @@ describe("the app with the encrypted database", () => {
 
   test("sends a new scan to Paperless-ngx", async () => {
     expect(await getScanDestination()).toEqual({ lead: "Goes to", emphasis: "your Paperless-ngx" });
+  });
+
+  test("gives null corners, not undefined, when the native detector found no outline", async () => {
+    // The import records "no outline found" only when the corners are null.
+    const run = await nitroImagePipeline.process("photo.jpg", null, "page.jpg");
+    disk.delete("page.jpg");
+
+    expect(nativeCorners.at(-1)).toBeUndefined();
+    expect(run.detect).toEqual({ corners: null, confidence: 0.2, detectMs: 1 });
+  });
+
+  test("gives a null detection, not undefined, when the caller gave the corners", async () => {
+    const corners = {
+      topLeft: { x: 0, y: 0 },
+      topRight: { x: 10, y: 0 },
+      bottomRight: { x: 10, y: 10 },
+      bottomLeft: { x: 0, y: 10 },
+    };
+
+    const run = await nitroImagePipeline.process("photo.jpg", corners, "page.jpg");
+    disk.delete("page.jpg");
+
+    expect(nativeCorners.at(-1)).toBe(corners);
+    expect(run.detect).toBeNull();
   });
 
   test("removes the copy of the picker when the move into the work folder fails", async () => {
