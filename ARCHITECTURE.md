@@ -135,14 +135,23 @@ The storage check runs the AES-256-GCM test vector of `security/application/aes-
 
 ## Image pipeline
 
-`packages/image-pipeline` is a Nitro Module (`react-native-nitro-modules` and its code generator `nitrogen`). It crops a page from a photo, corrects the perspective, makes the paper white and the text dark, and writes a JPEG file. The work runs on the Nitro thread pool, not on the JavaScript thread.
+`packages/image-pipeline` is a Nitro Module (`react-native-nitro-modules` and its code generator `nitrogen`). It crops a page from a photo, corrects the perspective, makes the paper white and the text dark, and writes a JPEG file. It also makes smaller copies (thumbnails). The work runs on the Nitro thread pool, not on the JavaScript thread. A mutex in `HybridImagePipeline.cpp` lets only one call (`process`, `resize` or `writeTestPhoto`) run at a time in the app, because each call can use up to 400 MB of memory. The other calls wait.
+
+Rules for each photo and each output file:
+
+- Input: JPEG or PNG files. A 16-bit PNG becomes 8-bit, and a PNG with transparency is put on white. The decoder reads the file header before it allocates memory for the pixels. It refuses a file whose header does not read, an image of more than 64 megapixels, and a file whose decode needs more than 400 MB of memory (`cpp/core/codec.cpp` has the formula). Thus a 64-megapixel progressive JPEG or 16-bit PNG gives an error, not a stop of the app. A 50-megapixel baseline JPEG and a 12-megapixel photo are in the limit. One exception: an interlaced 16-bit RGBA PNG file of 12 megapixels and more than approximately 55 MB.
+- Orientation: the decoder reads the EXIF orientation of a JPEG file and turns the pixels upright. A damaged or absent EXIF segment gives orientation 1. Corners that the app gives are in the upright photo.
+- Working size: a photo of more than 16 megapixels is downscaled to 16 megapixels or less (area-average filter, same aspect ratio) before the perspective step. The corners are scaled in the same way. A 12-megapixel photo (4032 × 3024) is not downscaled. The result of `process` gives the source size and the working size.
+- No metadata: an output JPEG file has no EXIF or XMP segment and no comment. Thus no location, time or device data of a photo goes into a page. The host tests check this.
+- Atomic output: each output file is written to a temporary file `.<16 random hexadecimal characters>-<number>.tmp` in the same folder, then renamed. The random part is new for each process. A failure leaves no part of a file at the output path, and removes the temporary file. After an app crash, the output path has the earlier file or the new file, and a temporary file can stay. A power loss is not covered: there is no fsync. Callers write to a temporary folder that the app empties at each start.
+- JPEG edges: an output edge of more than 65535 pixels gives an error, because the JPEG frame header has 16 bits for each edge.
 
 ```
 packages/image-pipeline/
   src/specs/image-pipeline.nitro.ts  The TypeScript interface. Nitrogen reads it.
   src/index.ts                       Makes the Hybrid Object `ImagePipeline`.
   cpp/core/                          The shared core. Plain C++ 20 with no platform dependency.
-  cpp/vendor/stb/                    The JPEG decoder and encoder (stb, source only), with its licence.
+  cpp/vendor/stb/                    The JPEG and PNG decoder and the JPEG encoder (stb, source only), with its licence.
   cpp/HybridImagePipeline.*          Connects the core to the Nitro interface.
   cpp/tests/core-tests.cpp           Host tests for the core.
   nitrogen/generated/                Code from nitrogen. It is in git. Do not edit it.
@@ -156,7 +165,7 @@ After a change to the spec file, run `bun run specs` in `packages/image-pipeline
 
 `bun run test:native` at the repository root builds the host tests with the C++ compiler of the system and runs them. `bun run test` does not run them.
 
-In the app, `imaging/application/ports.ts` is the port and `imaging/infrastructure/nitro-image-pipeline.ts` is the adapter. The development screen `devicescan://dev/pipeline-check` writes a synthetic 12-megapixel photo, processes it 5 times, and shows the time of each stage against the 1.5 s limit. It writes its result to the Metro log in a line that starts with `PIPELINE_CHECK`.
+In the app, `imaging/application/ports.ts` is the port and `imaging/infrastructure/nitro-image-pipeline.ts` is the adapter. The development screen `devicescan://dev/pipeline-check` writes a synthetic 12-megapixel photo, processes it 5 times, and shows the time of each stage against the 1.5 s limit. Then it makes a 400-pixel thumbnail of the photo 5 times and shows the time, and processes the same photo stored turned with EXIF orientation 6. The turned photo passes when its upright size and its page size are the same as from the first photo. The screen shows each page, so that a person can see that the second page is upright. It writes its result to the Metro log in a line that starts with `PIPELINE_CHECK`.
 
 ## Test set
 
