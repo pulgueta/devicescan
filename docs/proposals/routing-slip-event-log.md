@@ -42,12 +42,16 @@ This column is a copy for the library list, so that the list does not read the e
 
 ## Event kinds and payloads
 
-| Kind        | Payload                        | Written when                                    |
-| ----------- | ------------------------------ | ----------------------------------------------- |
-| `captured`  | `pageCount`                    | The user completes a capture session.           |
-| `processed` | `shadowsRemoved`, `wordsFound` | Image clean-up and text recognition complete.   |
-| `encrypted` | none                           | The document is encrypted in storage.           |
-| `exported`  | `routeId`, `routeName`, `host` | A route confirms that it received the document. |
+| Kind        | Payload                        | Written when                                       |
+| ----------- | ------------------------------ | -------------------------------------------------- |
+| `captured`  | `pageCount`, `source`          | The user completes a capture session or an import. |
+| `processed` | `shadowsRemoved`, `wordsFound` | Image clean-up completes.                          |
+| `encrypted` | none                           | The document is encrypted in storage.              |
+| `exported`  | `routeId`, `routeName`, `host` | A route confirms that it received the document.    |
+
+`source` is `camera` or `import`. An event with no `source` is from the camera. The slip shows "Captured" for the camera and "Imported" for an import.
+
+`wordsFound` is optional. It is present only when text recognition ran. With no `wordsFound`, the slip shows "Cleaned on this phone" and no word count. The log is append-only, thus an event must not state a step that did not occur.
 
 The `exported` payload keeps a copy of the route name and the host. Thus the slip stays correct when the user renames or deletes the route.
 

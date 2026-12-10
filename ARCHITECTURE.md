@@ -55,7 +55,15 @@ Oxlint enforces the rules for `domain` and `application` with `no-restricted-imp
 
 ## Composition root
 
-`apps/mobile/src/composition-root.ts` is the one place that selects the adapters. It exports one function for each use case that a screen needs. There is no dependency injection framework. At this time the adapters are in-memory sample data: `library/infrastructure/sample-library.ts` and `export/infrastructure/sample-routes.ts`. To connect real storage, write an adapter for each port and change only this file.
+`apps/mobile/src/composition-root.ts` is the one place that selects the adapters. It exports one function for each use case that a screen needs. There is no dependency injection framework. The library adapters are the SQLite adapters on the encrypted database `library.db`. The routes are still in-memory sample data: `export/infrastructure/sample-routes.ts`. To connect a different adapter, write an adapter for the port and change only this file.
+
+At the app start, the root layout calls `startApp()` through `shared/ui/use-app-start.ts`. It runs these steps one time, in this order, before the first write:
+
+1. Clean-up: `PageFiles.removeTemporaryFiles()`, then the work folder and the `ImagePicker` folder are emptied. Refer to [Photo import](#photo-import).
+2. Backup exclusion: the database folder and the page folder are made and excluded from the system backup. Refer to [System backup](#system-backup).
+3. The encrypted database opens and `migrate()` runs.
+
+`library/application/open-library.ts` has this order. A failure of a step stops the start, and the database does not open. Each use case that needs the library waits for the same start. When the start fails, the Library and the Document screen show an error and the import gives the `library` failure ("The library did not open. Close the app, then open it again.").
 
 The composition root also supplies the local time offset of the device. Application code does not read the time zone, thus the tests give the same result in each time zone.
 
@@ -63,7 +71,7 @@ The composition root also supplies the local time offset of the device. Applicat
 
 The app database is a SQLCipher database with FTS5. The `expo-sqlite` config plugin in `apps/mobile/app.config.ts` turns on the two options. `security/application/database-key.ts` gives the database key: 256 random bits that the app makes on first use and keeps in the iOS Keychain or the Android Keystore with `expo-secure-store`. `shared/infrastructure/encrypted-database.ts` opens a database with this key and fails with a clear error when the key is wrong.
 
-The development screen `devicescan://dev/storage-check` proves the encryption, FTS5, the search speed, the app schema and the page files on a device. It writes its result to the Metro log in a line that starts with `STORAGE_CHECK`.
+The development screen `devicescan://dev/storage-check` proves the encryption, FTS5, the search speed, the app schema, the page files and the backup exclusion of the library folders on a device. It writes its result to the Metro log in a line that starts with `STORAGE_CHECK`.
 
 ## Storage schema
 
@@ -107,7 +115,15 @@ Adapters:
 - `shared/application/sql-database.ts` is the type of the connection that the adapters use. The `expo-sqlite` database matches it.
 - `library/infrastructure/sqlite-library.ts` implements the ports `DocumentRepository`, `DocumentStore`, `DocumentEventLog` and `EventRecorder`.
 - The tests run the adapters on an in-memory `bun:sqlite` database from `shared/test-support/bun-sql-database.ts`. Only tests import this file.
-- The screens use the sample data until the composition root changes to these adapters.
+- The composition root uses these adapters. A document row also gives the image file of its first page (`first_page_file`), so that the Library can show its thumbnail.
+
+## System backup
+
+The database key is only on this device (Keychain or Keystore, "this device only"). A library that a system backup restores on a different device does not open. Thus the library does not go into a system backup (owner decision). The backup file of the app moves a library (owner decision Q9).
+
+- iOS: the local Expo module `apps/mobile/modules/backup-exclusion` (Swift, Apple platforms only) sets `URLResourceValues.isExcludedFromBackup` on a folder and reads it back. The flag on a folder applies to all files in it. The app sets it at each start on the database folder (`Documents/SQLite`, the `defaultDatabaseDirectory` of `expo-sqlite`) and on the page folder (`Documents/pages`). The cache folder is not in the backup.
+- Android: `android.allowBackup` is `false` in `app.config.ts`. The app has no setting for each folder, thus the adapter does nothing and the storage check says "Not on Android". Android 12 and later: on some devices `allowBackup="false"` does not stop a device-to-device transfer. A transfer follows the `<device-transfer>` rules of `android:dataExtractionRules`. The `expo-secure-store` config plugin sets these rules: they include only the shared preferences, without the `SecureStore` file. Thus a transfer does not copy the database or the page files.
+- The port is `shared/application/backup-exclusion.ts`. The adapter is `shared/infrastructure/backup-exclusion.ts`.
 
 ## Page files
 
@@ -135,7 +151,7 @@ The storage check runs the AES-256-GCM test vector of `security/application/aes-
 
 ## Image pipeline
 
-`packages/image-pipeline` is a Nitro Module (`react-native-nitro-modules` and its code generator `nitrogen`). It crops a page from a photo, corrects the perspective, makes the paper white and the text dark, and writes a JPEG file. It also makes smaller copies (thumbnails). The work runs on the Nitro thread pool, not on the JavaScript thread. A mutex in `HybridImagePipeline.cpp` lets only one call (`process`, `resize` or `writeTestPhoto`) run at a time in the app, because each call can use up to 400 MB of memory. The other calls wait.
+`packages/image-pipeline` is a Nitro Module (`react-native-nitro-modules` and its code generator `nitrogen`). It crops a page from a photo, corrects the perspective, makes the paper white and the text dark, and writes a JPEG file. It also makes smaller copies (thumbnails). The work runs on the Nitro thread pool, not on the JavaScript thread. A mutex in `HybridImagePipeline.cpp` lets only one call (`process`, `resize` or `writeTestPhoto`) run at a time in the app, because each call can use up to 400 MB of memory. The other calls wait. `photoSize` reads only the file header. It does not use the mutex. It gives the upright size and the same errors as the decode for a file that the decode refuses (an unknown type, too many megapixels or more than 400 MB of memory).
 
 Rules for each photo and each output file:
 
@@ -166,6 +182,20 @@ After a change to the spec file, run `bun run specs` in `packages/image-pipeline
 `bun run test:native` at the repository root builds the host tests with the C++ compiler of the system and runs them. `bun run test` does not run them.
 
 In the app, `imaging/application/ports.ts` is the port and `imaging/infrastructure/nitro-image-pipeline.ts` is the adapter. The development screen `devicescan://dev/pipeline-check` writes a synthetic 12-megapixel photo, processes it 5 times, and shows the time of each stage against the 1.5 s limit. Then it makes a 400-pixel thumbnail of the photo 5 times and shows the time, and processes the same photo stored turned with EXIF orientation 6. The turned photo passes when its upright size and its page size are the same as from the first photo. The screen shows each page, so that a person can see that the second page is upright. It writes its result to the Metro log in a line that starts with `PIPELINE_CHECK`.
+
+## Photo import
+
+A person imports one photo from the photo library of the phone (`capture/application/import-photo.ts`). The scan screen has the action "Import a photo". There is no mode selector (owner decision Q14).
+
+- Picker: `capture/infrastructure/photo-picker.ts` calls `launchImageLibraryAsync` of `expo-image-picker` for one image, with no editing, no video, quality 1, no EXIF and no base64. The system picker needs no permission, thus the app asks for none. On iOS, the mode `Compatible` gives a JPEG for a HEIC photo. The app config turns off the permissions of the package: the plugin options are `false`, and `android.blockedPermissions` removes the permissions of its Android manifest.
+- Plain files: plain (not encrypted) files are in two folders in the cache folder of the app (`imaging/infrastructure/work-folder.ts`). `expo-image-picker` writes a copy of the picked photo, with its EXIF data, to the folder `ImagePicker` (iOS and Android). The app moves the copy into the folder `work` at once. When the move fails, the app removes the copy. The pipeline writes its output to `work`. The app empties the two folders at each start, before the first write.
+- Android manifest: the config plugin `apps/mobile/plugins/with-no-image-picker-extras.js` removes two entries that `expo-image-picker` adds: the service `com.google.android.gms.metadata.ModuleDependencies` and the `<queries>` for the camera apps (`IMAGE_CAPTURE`, `ACTION_VIDEO_CAPTURE`).
+- Steps: `photoSize`, `process` with the full-frame quad, `resize` to a 400-pixel thumbnail, then three encrypted page files: the page, the original photo and the thumbnail. Then one `DocumentStore.create()` call writes the document, the page and the events `captured` (with the source `import`), `processed` (with no word count, because no text recognition ran) and `encrypted`. Shadow removal is off for a new page until it exists (F29). The title is `Scan <day> <month> <year>, <time>`, for example "Scan 9 Dec 2026, 14:02".
+- Order rule: the page files are written first and the database row after them. Thus a database row never refers to a file that is not there. When a step fails, the import removes the page files that it wrote. The import always removes its plain files in the work folder.
+- Crash gap: after an app crash between the file writes and the database write, page files with no database row can stay in `pages`. No step removes them at this time.
+- Thumbnail name rule: the thumbnail of a page image is `<image file>.thumbnail` (`library/application/page-file-names.ts`). The database does not keep this name. A new image of a page gets a new name, thus it also needs a new thumbnail.
+- Library thumbnails: `library/application/thumbnails.ts` decrypts a thumbnail in memory and gives a `data:` URI. A plain thumbnail is never written to the disk. A small cache in memory keeps the last 60.
+- Page image: the Document screen shows the processed page in the same way (a `data:` URI from memory). A second cache keeps the last 3 page images. The React Native `Image` component does not write a `data:` URI to a disk cache: on iOS, `RCTDataRequestHandler` reads the URI in memory and the decoded image cache is in memory; on Android, the Fresco sequence for a `data:` URI has no disk cache step (Fresco 3.7.0, `ProducerSequenceFactory`).
 
 ## Test set
 
