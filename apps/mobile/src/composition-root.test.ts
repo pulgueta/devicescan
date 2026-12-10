@@ -1,100 +1,249 @@
 import { describe, expect, mock, setSystemTime, test } from "bun:test";
 
-// The composition root imports native modules that do not load in Bun. These tests do not use them.
+import { formatDayMonth, formatScanTitle } from "./library/application/format";
+import { bunSqlDatabase } from "./shared/test-support/bun-sql-database";
+
+// The composition root imports native modules that do not load in Bun. These fakes replace them:
+// an in-memory SQLite database (no SQLCipher), an in-memory file system, `node:crypto`, and fakes of
+// the image pipeline and the photo picker.
+// The app type check does not include the Node.js types. A specifier of type `string` keeps these
+// modules out of the type check (as in shared/test-support/node-cipher-primitives.ts).
+const NODE_CRYPTO: string = "node:crypto";
+const NODE_BUFFER: string = "node:buffer";
+const nodeCrypto: {
+  randomBytes(count: number): Uint8Array;
+  randomUUID(): string;
+} = await import(NODE_CRYPTO);
+const {
+  Buffer,
+}: { Buffer: { from(data: Uint8Array | string): { toString(encoding: "base64"): string } } } =
+  await import(NODE_BUFFER);
+const base64 = (data: Uint8Array | string) => Buffer.from(data).toString("base64");
+
 const notInBun = () => {
   throw new Error("This native module is not available in Bun.");
 };
-void mock.module("expo-crypto", () => ({ getRandomBytesAsync: notInBun }));
-void mock.module("expo-file-system", () => ({
-  Directory: notInBun,
-  File: notInBun,
-  FileMode: {},
-  Paths: {},
+
+// The files, by path. A path is the folder names and the file name, joined with "/".
+const disk = new Map<string, Uint8Array>();
+const bytesOf = (text: string) => new TextEncoder().encode(text);
+// A part is a string or a fake folder or file with a `uri`.
+const pathOf = (parts: unknown[]) =>
+  parts
+    .map((part) =>
+      typeof part === "object" && part !== null && "uri" in part && typeof part.uri === "string"
+        ? part.uri
+        : String(part),
+    )
+    .join("/");
+
+const moves = { fail: false };
+
+class FakeDirectory {
+  readonly uri: string;
+  constructor(...parts: unknown[]) {
+    this.uri = pathOf(parts);
+  }
+  get exists() {
+    return [...disk.keys()].some((path) => path.startsWith(`${this.uri}/`));
+  }
+  create() {}
+  delete() {
+    for (const path of disk.keys()) if (path.startsWith(`${this.uri}/`)) disk.delete(path);
+  }
+  list() {
+    return [...disk.keys()]
+      .filter((path) => path.startsWith(`${this.uri}/`))
+      .map((path) => ({ name: path.slice(this.uri.length + 1) }));
+  }
+}
+
+class FakeFile {
+  readonly uri: string;
+  constructor(...parts: unknown[]) {
+    this.uri = pathOf(parts);
+  }
+  get exists() {
+    return disk.has(this.uri);
+  }
+  async write(bytes: Uint8Array) {
+    disk.set(this.uri, bytes);
+  }
+  async bytes() {
+    const bytes = disk.get(this.uri);
+    if (bytes === undefined) throw new Error(`No file ${this.uri}.`);
+    return bytes;
+  }
+  delete() {
+    disk.delete(this.uri);
+  }
+  moveSync(target: FakeFile) {
+    if (moves.fail) throw new Error("The move failed.");
+    disk.set(target.uri, disk.get(this.uri) ?? new Uint8Array());
+    disk.delete(this.uri);
+  }
+}
+
+// The start steps in their order: the backup exclusion of a folder, and the open of a database.
+const startSteps: string[] = [];
+const db = bunSqlDatabase();
+void mock.module("expo-sqlite", () => ({
+  defaultDatabaseDirectory: "sqlite",
+  deleteDatabaseAsync: notInBun,
+  openDatabaseAsync: async (name: string) => {
+    startSteps.push(`open ${name}`);
+    // expo-sqlite accepts a statement with no parameters.
+    return {
+      ...db,
+      getFirstAsync: (sql: string, params: [] = []) => db.getFirstAsync(sql, params),
+      getAllAsync: (sql: string, params: [] = []) => db.getAllAsync(sql, params),
+      runAsync: (sql: string, params: [] = []) => db.runAsync(sql, params),
+    };
+  },
 }));
-void mock.module("image-pipeline", () => ({ getImagePipeline: notInBun }));
-void mock.module("react-native-quick-crypto", () => ({ default: {} }));
+void mock.module("expo-file-system", () => ({
+  Directory: FakeDirectory,
+  File: FakeFile,
+  FileMode: {},
+  Paths: { cache: new FakeDirectory("cache"), document: new FakeDirectory("document") },
+}));
+void mock.module("expo-crypto", () => ({
+  getRandomBytesAsync: async (count: number) => new Uint8Array(nodeCrypto.randomBytes(count)),
+  randomUUID: () => nodeCrypto.randomUUID(),
+}));
+void mock.module("react-native-quick-crypto", () => ({ default: nodeCrypto }));
+void mock.module("react-native-quick-base64", () => ({
+  fromByteArray: base64,
+}));
 void mock.module("expo-secure-store", () => ({
   AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 0,
-  getItemAsync: notInBun,
+  getItemAsync: async () => "ab".repeat(32),
   setItemAsync: notInBun,
 }));
-void mock.module("expo-sqlite", () => ({
-  defaultDatabaseDirectory: "",
-  deleteDatabaseAsync: notInBun,
-  openDatabaseAsync: notInBun,
+void mock.module("image-pipeline", () => ({
+  getImagePipeline: () => ({
+    photoSize: async () => ({ width: 4032, height: 3024 }),
+    process: async (_input: string, _corners: unknown, output: string) => {
+      disk.set(output, bytesOf("page"));
+      return { width: 4032, height: 3024 };
+    },
+    resize: async (_input: string, output: string) => {
+      disk.set(output, bytesOf("thumbnail"));
+      return { width: 400, height: 300, totalMs: 1 };
+    },
+  }),
 }));
-const { getDocument, getScanDestination, listRows } = await import("./composition-root");
+const picked = { canceled: false, assets: [{ uri: "cache/ImagePicker/photo.jpg" }] };
+void mock.module("expo-image-picker", () => ({
+  UIImagePickerPreferredAssetRepresentationMode: { Compatible: "compatible" },
+  launchImageLibraryAsync: async () => {
+    disk.set("cache/ImagePicker/photo.jpg", bytesOf("photo"));
+    return picked;
+  },
+}));
 
-// The sample data is from 2026. A fixed clock keeps the year out of the dates.
-setSystemTime(new Date("2026-12-09T10:00:00Z"));
+// The local module of the app. The adapter calls it only on iOS.
+process.env.EXPO_OS = "ios";
+const excluded = new Set<string>();
+void mock.module("../modules/backup-exclusion", () => ({
+  backupExclusionModule: () => ({
+    excludeFolder: async (path: string) => {
+      startSteps.push(`exclude ${path}`);
+      excluded.add(path);
+    },
+    isFolderExcluded: async (path: string) => excluded.has(path),
+  }),
+}));
 
-describe("the app with the sample data", () => {
-  test("shows the library of the design definition", async () => {
-    const rows = await listRows({ docType: "all", query: "" });
+// Files that a crash left: a temporary page file, a plain work file and a copy of the picker.
+disk.set("document/pages/.page-x.0011223344556677.tmp", bytesOf("left"));
+disk.set("cache/work/left-page.jpg", bytesOf("left"));
+disk.set("cache/ImagePicker/left-photo.jpg", bytesOf("left"));
 
-    expect(rows.map((row) => [row.title, row.detail, row.routeTag, row.leftPhone])).toEqual([
-      ["Electricity bill", "2 pages · 1 Dec", "Phone → Paperless", true],
-      ["Rent contract 2026", "6 pages · 28 Nov", "Phone only", false],
-      ["Pharmacy receipt", "1 page · 27 Nov", "Phone → Paperless", true],
-      ["Passport", "2 pages · 20 Nov", "Phone only", false],
-      ["Bank letter", "1 page · 14 Nov", "Phone → NAS", true],
-      ["Car insurance", "3 pages · 9 Nov", "Phone only", false],
-    ]);
+const {
+  getDocument,
+  getPageImage,
+  getScanDestination,
+  getThumbnail,
+  importPhotoFromLibrary,
+  listRows,
+  startApp,
+} = await import("./composition-root");
+
+const now = new Date("2026-12-09T13:02:00Z");
+setSystemTime(now);
+// The app uses the zone of the computer that runs the tests.
+const localOffset = (instant: Date) => -instant.getTimezoneOffset();
+
+const all = { docType: "all", query: "" } as const;
+
+describe("the app with the encrypted database", () => {
+  test("removes the files that a crash left, excludes the library folders from the backup, then opens the library database once", async () => {
+    await Promise.all([startApp(), startApp()]);
+
+    expect(startSteps).toEqual(["exclude sqlite", "exclude document/pages", "open library.db"]);
+    expect([...disk.keys()]).toEqual([]);
   });
 
-  test("filters the library by type and by title", async () => {
-    const receipts = await listRows({ docType: "receipt", query: "" });
-    const letters = await listRows({ docType: "letter", query: "bank" });
-
-    expect(receipts.map((row) => row.title)).toEqual(["Electricity bill", "Pharmacy receipt"]);
-    expect(letters.map((row) => row.title)).toEqual(["Bank letter"]);
-  });
-
-  test("shows the routing slip of the design definition for the electricity bill", async () => {
-    const [bill] = await listRows({ docType: "all", query: "electricity" });
-    const detail = await getDocument(bill?.id ?? "");
-
-    expect(detail).toEqual({
-      title: "Electricity bill",
-      pagePosition: "1 of 2",
-      steps: [
-        { position: 1, title: "Captured", detail: "2 pages · 1 Dec, 14:02", leavesPhone: false },
-        {
-          position: 2,
-          title: "Cleaned and read on this phone",
-          detail: "Shadows removed · 412 words found",
-          leavesPhone: false,
-        },
-        {
-          position: 3,
-          title: "Encrypted on this phone",
-          detail: "Only your passcode opens it",
-          leavesPhone: false,
-        },
-        {
-          position: 4,
-          title: "Sent to your Paperless-ngx",
-          detail: "paperless.home · 14:03",
-          leavesPhone: true,
-        },
-      ],
-      closingLine: "The app sent this scan only to the routes above.",
-    });
-  });
-
-  test("keeps all steps of a phone-only document on the phone", async () => {
-    const [passport] = await listRows({ docType: "id", query: "" });
-    const detail = await getDocument(passport?.id ?? "");
-
-    expect(detail?.steps.map((step) => step.leavesPhone)).toEqual([false, false, false]);
-    expect(detail?.closingLine).toBe("This scan did not leave this phone.");
+  test("starts with an empty library and no sample data", async () => {
+    expect(await listRows(all)).toEqual([]);
   });
 
   test("gives nothing for an unknown document", async () => {
     expect(await getDocument("unknown")).toBeNull();
   });
 
+  test("imports a photo into a new document with a thumbnail and a routing slip", async () => {
+    const result = await importPhotoFromLibrary();
+    if (result.outcome !== "imported") throw new Error(`The import failed: ${result.outcome}.`);
+
+    const rows = await listRows(all);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      id: result.documentId,
+      title: formatScanTitle(now, localOffset),
+      detail: `1 page · ${formatDayMonth(now, localOffset)}`,
+      routeTag: "Phone only",
+      leftPhone: false,
+    });
+
+    const thumbnail = rows[0]?.thumbnailFile ?? "";
+    expect(await getThumbnail(thumbnail)).toBe(`data:image/jpeg;base64,${base64("thumbnail")}`);
+
+    const detail = await getDocument(result.documentId);
+    expect(detail?.steps.map((step) => step.title)).toEqual([
+      "Imported",
+      "Cleaned on this phone",
+      "Encrypted on this phone",
+    ]);
+    expect(detail?.closingLine).toBe("This scan did not leave this phone.");
+    // The processed page, not the original photo.
+    expect(await getPageImage(detail?.pageFile ?? "")).toBe(
+      `data:image/jpeg;base64,${base64("page")}`,
+    );
+  });
+
+  test("keeps no plain file and stores only encrypted page files", async () => {
+    const files = [...disk.keys()].sort();
+
+    expect(files.filter((path) => !path.startsWith("document/pages/"))).toEqual([]);
+    expect(files).toHaveLength(3);
+    for (const path of files) {
+      const text = new TextDecoder().decode(disk.get(path));
+      expect(["page", "photo", "thumbnail"]).not.toContain(text);
+    }
+  });
+
   test("sends a new scan to Paperless-ngx", async () => {
     expect(await getScanDestination()).toEqual({ lead: "Goes to", emphasis: "your Paperless-ngx" });
+  });
+
+  test("removes the copy of the picker when the move into the work folder fails", async () => {
+    moves.fail = true;
+    const result = await importPhotoFromLibrary();
+    moves.fail = false;
+
+    expect(result).toMatchObject({ outcome: "failed", reason: "other" });
+    expect([...disk.keys()].filter((path) => !path.startsWith("document/pages/"))).toEqual([]);
   });
 });

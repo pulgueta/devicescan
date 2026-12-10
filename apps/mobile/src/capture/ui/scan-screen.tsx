@@ -2,7 +2,6 @@ import { useRouter } from "expo-router";
 import { Button } from "heroui-native/button";
 import { Chip } from "heroui-native/chip";
 import { PressableFeedback } from "heroui-native/pressable-feedback";
-import { Tabs } from "heroui-native/tabs";
 import { Typography } from "heroui-native/text";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
@@ -11,7 +10,7 @@ import { getScanDestination } from "@/composition-root";
 import type { DestinationLine } from "@/export/application/destination-line";
 import { ThemedSymbol } from "@/shared/ui/themed-symbol";
 
-const modes = ["Document", "ID card", "Book", "Receipts"];
+import { ImportStatus, usePhotoImport } from "./photo-import";
 
 // The camera and the capture session are not connected yet. This number is sample data.
 const samplePageCount = 2;
@@ -41,7 +40,7 @@ export function ScanScreen() {
   const router = useRouter();
   const destination = useDestination();
   const [isTorchOn, setIsTorchOn] = useState(false);
-  const [mode, setMode] = useState("Document");
+  const photoImport = usePhotoImport();
 
   return (
     <View className="flex-1 gap-4 bg-camera pt-safe-offset-2 pb-safe-offset-4">
@@ -51,6 +50,7 @@ export function ScanScreen() {
           variant="ghost"
           accessibilityLabel="Close"
           className="rounded-full bg-camera-control"
+          isDisabled={photoImport.isBusy}
           onPress={() => router.back()}
         >
           <ThemedSymbol
@@ -112,20 +112,28 @@ export function ScanScreen() {
         </Chip>
       </View>
 
-      <Tabs value={mode} onValueChange={setMode} className="items-center px-4">
-        <Tabs.List className="bg-camera-control">
-          <Tabs.ScrollView scrollAlign="center" contentContainerClassName="justify-center">
-            <Tabs.Indicator className="bg-on-camera" />
-            {modes.map((name) => (
-              <Tabs.Trigger key={name} value={name} className="min-h-11">
-                <Tabs.Label className={name === mode ? "text-camera" : "text-on-camera"}>
-                  {name}
-                </Tabs.Label>
-              </Tabs.Trigger>
-            ))}
-          </Tabs.ScrollView>
-        </Tabs.List>
-      </Tabs>
+      <ImportStatus state={photoImport.state} />
+
+      {/* Owner answer Q14: no mode selector in M1. The camera shows only Document capture. */}
+      <View className="items-center px-4">
+        <Button
+          variant="ghost"
+          accessibilityLabel="Import a photo"
+          className="bg-camera-control"
+          isDisabled={photoImport.isBusy}
+          onPress={() => void photoImport.start()}
+        >
+          <ThemedSymbol
+            name={{ ios: "photo.on.rectangle", android: "photo_library" }}
+            size={20}
+            tintColorClassName="accent-on-camera"
+            accessible={false}
+            accessibilityElementsHidden
+            importantForAccessibility="no"
+          />
+          <Button.Label className="text-on-camera">Import a photo</Button.Label>
+        </Button>
+      </View>
 
       <View className="flex-row items-center px-6">
         <View className="flex-1 items-start">
@@ -150,7 +158,12 @@ export function ScanScreen() {
           <View className="size-16 rounded-full bg-on-camera" />
         </PressableFeedback>
         <View className="flex-1 items-end">
-          <Button variant="ghost" className="bg-camera-control" onPress={() => router.back()}>
+          <Button
+            variant="ghost"
+            className="bg-camera-control"
+            isDisabled={photoImport.isBusy}
+            onPress={() => router.back()}
+          >
             <Button.Label className="text-on-camera">Done</Button.Label>
           </Button>
         </View>

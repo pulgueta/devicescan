@@ -2,10 +2,12 @@ import "../global.css";
 import { Stack } from "expo-router";
 
 import { AppProviders } from "@/shared/ui/app-providers";
+import { useAppStart } from "@/shared/ui/use-app-start";
 import { useStatusBarStyle } from "@/shared/ui/use-status-bar-style";
 
 export default function RootLayout() {
   const statusBarStyle = useStatusBarStyle();
+  useAppStart();
 
   return (
     <AppProviders>
