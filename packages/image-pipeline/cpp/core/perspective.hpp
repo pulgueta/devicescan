@@ -24,10 +24,14 @@ Size outputSize(const Quad& quad);
 // Maps the corners of a `size` rectangle to the corners of `quad`.
 Homography outputToSource(const Quad& quad, Size size);
 
+// Throws std::invalid_argument when a corner is outside a `width` x `height` image, when the corners
+// are not in the order top-left, top-right, bottom-right, bottom-left, or when they do not make a
+// convex quadrilateral.
+void checkCorners(const Quad& quad, int width, int height);
+
 // Makes an upright page from the quadrilateral in `source`, with bilinear sampling.
-// Throws std::invalid_argument when a corner is outside the image, when the corners are not in the
-// order top-left, top-right, bottom-right, bottom-left, when they do not make a convex
-// quadrilateral, or when makeImage refuses the page size.
+// Throws std::invalid_argument when checkCorners refuses the corners for the size of `source`, or
+// when makeImage refuses the page size.
 Image correctPerspective(const Image& source, const Quad& quad);
 
 }  // namespace pipeline

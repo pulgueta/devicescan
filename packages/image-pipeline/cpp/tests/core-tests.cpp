@@ -1,18 +1,33 @@
 // Host tests for the shared C++ core. No test framework: each failed check prints a line, and the
 // exit code is the number of failed checks. `bun run test:native` builds and runs this file.
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <functional>
+#include <limits>
+#include <memory>
 #include <stdexcept>
 #include <string>
+#include <vector>
+
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "core/codec.hpp"
 #include "core/enhance.hpp"
+#include "core/exif.hpp"
+#include "core/orientation.hpp"
 #include "core/perspective.hpp"
+#include "core/photo.hpp"
+#include "core/resize.hpp"
 #include "core/test-photo.hpp"
+// Only the declarations. codec.cpp has the implementation. The tests use the encoder directly to
+// make test files, so that the test files do not depend on the code under test.
+#include "vendor/stb/stb_image_write.h"
 
 using namespace pipeline;
 
@@ -60,6 +75,265 @@ static std::string errorOf(const std::function<void()>& body) {
 }
 
 static bool near(Point p, Point q) { return std::abs(p.x - q.x) < 1e-6 && std::abs(p.y - q.y) < 1e-6; }
+
+static std::string readFile(const std::string& path) {
+  std::string data;
+  std::FILE* file = std::fopen(path.c_str(), "rb");
+  if (file == nullptr) return data;
+  char buffer[65536];
+  size_t count;
+  while ((count = std::fread(buffer, 1, sizeof(buffer), file)) > 0) data.append(buffer, count);
+  std::fclose(file);
+  return data;
+}
+
+static void writeFile(const std::string& path, const std::string& data) {
+  std::FILE* file = std::fopen(path.c_str(), "wb");
+  std::fwrite(data.data(), 1, data.size(), file);
+  std::fclose(file);
+}
+
+static void appendTo(void* context, void* data, int size) {
+  static_cast<std::string*>(context)->append(static_cast<const char*>(data), static_cast<size_t>(size));
+}
+
+// Test files come from stb_image_write directly, not from the code under test.
+static std::string jpegOf(const Image& image) {
+  std::string data;
+  stbi_write_jpg_to_func(appendTo, &data, image.width, image.height, 3, image.pixels.get(), 95);
+  return data;
+}
+
+static std::string pngOf(const uint8_t* pixels, int width, int height, int channels) {
+  std::string data;
+  stbi_write_png_to_func(appendTo, &data, width, height, channels, pixels, width * channels);
+  return data;
+}
+
+// The data of an APP1 segment with one EXIF tag in IFD0. The arguments make damaged segments.
+struct ExifFields {
+  bool littleEndian = false;
+  uint16_t tag = 0x0112;
+  uint16_t type = 3;  // SHORT
+  uint32_t count = 1;
+  uint16_t value = 6;
+  uint32_t ifdOffset = 8;
+  uint16_t entries = 1;
+};
+
+static std::string exifData(const ExifFields& f) {
+  std::string t;
+  auto u16 = [&](uint16_t v) {
+    if (f.littleEndian) t += {static_cast<char>(v & 0xff), static_cast<char>(v >> 8)};
+    else t += {static_cast<char>(v >> 8), static_cast<char>(v & 0xff)};
+  };
+  auto u32 = [&](uint32_t v) {
+    if (f.littleEndian) { u16(static_cast<uint16_t>(v & 0xffff)); u16(static_cast<uint16_t>(v >> 16)); }
+    else { u16(static_cast<uint16_t>(v >> 16)); u16(static_cast<uint16_t>(v & 0xffff)); }
+  };
+  t += f.littleEndian ? "II" : "MM";
+  u16(42);
+  u32(f.ifdOffset);
+  u16(f.entries);
+  u16(f.tag);
+  u16(f.type);
+  u32(f.count);
+  u16(f.value);
+  u16(0);
+  u32(0);  // No next IFD.
+  return std::string("Exif\0\0", 6) + t;
+}
+
+// The data of an APP1 segment with 5 entries in IFD0, as a camera writes them: Make, Model,
+// Orientation (6), XResolution (a RATIONAL value) and the pointer to the EXIF IFD. The values that
+// are longer than 4 bytes follow IFD0. With `orientationLast`, the orientation entry is the last
+// entry of IFD0.
+static std::string cameraExifData(bool littleEndian, bool orientationLast) {
+  std::string t;
+  auto u16 = [&](uint16_t v) {
+    if (littleEndian) t += {static_cast<char>(v & 0xff), static_cast<char>(v >> 8)};
+    else t += {static_cast<char>(v >> 8), static_cast<char>(v & 0xff)};
+  };
+  auto u32 = [&](uint32_t v) {
+    if (littleEndian) { u16(static_cast<uint16_t>(v & 0xffff)); u16(static_cast<uint16_t>(v >> 16)); }
+    else { u16(static_cast<uint16_t>(v >> 16)); u16(static_cast<uint16_t>(v & 0xffff)); }
+  };
+  auto entry = [&](uint16_t tag, uint16_t type, uint32_t count, uint32_t value) {
+    u16(tag);
+    u16(type);
+    u32(count);
+    u32(value);
+  };
+  auto orientation = [&] {
+    u16(0x0112);
+    u16(3);  // SHORT, in the first 2 bytes of the value field.
+    u32(1);
+    u16(6);
+    u16(0);
+  };
+  t += littleEndian ? "II" : "MM";
+  u16(42);
+  u32(8);
+  // IFD0 at offset 8 has 2 + 5 * 12 + 4 = 66 bytes, thus the values start at offset 74.
+  u16(5);
+  entry(0x010f, 2, 6, 74);  // Make, ASCII.
+  entry(0x0110, 2, 8, 80);  // Model, ASCII.
+  if (!orientationLast) orientation();
+  entry(0x011a, 5, 1, 88);  // XResolution, RATIONAL.
+  entry(0x8769, 4, 1, 96);  // The EXIF IFD, LONG.
+  if (orientationLast) orientation();
+  u32(0);  // No next IFD.
+  t += std::string("Phone\0", 6) + std::string("Model X\0", 8);
+  u32(72);
+  u32(1);
+  u16(1);  // The EXIF IFD: one entry (ExifVersion, UNDEFINED) and no next IFD.
+  t += littleEndian ? std::string("\x00\x90\x07\x00", 4) : std::string("\x90\x00\x00\x07", 4);
+  u32(4);
+  t += "0232";
+  u32(0);
+  return std::string("Exif\0\0", 6) + t;
+}
+
+// exifOrientation on a heap buffer of exactly the size of `data`. A std::string has spare capacity
+// and a terminator after its data, thus a read past the end of a string is not an error for the
+// address sanitizer. A read past the end of this buffer is.
+static int exactOrientationOf(const std::string& data) {
+  std::unique_ptr<uint8_t[]> buffer(new uint8_t[data.size()]);
+  std::memcpy(buffer.get(), data.data(), data.size());
+  return exifOrientation(buffer.get(), data.size());
+}
+
+// A JPEG segment: marker, then the length (which includes its own 2 bytes), then the data.
+static std::string segment(uint8_t marker, const std::string& data, int length = -1) {
+  if (length < 0) length = static_cast<int>(data.size()) + 2;
+  return std::string{'\xff', static_cast<char>(marker), static_cast<char>(length >> 8), static_cast<char>(length & 0xff)} +
+         data;
+}
+
+// Puts the segments after the start-of-image marker of the JPEG data.
+static std::string withSegments(const std::string& jpeg, const std::string& segments) {
+  return jpeg.substr(0, 2) + segments + jpeg.substr(2);
+}
+
+// The markers of a JPEG file up to the start of the image data (SOS).
+static std::vector<uint8_t> markersOf(const std::string& jpeg) {
+  std::vector<uint8_t> markers;
+  size_t at = 2;
+  while (at + 4 <= jpeg.size() && static_cast<uint8_t>(jpeg[at]) == 0xff) {
+    uint8_t marker = static_cast<uint8_t>(jpeg[at + 1]);
+    markers.push_back(marker);
+    if (marker == 0xda) break;
+    at += 2 + (static_cast<uint8_t>(jpeg[at + 2]) << 8 | static_cast<uint8_t>(jpeg[at + 3]));
+  }
+  return markers;
+}
+
+static uint32_t crc32(const std::string& data) {
+  uint32_t crc = 0xffffffff;
+  for (unsigned char c : data) {
+    crc ^= c;
+    for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xedb88320 & (0 - (crc & 1)));
+  }
+  return ~crc;
+}
+
+static std::string be32(uint32_t v) {
+  return {static_cast<char>(v >> 24), static_cast<char>(v >> 16), static_cast<char>(v >> 8), static_cast<char>(v)};
+}
+
+static std::string pngChunk(const std::string& type, const std::string& data) {
+  return be32(static_cast<uint32_t>(data.size())) + type + data + be32(crc32(type + data));
+}
+
+static std::string pngHeader(uint32_t width, uint32_t height, char bitDepth, char colourType, char interlace = 0) {
+  return std::string("\x89PNG\r\n\x1a\n", 8) +
+         pngChunk("IHDR", be32(width) + be32(height) + std::string{bitDepth, colourType, 0, 0, interlace});
+}
+
+// zlib data with one stored (not compressed) block. `raw` must be 65535 bytes or less.
+static std::string zlibStored(const std::string& raw) {
+  uint32_t a = 1, s = 0;
+  for (unsigned char c : raw) {
+    a = (a + c) % 65521;
+    s = (s + a) % 65521;
+  }
+  uint16_t length = static_cast<uint16_t>(raw.size());
+  std::string zlib = {'\x78', '\x01', '\x01', static_cast<char>(length & 0xff), static_cast<char>(length >> 8),
+                      static_cast<char>(~length & 0xff), static_cast<char>((~length >> 8) & 0xff)};
+  return zlib + raw + be32(s << 16 | a);
+}
+
+// A 16-bit RGB PNG with one colour, with stored (not compressed) zlib data.
+static std::string png16Of(int width, int height, uint16_t r, uint16_t g, uint16_t b) {
+  std::string raw;
+  for (int y = 0; y < height; y++) {
+    raw += '\0';  // Filter type 0.
+    for (int x = 0; x < width; x++) {
+      for (uint16_t v : {r, g, b}) raw += {static_cast<char>(v >> 8), static_cast<char>(v & 0xff)};
+    }
+  }
+  return pngHeader(static_cast<uint32_t>(width), static_cast<uint32_t>(height), 16, 2) +
+         pngChunk("IDAT", zlibStored(raw)) + pngChunk("IEND", "");
+}
+
+// A JPEG file of 16 x 16 pixels with another size and marker in its frame header: FF C0 (baseline)
+// or FF C2 (progressive). Thus the decoder reads a large size, but the file is small. A quality of
+// 90 or less gives 4:2:0 subsampling, and a higher quality gives no subsampling (4:4:4).
+static std::string jpegWithFrame(char marker, uint16_t width, uint16_t height, int quality) {
+  Image image = makeImage(16, 16);
+  std::memset(image.pixels.get(), 128, 16 * 16 * 3);
+  std::string data;
+  stbi_write_jpg_to_func(appendTo, &data, 16, 16, 3, image.pixels.get(), quality);
+  size_t frame = data.find("\xff\xc0");
+  data[frame + 1] = marker;
+  // After the marker: the length (2 bytes), the precision (1 byte), the height and the width.
+  data.replace(frame + 5, 4, {static_cast<char>(height >> 8), static_cast<char>(height & 0xff),
+                              static_cast<char>(width >> 8), static_cast<char>(width & 0xff)});
+  return data;
+}
+
+// An image with a different colour in each pixel.
+static Image patternImage(int width, int height) {
+  Image image = makeImage(width, height);
+  for (int y = 0; y < height; y++) {
+    for (int x = 0; x < width; x++) {
+      uint8_t* p = pixel(image, x, y);
+      p[0] = static_cast<uint8_t>(x * 37 + y * 11);
+      p[1] = static_cast<uint8_t>(x * 5 + y * 71);
+      p[2] = static_cast<uint8_t>(x * 13 + y * 3 + 7);
+    }
+  }
+  return image;
+}
+
+static bool sameImage(const Image& a, const Image& b) {
+  return a.width == b.width && a.height == b.height &&
+         std::memcmp(a.pixels.get(), b.pixels.get(), static_cast<size_t>(a.width) * a.height * 3) == 0;
+}
+
+static bool sameSize(const Image& a, const Image& b) { return a.width == b.width && a.height == b.height; }
+
+static double meanDifference(const Image& a, const Image& b) {
+  double sum = 0;
+  size_t count = static_cast<size_t>(a.width) * a.height * 3;
+  for (size_t i = 0; i < count; i++) sum += std::abs(a.pixels.get()[i] - b.pixels.get()[i]);
+  return sum / count;
+}
+
+static bool isColour(Image& image, int x, int y, int r, int g, int b) {
+  uint8_t* p = pixel(image, x, y);
+  return std::abs(p[0] - r) < 40 && std::abs(p[1] - g) < 40 && std::abs(p[2] - b) < 40;
+}
+
+static std::vector<std::string> filesIn(const std::string& folder) {
+  std::vector<std::string> names;
+  for (const auto& entry : std::filesystem::directory_iterator(folder)) names.push_back(entry.path().filename());
+  return names;
+}
+
+static long long msSince(std::chrono::steady_clock::time_point start) {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+}
 
 int main() {
   test("an identity quadrilateral keeps the pixels", [] {
@@ -185,7 +459,7 @@ int main() {
     std::fwrite(size, 1, sizeof(size), file);
     std::fclose(file);
 
-    std::string error = errorOf([] { decodeJpeg("build/large-header.jpg"); });
+    std::string error = errorOf([] { decodeImage("build/large-header.jpg"); });
     CHECK(error == "The image size 10000 x 10000 is too large. The maximum is 64 megapixels.");
     std::remove("build/large-header.jpg");
   });
@@ -227,7 +501,7 @@ int main() {
     for (int y = 0; y < 200; y++) fill(image, 0, y, 320, y + 1, static_cast<uint8_t>(y), 128, 200);
 
     encodeJpeg(image, "build/codec-test.jpg", 90);
-    Image decoded = decodeJpeg("build/codec-test.jpg");
+    Image decoded = decodeImage("build/codec-test.jpg").image;
 
     CHECK(decoded.width == 320);
     CHECK(decoded.height == 200);
@@ -236,12 +510,12 @@ int main() {
   });
 
   test("a missing file and a file that is not a JPEG give clear errors", [] {
-    CHECK(errorOf([] { decodeJpeg("build/missing.jpg"); }) == "Cannot open the file build/missing.jpg.");
+    CHECK(errorOf([] { decodeImage("build/missing.jpg"); }) == "Cannot open the file build/missing.jpg.");
 
     std::FILE* file = std::fopen("build/not-a-jpeg.jpg", "wb");
     std::fputs("not a JPEG", file);
     std::fclose(file);
-    std::string error = errorOf([] { decodeJpeg("build/not-a-jpeg.jpg"); });
+    std::string error = errorOf([] { decodeImage("build/not-a-jpeg.jpg"); });
     CHECK(error.rfind("Cannot decode the file build/not-a-jpeg.jpg: ", 0) == 0);
     std::remove("build/not-a-jpeg.jpg");
 
@@ -276,6 +550,632 @@ int main() {
     };
     std::printf("  info: test photo %lld ms, perspective %lld ms, enhance %lld ms, page %d x %d\n",
                 ms(start, made), ms(made, corrected), ms(corrected, enhanced), page.width, page.height);
+  });
+
+  // EXIF orientation.
+
+  test("the EXIF orientation is read in both byte orders", [] {
+    std::string big = exifData({.littleEndian = false, .value = 6});
+    std::string little = exifData({.littleEndian = true, .value = 3});
+    CHECK(exifOrientation(reinterpret_cast<const uint8_t*>(big.data()), big.size()) == 6);
+    CHECK(exifOrientation(reinterpret_cast<const uint8_t*>(little.data()), little.size()) == 3);
+  });
+
+  test("a damaged or other APP1 segment gives no orientation", [] {
+    auto orientationOf = exactOrientationOf;
+    std::string good = exifData({});
+    CHECK(orientationOf(exifData({.ifdOffset = 4000})) == 0);   // The IFD is outside the segment.
+    CHECK(orientationOf(exifData({.ifdOffset = 0xffffffff})) == 0);
+    CHECK(orientationOf(exifData({.entries = 900})) == 0);      // More entries than the segment has.
+    CHECK(orientationOf(exifData({.type = 4})) == 0);           // Not a SHORT value.
+    CHECK(orientationOf(exifData({.count = 2})) == 0);
+    CHECK(orientationOf(exifData({.value = 9})) == 0);
+    CHECK(orientationOf(exifData({.value = 0})) == 0);
+    CHECK(orientationOf(exifData({.tag = 0x0110})) == 0);      // Another tag.
+    CHECK(orientationOf(good.substr(0, 20)) == 0);               // Cut in the entry.
+    CHECK(orientationOf(good.substr(0, 6)) == 0);
+    CHECK(orientationOf("") == 0);
+    CHECK(orientationOf("http://ns.adobe.com/xap/1.0/") == 0);  // An XMP segment.
+    std::string badOrder = good;
+    badOrder[6] = 'X';
+    CHECK(orientationOf(badOrder) == 0);
+    std::string badMagic = good;
+    badMagic[9] = 41;
+    CHECK(orientationOf(badMagic) == 0);
+
+    // Each byte of the segment changed to 0x00 and to 0xFF: no read outside the data
+    // (`bun run test:native:asan` proves this) and a value from 0 to 8.
+    for (size_t i = 0; i < good.size(); i++) {
+      for (char value : {'\x00', '\xff'}) {
+        std::string changed = good;
+        changed[i] = value;
+        int orientation = orientationOf(changed);
+        CHECK(orientation >= 0 && orientation <= 8);
+      }
+    }
+  });
+
+  test("a camera EXIF segment cut at each length gives the orientation only when IFD0 is complete", [] {
+    // IFD0 ends after the prefix (6 bytes), the TIFF header (8 bytes), the entry count (2 bytes) and
+    // 5 entries of 12 bytes. Run `bun run test:native:asan` to find a read past the end of a buffer.
+    constexpr size_t kIfdEnd = 6 + 8 + 2 + 5 * 12;
+    for (bool littleEndian : {false, true}) {
+      for (bool orientationLast : {false, true}) {
+        std::string data = cameraExifData(littleEndian, orientationLast);
+        CHECK(exactOrientationOf(data) == 6);
+        for (size_t length = 0; length <= data.size(); length++) {
+          int orientation = exactOrientationOf(data.substr(0, length));
+          if (orientation != (length >= kIfdEnd ? 6 : 0)) {
+            std::printf("  %s, orientation %s, length %zu: %d\n", littleEndian ? "II" : "MM",
+                        orientationLast ? "last" : "third", length, orientation);
+          }
+          CHECK(orientation == (length >= kIfdEnd ? 6 : 0));
+        }
+      }
+    }
+  });
+
+  test("the EXIF segment of the test photo has the orientation", [] {
+    std::string app1 = exifSegment(8);
+    CHECK(app1.size() > 4);
+    CHECK(app1.substr(0, 2) == "\xff\xe1");
+    CHECK(static_cast<size_t>(static_cast<uint8_t>(app1[2]) << 8 | static_cast<uint8_t>(app1[3])) == app1.size() - 2);
+    CHECK(exifOrientation(reinterpret_cast<const uint8_t*>(app1.data()) + 4, app1.size() - 4) == 8);
+    CHECK(errorOf([] { exifSegment(9); }) == "The orientation 9 is not valid. It must be 1 to 8.");
+  });
+
+  test("each orientation puts the corners of the stored image in the correct upright position", [] {
+    // Red at the stored top left and green at the stored top right of a 3 x 2 image.
+    struct Expected {
+      int orientation;
+      bool swaps;
+      int redX, redY, greenX, greenY;  // Upright positions, with W and H for the last pixel.
+    };
+    const int W = -1, H = -1;
+    Expected table[] = {
+        {1, false, 0, 0, W, 0}, {2, false, W, 0, 0, 0}, {3, false, W, H, 0, H}, {4, false, 0, H, W, H},
+        {5, true, 0, 0, 0, H},  {6, true, W, 0, W, H},  {7, true, W, H, W, 0},  {8, true, 0, H, 0, 0},
+    };
+    for (const Expected& e : table) {
+      Image stored = makeImage(3, 2);
+      fill(stored, 0, 0, 3, 2, 0, 0, 0);
+      fill(stored, 0, 0, 1, 1, 255, 0, 0);
+      fill(stored, 2, 0, 3, 1, 0, 255, 0);
+      Image upright = applyOrientation(std::move(stored), e.orientation);
+      int last_x = upright.width - 1, last_y = upright.height - 1;
+      auto at = [&](int x, int y) { return pixel(upright, x == W ? last_x : x, y == H ? last_y : y); };
+      bool sizeOk = e.swaps ? upright.width == 2 && upright.height == 3 : upright.width == 3 && upright.height == 2;
+      bool redOk = std::memcmp(at(e.redX, e.redY), "\xff\x00\x00", 3) == 0;
+      bool greenOk = std::memcmp(at(e.greenX, e.greenY), "\x00\xff\x00", 3) == 0;
+      if (!sizeOk || !redOk || !greenOk) std::printf("  orientation %d is not correct\n", e.orientation);
+      CHECK(sizeOk && redOk && greenOk);
+    }
+  });
+
+  test("the inverse orientation undoes each orientation", [] {
+    for (int orientation = 1; orientation <= 8; orientation++) {
+      Image stored = applyOrientation(patternImage(5, 3), inverseOrientation(orientation));
+      CHECK(sameImage(applyOrientation(std::move(stored), orientation), patternImage(5, 3)));
+    }
+    CHECK(errorOf([] { applyOrientation(makeImage(2, 2), 0); }) == "The orientation 0 is not valid. It must be 1 to 8.");
+  });
+
+  test("a JPEG file with an EXIF orientation decodes upright", [] {
+    // A 40 x 30 stored image with a red block at the stored top left.
+    Image stored = makeImage(40, 30);
+    fill(stored, 0, 0, 40, 30, 128, 128, 128);
+    fill(stored, 0, 0, 10, 10, 255, 0, 0);
+    std::string jpeg = jpegOf(stored);
+    // An XMP segment before the EXIF segment, and a big-endian and a little-endian EXIF segment.
+    writeFile("build/exif-6.jpg", withSegments(jpeg, segment(0xe1, "http://ns.adobe.com/xap/1.0/\0<x/>") +
+                                                         segment(0xe1, exifData({.value = 6}))));
+    writeFile("build/exif-3.jpg", withSegments(jpeg, segment(0xe1, exifData({.littleEndian = true, .value = 3}))));
+
+    CHECK(decodeImage("build/exif-6.jpg").orientation == 6);
+    CHECK(decodeImage("build/exif-3.jpg").orientation == 3);
+    Photo turned = loadPhoto("build/exif-6.jpg");
+    CHECK(turned.image.width == 30 && turned.image.height == 40);
+    CHECK(turned.source.width == 30 && turned.source.height == 40);
+    CHECK(isColour(turned.image, 25, 5, 255, 0, 0));  // Upright top right.
+    Photo upsideDown = loadPhoto("build/exif-3.jpg");
+    CHECK(upsideDown.image.width == 40 && upsideDown.image.height == 30);
+    CHECK(isColour(upsideDown.image, 35, 25, 255, 0, 0));  // Upright bottom right.
+    std::remove("build/exif-6.jpg");
+    std::remove("build/exif-3.jpg");
+  });
+
+  test("a JPEG file with a damaged EXIF segment decodes with orientation 1 or gives an error", [] {
+    Image image = makeImage(16, 16);
+    fill(image, 0, 0, 16, 16, 90, 90, 90);
+    std::string jpeg = jpegOf(image);
+    // Damaged data in the segment: the decode is correct, without orientation.
+    for (const ExifFields& fields :
+         {ExifFields{.ifdOffset = 5000}, ExifFields{.entries = 4000}, ExifFields{.type = 7}, ExifFields{.value = 77}}) {
+      writeFile("build/exif-damaged.jpg", withSegments(jpeg, segment(0xe1, exifData(fields))));
+      Decoded decoded = decodeImage("build/exif-damaged.jpg");
+      CHECK(decoded.orientation == 1);
+      CHECK(decoded.image.width == 16);
+    }
+    // A segment length that goes past the end of the file, and lengths less than 2: an error.
+    for (int length : {60000, 1, 0}) {
+      writeFile("build/exif-damaged.jpg", withSegments(jpeg, segment(0xe1, exifData({}), length)));
+      std::string error = errorOf([] { decodeImage("build/exif-damaged.jpg"); });
+      CHECK(error.rfind("Cannot decode the file build/exif-damaged.jpg: ", 0) == 0);
+    }
+    // Only the start of an EXIF segment, at the end of the file.
+    writeFile("build/exif-damaged.jpg", jpeg.substr(0, 2) + segment(0xe1, exifData({})).substr(0, 12));
+    CHECK(errorOf([] { decodeImage("build/exif-damaged.jpg"); }).rfind("Cannot decode the file", 0) == 0);
+    std::remove("build/exif-damaged.jpg");
+  });
+
+  // No metadata in outputs.
+
+  test("an output JPEG has no metadata segment, also when the source photo has EXIF, XMP and a comment", [] {
+    Image stored = makeImage(64, 48);
+    fill(stored, 0, 0, 64, 48, 200, 200, 200);
+    writeFile("build/metadata-source.jpg",
+              withSegments(jpegOf(stored), segment(0xe1, exifData({.value = 6})) +
+                                               segment(0xe1, "http://ns.adobe.com/xap/1.0/\0<x/>") +
+                                               segment(0xfe, "A comment")));
+    std::vector<uint8_t> sourceMarkers = markersOf(readFile("build/metadata-source.jpg"));
+    CHECK(std::count(sourceMarkers.begin(), sourceMarkers.end(), 0xe1) == 2);
+
+    Photo photo = loadPhoto("build/metadata-source.jpg");
+    Image page = cropPage(photo, {{0, 0}, {48, 0}, {48, 64}, {0, 64}});
+    encodeJpeg(page, "build/metadata-output.jpg", 90);
+
+    std::vector<uint8_t> markers = markersOf(readFile("build/metadata-output.jpg"));
+    CHECK(!markers.empty() && markers.back() == 0xda);
+    for (uint8_t marker : markers) {
+      // APP0 (JFIF) is the only application segment. No APP1 to APP15, and no comment.
+      if ((marker >= 0xe1 && marker <= 0xef) || marker == 0xfe) std::printf("  marker %02X\n", marker);
+      CHECK(!((marker >= 0xe1 && marker <= 0xef) || marker == 0xfe));
+    }
+    std::remove("build/metadata-source.jpg");
+    std::remove("build/metadata-output.jpg");
+  });
+
+  // PNG input.
+
+  test("a PNG file decodes to the same RGB pixels", [] {
+    Image image = patternImage(20, 10);
+    writeFile("build/rgb.png", pngOf(image.pixels.get(), 20, 10, 3));
+    Decoded decoded = decodeImage("build/rgb.png");
+    CHECK(decoded.orientation == 1);
+    CHECK(sameImage(decoded.image, image));
+    std::remove("build/rgb.png");
+  });
+
+  test("a PNG file with transparency is put on white", [] {
+    // Red with alpha 0, red with alpha 255, black with alpha 128.
+    const uint8_t rgba[] = {255, 0, 0, 0, 255, 0, 0, 255, 0, 0, 0, 128};
+    writeFile("build/rgba.png", pngOf(rgba, 3, 1, 4));
+    Image rgbaImage = decodeImage("build/rgba.png").image;
+    CHECK(std::memcmp(pixel(rgbaImage, 0, 0), "\xff\xff\xff", 3) == 0);
+    CHECK(std::memcmp(pixel(rgbaImage, 1, 0), "\xff\x00\x00", 3) == 0);
+    CHECK(std::abs(pixel(rgbaImage, 2, 0)[0] - 127) <= 1);
+
+    // Grey with alpha: grey 0 with alpha 0, grey 100 with alpha 255.
+    const uint8_t greyAlpha[] = {0, 0, 100, 255};
+    writeFile("build/grey-alpha.png", pngOf(greyAlpha, 2, 1, 2));
+    Image greyImage = decodeImage("build/grey-alpha.png").image;
+    CHECK(std::memcmp(pixel(greyImage, 0, 0), "\xff\xff\xff", 3) == 0);
+    CHECK(std::memcmp(pixel(greyImage, 1, 0), "\x64\x64\x64", 3) == 0);
+    std::remove("build/rgba.png");
+    std::remove("build/grey-alpha.png");
+  });
+
+  test("a palette PNG file with tRNS and an RGB PNG file with a tRNS colour key are put on white", [] {
+    // Palette: red, which tRNS makes fully transparent, and blue. One row: index 0, index 1.
+    std::string palette = pngHeader(2, 1, 8, 3) + pngChunk("PLTE", std::string("\xff\x00\x00\x00\x00\xff", 6)) +
+                          pngChunk("tRNS", std::string(1, '\0')) +
+                          pngChunk("IDAT", zlibStored(std::string("\x00\x00\x01", 3))) + pngChunk("IEND", "");
+    writeFile("build/palette.png", palette);
+    Image paletteImage = decodeImage("build/palette.png").image;
+    CHECK(paletteImage.width == 2 && paletteImage.height == 1);
+    CHECK(std::memcmp(pixel(paletteImage, 0, 0), "\xff\xff\xff", 3) == 0);
+    CHECK(std::memcmp(pixel(paletteImage, 1, 0), "\x00\x00\xff", 3) == 0);
+
+    // RGB with the colour key red (16 bits for each channel). One row: red, then green.
+    std::string key = pngHeader(2, 1, 8, 2) + pngChunk("tRNS", std::string("\x00\xff\x00\x00\x00\x00", 6)) +
+                      pngChunk("IDAT", zlibStored(std::string("\x00\xff\x00\x00\x00\xff\x00", 7))) +
+                      pngChunk("IEND", "");
+    writeFile("build/colour-key.png", key);
+    Image keyImage = decodeImage("build/colour-key.png").image;
+    CHECK(keyImage.width == 2 && keyImage.height == 1);
+    CHECK(std::memcmp(pixel(keyImage, 0, 0), "\xff\xff\xff", 3) == 0);
+    CHECK(std::memcmp(pixel(keyImage, 1, 0), "\x00\xff\x00", 3) == 0);
+    std::remove("build/palette.png");
+    std::remove("build/colour-key.png");
+  });
+
+  test("a 16-bit PNG file decodes to 8-bit RGB", [] {
+    writeFile("build/16-bit.png", png16Of(4, 3, 0xff00, 0x8040, 0x1234));
+    Image image = decodeImage("build/16-bit.png").image;
+    CHECK(image.width == 4 && image.height == 3);
+    CHECK(std::memcmp(pixel(image, 3, 2), "\xff\x80\x12", 3) == 0);
+    std::remove("build/16-bit.png");
+  });
+
+  test("a PNG file larger than 64 megapixels gives a clear error before the decoder reads the pixels", [] {
+    writeFile("build/large-header.png", pngHeader(10000, 10000, 8, 2) + pngChunk("IEND", ""));
+    CHECK(errorOf([] { decodeImage("build/large-header.png"); }) ==
+          "The image size 10000 x 10000 is too large. The maximum is 64 megapixels.");
+    std::remove("build/large-header.png");
+  });
+
+  test("a photo that needs more than 400 MB of memory to decode gives a clear error before the decode", [] {
+    struct Case {
+      const char* name;
+      std::string data;
+      int megabytes;
+    };
+    const Case cases[] = {
+        {"64-megapixel progressive JPEG, 4:4:4", jpegWithFrame('\xc2', 8000, 8000, 95), 769},
+        {"64-megapixel progressive JPEG, 4:2:0", jpegWithFrame('\xc2', 8000, 8000, 90), 481},
+        {"64-megapixel 16-bit RGBA PNG", pngHeader(8000, 8000, 16, 6) + pngChunk("IEND", ""), 1025},
+        {"64-megapixel interlaced 8-bit RGB PNG", pngHeader(8000, 8000, 8, 2, 1) + pngChunk("IEND", ""), 673},
+    };
+    for (const Case& c : cases) {
+      writeFile("build/large-memory", c.data);
+      std::string error = errorOf([] { decodeImage("build/large-memory"); });
+      std::string expected = "The photo is too large to open. The decode needs approximately " +
+                             std::to_string(c.megabytes) + " MB of memory. The maximum is 400 MB.";
+      if (error != expected) std::printf("  %s: \"%s\"\n", c.name, error.c_str());
+      CHECK(error == expected);
+    }
+    std::remove("build/large-memory");
+  });
+
+  test("the decode memory estimate gives the peak of the decoder for each kind of file", [] {
+    struct Case {
+      const char* name;
+      std::string data;
+      int64_t bytes;
+    };
+    const std::string end = pngChunk("IEND", "");
+    // The decoder state and the small buffers: a fixed 1 MB.
+    constexpr int64_t state = 1'000'000;
+    const Case cases[] = {
+        // Planes: Y at full size, Cb and Cr at half width and half height, padded to MCUs of 16 x 16.
+        // Then the output at 3 bytes for each pixel.
+        {"12-megapixel baseline JPEG, 4:2:0", jpegWithFrame('\xc0', 4032, 3024, 90),
+         4032 * 3024 + 2 * 2016 * 1512 + 4032 * 3024 * 3 + state},
+        {"50-megapixel baseline JPEG, 4:2:0", jpegWithFrame('\xc0', 8160, 6120, 90),
+         8160 * 6128 + 2 * 4080 * 3064 + 8160LL * 6120 * 3 + state},
+        // A progressive file also has 2 bytes of coefficients for each plane byte.
+        {"48-megapixel progressive JPEG, 4:2:0", jpegWithFrame('\xc2', 8000, 6000, 90),
+         (8000 * 6000 + 2 * 4000 * 3000) * 3 + 8000LL * 6000 * 3 + state},
+        {"64-megapixel progressive JPEG, 4:2:0", jpegWithFrame('\xc2', 8000, 8000, 90), 480'000'000 + state},
+        {"64-megapixel progressive JPEG, 4:4:4", jpegWithFrame('\xc2', 8000, 8000, 95), 768'000'000 + state},
+        // The zlib output with a filter byte for each row, the image at 2 bytes for each 16-bit
+        // channel, and the filter buffer (2 rows). An interlaced file has 2 times the zlib output and
+        // its largest pass (a half image).
+        {"12-megapixel 16-bit RGBA PNG", pngHeader(4000, 3000, 16, 6) + end,
+         3000 * (4000 * 8 + 1) + 96'000'000 + 2 * 4000 * 8 + state},
+        {"12-megapixel interlaced 16-bit RGBA PNG", pngHeader(4000, 3000, 16, 6, 1) + end,
+         2 * 3000 * (4000 * 8 + 1) + 96'000'000 + 2 * 4000 * 8 + 48'000'000 + state},
+        {"64-megapixel 8-bit RGB PNG", pngHeader(8000, 8000, 8, 2) + end,
+         8000 * (8000 * 3 + 1) + 192'000'000 + 2 * 8000 * 3 + state},
+        {"64-megapixel 16-bit RGBA PNG", pngHeader(8000, 8000, 16, 6) + end,
+         8000 * (8000 * 8 + 1) + 512'000'000LL + 2 * 8000 * 8 + state},
+    };
+    for (const Case& c : cases) {
+      writeFile("build/estimate", c.data);
+      int64_t bytes = decodeMemoryBytes("build/estimate");
+      std::printf("  info: %s: %lld bytes\n", c.name, static_cast<long long>(bytes));
+      CHECK(bytes == c.bytes);
+    }
+    std::remove("build/estimate");
+    CHECK(kDecodeMemoryLimit == 400'000'000);
+
+    // No decode without a header that reads.
+    writeFile("build/no-header.jpg", "\xff\xd8\xff");
+    CHECK(errorOf([] { decodeMemoryBytes("build/no-header.jpg"); }).rfind("Cannot decode the file build/no-header.jpg: ", 0) == 0);
+    CHECK(errorOf([] { decodeImage("build/no-header.jpg"); }).rfind("Cannot decode the file build/no-header.jpg: ", 0) == 0);
+    std::remove("build/no-header.jpg");
+  });
+
+  test("a 12-megapixel 16-bit RGBA PNG header is in the memory limit", [] {
+    // The file has no image data, thus the decode fails after the checks.
+    writeFile("build/12-megapixel.png", pngHeader(4000, 3000, 16, 6) + pngChunk("IEND", ""));
+    std::string error = errorOf([] { decodeImage("build/12-megapixel.png"); });
+    CHECK(error.rfind("Cannot decode the file build/12-megapixel.png: ", 0) == 0);
+    std::remove("build/12-megapixel.png");
+  });
+
+  // Damaged files.
+
+  test("truncated JPEG and PNG files and a zero-byte file give an error, not a crash", [] {
+    Image image = patternImage(64, 48);
+    std::string jpeg = withSegments(jpegOf(image), segment(0xe1, exifData({})));
+    std::string png = pngOf(image.pixels.get(), 64, 48, 3);
+    writeFile("build/empty.jpg", "");
+    CHECK(errorOf([] { decodeImage("build/empty.jpg"); }).rfind("Cannot decode the file build/empty.jpg: ", 0) == 0);
+
+    // Each length from 1 byte to the full length less 1 byte, in steps.
+    for (const std::string& data : {jpeg, png}) {
+      for (size_t length = 1; length < data.size(); length += length < 200 ? 1 : 97) {
+        writeFile("build/truncated", data.substr(0, length));
+        std::string error = errorOf([] { decodeImage("build/truncated"); });
+        if (error.rfind("Cannot decode the file build/truncated: ", 0) != 0) {
+          std::printf("  length %zu of %zu: \"%s\"\n", length, data.size(), error.c_str());
+        }
+        CHECK(error.rfind("Cannot decode the file build/truncated: ", 0) == 0);
+      }
+    }
+    std::remove("build/empty.jpg");
+    std::remove("build/truncated");
+  });
+
+  test("a JPEG edge of more than 65535 pixels gives a clear error, not a damaged file", [] {
+    // The JPEG frame header has 16 bits for each edge.
+    Image wide = makeImage(70000, 50);
+    fill(wide, 0, 0, 70000, 50, 90, 90, 90);
+    CHECK(errorOf([&] { encodeJpeg(wide, 90); }) ==
+          "The image size 70000 x 50 is too large for a JPEG file. The maximum is 65535 pixels for each edge.");
+    Image tall = makeImage(50, 70000);
+    fill(tall, 0, 0, 50, 70000, 90, 90, 90);
+    CHECK(errorOf([&] { encodeJpeg(tall, "build/tall.jpg", 90); }) ==
+          "The image size 50 x 70000 is too large for a JPEG file. The maximum is 65535 pixels for each edge.");
+    CHECK(readFile("build/tall.jpg").empty());
+
+    Image largest = makeImage(65535, 2);
+    fill(largest, 0, 0, 65535, 2, 90, 90, 90);
+    encodeJpeg(largest, "build/largest-edge.jpg", 90);
+    Image decoded = decodeImage("build/largest-edge.jpg").image;
+    CHECK(decoded.width == 65535 && decoded.height == 2);
+    std::remove("build/largest-edge.jpg");
+  });
+
+  // Atomic output.
+
+  test("a written file replaces the earlier file and leaves no temporary file", [] {
+    std::filesystem::remove_all("build/atomic");
+    std::filesystem::create_directories("build/atomic");
+    writeFile("build/atomic/page.jpg", "earlier contents");
+
+    encodeJpeg(patternImage(32, 32), "build/atomic/page.jpg", 90);
+
+    CHECK(markersOf(readFile("build/atomic/page.jpg")).size() > 2);
+    CHECK(filesIn("build/atomic") == std::vector<std::string>{"page.jpg"});
+    std::filesystem::remove_all("build/atomic");
+  });
+
+  test("a write that fails leaves no file at the output path and removes the temporary file", [] {
+    std::filesystem::remove_all("build/atomic");
+    std::filesystem::create_directories("build/atomic/page.jpg");  // A folder at the output path.
+
+    std::string error = errorOf([] { encodeJpeg(patternImage(8, 8), "build/atomic/page.jpg", 90); });
+
+    CHECK(error == "Cannot write the file build/atomic/page.jpg.");
+    CHECK(std::filesystem::is_directory("build/atomic/page.jpg"));
+    CHECK(filesIn("build/atomic") == std::vector<std::string>{"page.jpg"});
+    CHECK(errorOf([] { writeFileAtomic("build/no-folder/page.jpg", "data"); }) ==
+          "Cannot write the file build/no-folder/page.jpg.");
+    std::filesystem::remove_all("build/atomic");
+  });
+
+  test("a write into a read-only folder fails and keeps the earlier file", [] {
+    // The correct code cannot make the temporary file in the folder. A direct write to the path
+    // succeeds, because the file itself can be written.
+    if (geteuid() == 0) {
+      std::printf("  skip: the user is root, thus the folder mode does not stop a write\n");
+      return;
+    }
+    std::filesystem::remove_all("build/read-only");
+    std::filesystem::create_directories("build/read-only");
+    writeFile("build/read-only/page.jpg", "earlier contents");
+    chmod("build/read-only", 0555);
+
+    std::string error = errorOf([] { encodeJpeg(patternImage(8, 8), "build/read-only/page.jpg", 90); });
+
+    chmod("build/read-only", 0755);
+    CHECK(error == "Cannot write the file build/read-only/page.jpg.");
+    CHECK(readFile("build/read-only/page.jpg") == "earlier contents");
+    CHECK(filesIn("build/read-only") == std::vector<std::string>{"page.jpg"});
+    std::filesystem::remove_all("build/read-only");
+  });
+
+  test("an output name of 255 bytes that a direct write accepts also works", [] {
+    std::filesystem::remove_all("build/long-name");
+    std::filesystem::create_directories("build/long-name");
+    std::string name = std::string(251, 'p') + ".jpg";
+    std::string path = "build/long-name/" + name;
+    writeFile(path, "direct");
+    CHECK(readFile(path) == "direct");
+
+    encodeJpeg(patternImage(8, 8), path, 90);
+
+    CHECK(markersOf(readFile(path)).size() > 2);
+    CHECK(filesIn("build/long-name") == std::vector<std::string>{name});
+    std::filesystem::remove_all("build/long-name");
+  });
+
+  // Large photos and the resize.
+
+  test("the working size keeps a 12-megapixel photo and downscales a larger photo", [] {
+    auto same = [](Size a, Size b) { return a.width == b.width && a.height == b.height; };
+    double noEdge = std::numeric_limits<double>::infinity();
+    CHECK(same(fitSize({4032, 3024}, kWorkingPixels, noEdge), {4032, 3024}));
+    CHECK(same(fitSize({4000, 4000}, kWorkingPixels, noEdge), {4000, 4000}));
+
+    Size large = fitSize({8160, 6120}, kWorkingPixels, noEdge);  // 50 megapixels.
+    int64_t pixels = static_cast<int64_t>(large.width) * large.height;
+    CHECK(pixels <= kWorkingPixels && pixels > 15'900'000);
+    CHECK(std::abs(static_cast<double>(large.width) / large.height - 8160.0 / 6120) < 0.001);
+
+    CHECK(same(fitSize({4032, 3024}, kWorkingPixels, 400), {400, 300}));
+    CHECK(same(fitSize({3024, 4032}, kWorkingPixels, 400), {300, 400}));
+    CHECK(same(fitSize({100, 50}, kWorkingPixels, 400), {100, 50}));  // Never larger.
+    CHECK(same(fitSize({1, 20000}, kWorkingPixels, 400), {1, 400}));
+  });
+
+  test("the downscale gives the mean of each area", [] {
+    Image flat = makeImage(100, 80);
+    fill(flat, 0, 0, 100, 80, 10, 20, 30);
+    Image smallFlat = downscale(flat, {33, 27});
+    CHECK(smallFlat.width == 33 && smallFlat.height == 27);
+    bool allSame = true;
+    for (int y = 0; y < 27; y++) {
+      for (int x = 0; x < 33; x++) allSame = allSame && std::memcmp(pixel(smallFlat, x, y), "\x0a\x14\x1e", 3) == 0;
+    }
+    CHECK(allSame);
+
+    // A 1-pixel checkerboard becomes grey, not black or white (no aliasing).
+    Image board = makeImage(64, 64);
+    for (int y = 0; y < 64; y++) {
+      for (int x = 0; x < 64; x++) {
+        uint8_t v = (x + y) % 2 == 0 ? 255 : 0;
+        fill(board, x, y, x + 1, y + 1, v, v, v);
+      }
+    }
+    Image grey = downscale(board, {21, 21});
+    bool allGrey = true;
+    for (int y = 0; y < 21; y++) {
+      for (int x = 0; x < 21; x++) allGrey = allGrey && std::abs(pixel(grey, x, y)[0] - 128) <= 30;
+    }
+    CHECK(allGrey);
+    CHECK(errorOf([&] { downscale(flat, {101, 80}); }) == "The size 101 x 80 is larger than the image (100 x 80).");
+  });
+
+  test("the downscale gives the mean for a non-integer factor and for a very narrow image", [] {
+    // 3 pixels to 2: each output pixel covers 1.5 source pixels.
+    Image row = makeImage(3, 1);
+    fill(row, 0, 0, 1, 1, 0, 0, 0);
+    fill(row, 1, 0, 2, 1, 90, 90, 90);
+    fill(row, 2, 0, 3, 1, 180, 180, 180);
+    Image two = downscale(row, {2, 1});
+    CHECK(pixel(two, 0, 0)[0] == 30);   // (0 + 90 / 2) / 1.5
+    CHECK(pixel(two, 1, 0)[0] == 150);  // (90 / 2 + 180) / 1.5
+
+    // An edge is 1 pixel or more, thus a 1 x 60000 image becomes 1 x 400: the aspect ratio changes.
+    Size size = fitSize({1, 60000}, kWorkingPixels, 400);
+    CHECK(size.width == 1 && size.height == 400);
+    Image narrow = makeImage(1, 60000);
+    for (int y = 0; y < 60000; y++) {
+      uint8_t v = static_cast<uint8_t>(y % 150);
+      fill(narrow, 0, y, 1, y + 1, v, v, v);
+    }
+    Image small = downscale(narrow, size);
+    CHECK(small.width == 1 && small.height == 400);
+    bool allMean = true;  // Each output pixel covers 150 rows: the mean of 0 to 149 is 74.5.
+    for (int y = 0; y < 400; y++) allMean = allMean && std::abs(pixel(small, 0, y)[0] - 74.5) <= 1;
+    CHECK(allMean);
+  });
+
+  test("a photo larger than 16 megapixels is downscaled and the corners are scaled in the same way", [] {
+    // 20 megapixels with colour marks at the corners of a page.
+    Image source = makeImage(5000, 4000);
+    fill(source, 0, 0, 5000, 4000, 60, 60, 60);
+    fill(source, 1000, 500, 1100, 600, 255, 0, 0);
+    fill(source, 3900, 700, 4000, 800, 0, 255, 0);
+    fill(source, 4100, 3400, 4200, 3500, 0, 0, 255);
+    fill(source, 800, 3200, 900, 3300, 255, 255, 0);
+    writeFile("build/large.jpg", jpegOf(source));
+
+    auto start = std::chrono::steady_clock::now();
+    Photo photo = loadPhoto("build/large.jpg");
+    long long loadMs = msSince(start);
+    CHECK(photo.source.width == 5000 && photo.source.height == 4000);
+    CHECK(static_cast<int64_t>(photo.image.width) * photo.image.height <= kWorkingPixels);
+    CHECK(photo.image.width < 5000);
+    CHECK(std::abs(static_cast<double>(photo.image.width) / photo.image.height - 1.25) < 0.001);
+
+    Image page = cropPage(photo, {{1000, 500}, {4000, 700}, {4200, 3500}, {800, 3300}});
+    CHECK(isColour(page, 4, 4, 255, 0, 0));
+    CHECK(isColour(page, page.width - 5, 4, 0, 255, 0));
+    CHECK(isColour(page, page.width - 5, page.height - 5, 0, 0, 255));
+    CHECK(isColour(page, 4, page.height - 5, 255, 255, 0));
+
+    // The corners are checked against the source size, not the working size.
+    CHECK(errorOf([&] { cropPage(photo, {{0, 0}, {5001, 0}, {5000, 4000}, {0, 4000}}); }) ==
+          "Corner (5001, 0) is outside the image (5000 x 4000).");
+    std::printf("  info: 20-megapixel JPEG decode and downscale to %d x %d: %lld ms\n", photo.image.width,
+                photo.image.height, loadMs);
+    std::remove("build/large.jpg");
+  });
+
+  test("a photo larger than 16 megapixels with orientation 6 is downscaled, upright, and the corners fit", [] {
+    // The upright photo has the same marks as the test above. The file stores it turned, with
+    // EXIF orientation 6.
+    Image upright = makeImage(5000, 4000);
+    fill(upright, 0, 0, 5000, 4000, 60, 60, 60);
+    fill(upright, 1000, 500, 1100, 600, 255, 0, 0);
+    fill(upright, 3900, 700, 4000, 800, 0, 255, 0);
+    fill(upright, 4100, 3400, 4200, 3500, 0, 0, 255);
+    fill(upright, 800, 3200, 900, 3300, 255, 255, 0);
+    Image stored = applyOrientation(std::move(upright), inverseOrientation(6));
+    CHECK(stored.width == 4000 && stored.height == 5000);
+    writeFile("build/large-6.jpg", withSegments(jpegOf(stored), exifSegment(6)));
+
+    Photo photo = loadPhoto("build/large-6.jpg");
+    CHECK(photo.source.width == 5000 && photo.source.height == 4000);
+    CHECK(static_cast<int64_t>(photo.image.width) * photo.image.height <= kWorkingPixels);
+    CHECK(photo.image.width < 5000 && photo.image.width > photo.image.height);
+
+    Image page = cropPage(photo, {{1000, 500}, {4000, 700}, {4200, 3500}, {800, 3300}});
+    CHECK(isColour(page, 4, 4, 255, 0, 0));
+    CHECK(isColour(page, page.width - 5, 4, 0, 255, 0));
+    CHECK(isColour(page, page.width - 5, page.height - 5, 0, 0, 255));
+    CHECK(isColour(page, 4, page.height - 5, 255, 255, 0));
+    std::remove("build/large-6.jpg");
+  });
+
+  test("the resize gives a long edge of the maximum or less and refuses a maximum less than 1", [] {
+    Image image = makeImage(300, 200);
+    fill(image, 0, 0, 300, 200, 50, 100, 150);
+    writeFile("build/resize.jpg", jpegOf(image));
+
+    Photo small = loadPhoto("build/resize.jpg", 120);
+    CHECK(small.image.width == 120 && small.image.height == 80);
+    CHECK(small.source.width == 300 && small.source.height == 200);
+    Photo same = loadPhoto("build/resize.jpg", 1000);  // Never larger.
+    CHECK(same.image.width == 300 && same.image.height == 200);
+    CHECK(errorOf([] { loadPhoto("build/resize.jpg", 0); }) == "The maximum edge must be 1 pixel or more.");
+    CHECK(errorOf([] { loadPhoto("build/resize.jpg", NAN); }) == "The maximum edge must be 1 pixel or more.");
+    std::remove("build/resize.jpg");
+  });
+
+  test("the test photo with orientation 6 gives the same upright photo as with orientation 1", [] {
+    Quad upright = writeTestPhoto("build/test-photo-1.jpg", 1);
+    Quad turned = writeTestPhoto("build/test-photo-6.jpg", 6);
+    CHECK(near(upright.topLeft, turned.topLeft) && near(upright.bottomRight, turned.bottomRight));
+    std::vector<uint8_t> uprightMarkers = markersOf(readFile("build/test-photo-1.jpg"));
+    CHECK(std::count(uprightMarkers.begin(), uprightMarkers.end(), 0xe1) == 0);
+
+    Decoded stored = decodeImage("build/test-photo-6.jpg");
+    CHECK(stored.orientation == 6);
+    CHECK(stored.image.width == 3024 && stored.image.height == 4032);
+    auto loadStart = std::chrono::steady_clock::now();
+    Photo a = loadPhoto("build/test-photo-1.jpg");
+    long long uprightMs = msSince(loadStart);
+    loadStart = std::chrono::steady_clock::now();
+    Photo b = loadPhoto("build/test-photo-6.jpg");
+    std::printf("  info: decode of the test photo: orientation 1 %lld ms, orientation 6 %lld ms\n", uprightMs,
+                msSince(loadStart));
+    CHECK(b.image.width == 4032 && b.image.height == 3024);
+    CHECK(b.source.width == 4032 && b.source.height == 3024);
+    if (sameSize(a.image, b.image)) {
+      double difference = meanDifference(a.image, b.image);
+      std::printf("  info: mean difference of the upright photos: %.2f levels\n", difference);
+      CHECK(difference < 4);
+    }
+
+    auto start = std::chrono::steady_clock::now();
+    Photo thumbnail = loadPhoto("build/test-photo-6.jpg", 400);
+    encodeJpeg(thumbnail.image, "build/thumbnail.jpg", 90);
+    std::printf("  info: thumbnail %d x %d of the test photo: %lld ms\n", thumbnail.image.width,
+                thumbnail.image.height, msSince(start));
+    CHECK(thumbnail.image.width == 400 && thumbnail.image.height == 300);
+
+    for (double orientation : {0.0, 9.0, 1.5, static_cast<double>(NAN)}) {
+      CHECK(errorOf([&] { writeTestPhoto("build/test-photo-x.jpg", orientation); }) ==
+            "The orientation must be a whole number from 1 to 8.");
+    }
+    std::remove("build/test-photo-1.jpg");
+    std::remove("build/test-photo-6.jpg");
+    std::remove("build/thumbnail.jpg");
   });
 
   std::printf(failures == 0 ? "All checks pass.\n" : "%d checks fail.\n", failures);

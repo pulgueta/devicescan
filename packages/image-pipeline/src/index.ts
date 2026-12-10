@@ -2,7 +2,13 @@ import { NitroModules } from "react-native-nitro-modules";
 
 import type { ImagePipeline } from "./specs/image-pipeline.nitro";
 
-export type { ImagePipeline, PipelineRun, Point, Quad } from "./specs/image-pipeline.nitro";
+export type {
+  ImagePipeline,
+  PipelineRun,
+  Point,
+  Quad,
+  ResizeRun,
+} from "./specs/image-pipeline.nitro";
 
 let imagePipeline: ImagePipeline | undefined;
 

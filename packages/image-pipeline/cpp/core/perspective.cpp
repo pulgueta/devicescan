@@ -34,13 +34,12 @@ Homography outputToSource(const Quad& q, Size size) {
   };
 }
 
-static void checkCorners(const Image& source, const Quad& q) {
+void checkCorners(const Quad& q, int width, int height) {
   for (Point p : {q.topLeft, q.topRight, q.bottomRight, q.bottomLeft}) {
     // The negated form also rejects NaN.
-    if (!(p.x >= 0 && p.y >= 0 && p.x <= source.width && p.y <= source.height)) {
+    if (!(p.x >= 0 && p.y >= 0 && p.x <= width && p.y <= height)) {
       std::ostringstream message;
-      message << "Corner (" << p.x << ", " << p.y << ") is outside the image (" << source.width << " x "
-              << source.height << ").";
+      message << "Corner (" << p.x << ", " << p.y << ") is outside the image (" << width << " x " << height << ").";
       throw std::invalid_argument(message.str());
     }
   }
@@ -60,7 +59,7 @@ static void checkCorners(const Image& source, const Quad& q) {
 }
 
 Image correctPerspective(const Image& source, const Quad& quad) {
-  checkCorners(source, quad);
+  checkCorners(quad, source.width, source.height);
   Size size = outputSize(quad);
   // makeImage checks the page size before outputToSource divides by it.
   Image output = makeImage(size.width, size.height);

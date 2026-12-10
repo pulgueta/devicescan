@@ -45,10 +45,14 @@ namespace margelo::nitro::imagepipeline {
     double encodeMs     SWIFT_PRIVATE;
     double width     SWIFT_PRIVATE;
     double height     SWIFT_PRIVATE;
+    double sourceWidth     SWIFT_PRIVATE;
+    double sourceHeight     SWIFT_PRIVATE;
+    double workingWidth     SWIFT_PRIVATE;
+    double workingHeight     SWIFT_PRIVATE;
 
   public:
     PipelineRun() = default;
-    explicit PipelineRun(double decodeMs, double perspectiveMs, double enhanceMs, double encodeMs, double width, double height): decodeMs(decodeMs), perspectiveMs(perspectiveMs), enhanceMs(enhanceMs), encodeMs(encodeMs), width(width), height(height) {}
+    explicit PipelineRun(double decodeMs, double perspectiveMs, double enhanceMs, double encodeMs, double width, double height, double sourceWidth, double sourceHeight, double workingWidth, double workingHeight): decodeMs(decodeMs), perspectiveMs(perspectiveMs), enhanceMs(enhanceMs), encodeMs(encodeMs), width(width), height(height), sourceWidth(sourceWidth), sourceHeight(sourceHeight), workingWidth(workingWidth), workingHeight(workingHeight) {}
 
   public:
     friend bool operator==(const PipelineRun& lhs, const PipelineRun& rhs) = default;
@@ -69,7 +73,11 @@ namespace margelo::nitro {
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "enhanceMs"))),
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "encodeMs"))),
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "width"))),
-        JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "height")))
+        JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "height"))),
+        JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "sourceWidth"))),
+        JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "sourceHeight"))),
+        JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "workingWidth"))),
+        JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "workingHeight")))
       );
     }
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const margelo::nitro::imagepipeline::PipelineRun& arg) {
@@ -80,6 +88,10 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "encodeMs"), JSIConverter<double>::toJSI(runtime, arg.encodeMs));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "width"), JSIConverter<double>::toJSI(runtime, arg.width));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "height"), JSIConverter<double>::toJSI(runtime, arg.height));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "sourceWidth"), JSIConverter<double>::toJSI(runtime, arg.sourceWidth));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "sourceHeight"), JSIConverter<double>::toJSI(runtime, arg.sourceHeight));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "workingWidth"), JSIConverter<double>::toJSI(runtime, arg.workingWidth));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "workingHeight"), JSIConverter<double>::toJSI(runtime, arg.workingHeight));
       return obj;
     }
     static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
@@ -96,6 +108,10 @@ namespace margelo::nitro {
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "encodeMs")))) return false;
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "width")))) return false;
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "height")))) return false;
+      if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "sourceWidth")))) return false;
+      if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "sourceHeight")))) return false;
+      if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "workingWidth")))) return false;
+      if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "workingHeight")))) return false;
       return true;
     }
   };

@@ -2,13 +2,18 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
+#include "codec.hpp"
+#include "exif.hpp"
+#include "orientation.hpp"
 #include "perspective.hpp"
 
 namespace pipeline {
 
 static constexpr int kWidth = 4032;
 static constexpr int kHeight = 3024;
+static constexpr int kJpegQuality = 90;
 
 // A deterministic value from 0 to 1 for each pair of integers.
 static double noise(int x, int y) {
@@ -67,6 +72,24 @@ TestPhoto makeTestPhoto() {
     }
   }
   return photo;
+}
+
+Quad writeTestPhoto(const std::string& path, double orientation) {
+  if (!(orientation >= 1 && orientation <= 8 && orientation == std::floor(orientation))) {
+    throw std::invalid_argument("The orientation must be a whole number from 1 to 8.");
+  }
+  int value = static_cast<int>(orientation);
+  TestPhoto photo = makeTestPhoto();
+  if (value == 1) {
+    encodeJpeg(photo.image, path, kJpegQuality);
+  } else {
+    // Store the pixels so that the orientation makes them upright again.
+    Image stored = applyOrientation(std::move(photo.image), inverseOrientation(value));
+    std::string jpeg = encodeJpeg(stored, kJpegQuality);
+    // The EXIF segment goes after the start-of-image marker (2 bytes).
+    writeFileAtomic(path, jpeg.substr(0, 2) + exifSegment(value) + jpeg.substr(2));
+  }
+  return photo.page;
 }
 
 }  // namespace pipeline
