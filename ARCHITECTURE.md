@@ -63,7 +63,7 @@ The composition root also supplies the local time offset of the device. Applicat
 
 The app database is a SQLCipher database with FTS5. The `expo-sqlite` config plugin in `apps/mobile/app.config.ts` turns on the two options. `security/application/database-key.ts` gives the database key: 256 random bits that the app makes on first use and keeps in the iOS Keychain or the Android Keystore with `expo-secure-store`. `shared/infrastructure/encrypted-database.ts` opens a database with this key and fails with a clear error when the key is wrong.
 
-The development screen `devicescan://dev/storage-check` proves the encryption, FTS5, the search speed and the app schema on a device. It writes its result to the Metro log in a line that starts with `STORAGE_CHECK`.
+The development screen `devicescan://dev/storage-check` proves the encryption, FTS5, the search speed, the app schema and the page files on a device. It writes its result to the Metro log in a line that starts with `STORAGE_CHECK`.
 
 ## Storage schema
 
@@ -108,6 +108,30 @@ Adapters:
 - `library/infrastructure/sqlite-library.ts` implements the ports `DocumentRepository`, `DocumentStore`, `DocumentEventLog` and `EventRecorder`.
 - The tests run the adapters on an in-memory `bun:sqlite` database from `shared/test-support/bun-sql-database.ts`. Only tests import this file.
 - The screens use the sample data until the composition root changes to these adapters.
+
+## Page files
+
+Each page image is one encrypted file in the folder `pages` in the document folder of the app. The port is `PageFiles` in `library/application/ports.ts`. A name comes from the app, for example a page id. The adapter refuses a name that is not 1 to 200 letters, digits, `.`, `_` and `-`, or that has `..`.
+
+A page file is written one time. A new version of a page gets a new name, the database keeps that name, and the caller removes the old file after the database commit. A write to a name that has a file fails and does not change that file.
+
+File format, version 1:
+
+| Bytes | Contents                                                       |
+| ----- | -------------------------------------------------------------- |
+| 1     | Version, `0x01`. It is also the additional authenticated data. |
+| 12    | Nonce. New random bytes for each write.                        |
+| n     | AES-256-GCM ciphertext of the page.                            |
+| 16    | GCM tag.                                                       |
+
+- Key: HKDF-SHA256 of the data key from `security/application/database-key.ts`, with an empty salt, the info `page-files/v1` and a length of 32 bytes. Thus the database and the page files do not use the same key, and the key store holds only one secret. Do not change the info text: the app cannot then read the files that it wrote before.
+- `security/application/page-cipher.ts` has the format. A read fails with a `PageFileError` when the file is too short, has an unknown version, or does not decrypt (a wrong key or a changed byte).
+- `react-native-quick-crypto` (OpenSSL in a Nitro module) does the encryption. `security/infrastructure/node-crypto-primitives.ts` calls only `createCipheriv`, `createDecipheriv` and `hkdfSync`, which `node:crypto` also has. The tests use `node:crypto` through the same adapter.
+- Write: `library/infrastructure/page-files.ts` writes the encrypted bytes to a temporary file `.<name>.<16 random hexadecimal characters>.tmp`, then renames that file to the name. Each write has its own temporary name. Thus of two writes of one name at the same time, one succeeds and the other fails.
+- The rename does not replace a file. In `expo-file-system` 58, a move with `overwrite` deletes the target and then renames (iOS `FileSystemPath.swift`, Android `fsops/CopyMoveStrategy.kt`), and on Android a move without `overwrite` checks the target and then calls `File.renameTo`, which replaces a target. Thus `library/infrastructure/page-files-folder.ts` checks the target and then calls `moveSync` in one step of the JavaScript thread.
+- Guarantees: after an app crash, a name has the complete file or no file, and a temporary file can stay. `PageFiles.removeTemporaryFiles()` removes these files and gives their count. The app start must call it before the first write. A power loss is not covered: `expo-file-system` 58 has no fsync, so the system can lose a write that it did not put on the disk. The GCM tag makes a damaged file fail on read. A read never gives wrong bytes.
+
+The storage check runs the AES-256-GCM test vector of `security/application/aes-gcm-test-vector.ts` (test case 16 of the GCM specification) through `react-native-quick-crypto` and requires the published ciphertext and tag; the tests run the same vector through `node:crypto`. Then it writes a 5 MB page file and reads it, and writes a second file with the same bytes. It makes sure that the file on the disk does not have the plain bytes, that the two files have different nonces and that a wrong key cannot read the file. It removes the two files before and after the check.
 
 ## Image pipeline
 
