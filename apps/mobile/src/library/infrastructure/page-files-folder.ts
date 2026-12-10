@@ -2,6 +2,11 @@ import { Directory, File, Paths } from "expo-file-system";
 
 import type { PageFolder } from "./page-files";
 
+/** The `file://` URI of a folder in the document folder of the app. */
+export function documentFolderUri(folderName: string): string {
+  return new Directory(Paths.document, folderName).uri;
+}
+
 /**
  * A folder in the document folder of the app. The system does not delete these files to get
  * space, as it can do in the cache folder.

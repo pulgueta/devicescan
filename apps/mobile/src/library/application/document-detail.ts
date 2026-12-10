@@ -15,6 +15,8 @@ export type SlipStepView = {
 export type DocumentDetail = {
   title: string;
   pagePosition: string;
+  /** The name of the encrypted image file of the first page. `null` when the document has no page. */
+  pageFile: string | null;
   steps: SlipStepView[];
   /** The statement at the end of the slip. It says only what the app can prove. */
   closingLine: string;
@@ -42,21 +44,32 @@ function describeStep(
 
   if (event.kind === "captured") {
     return {
-      title: "Captured",
+      title: event.source === "import" ? "Imported" : "Captured",
       detail: `${formatPageCount(event.pageCount)} · ${dayAndTime}`,
     };
   }
 
   if (event.kind === "processed") {
-    const words = event.wordsFound === 1 ? "1 word found" : `${event.wordsFound} words found`;
+    // The step says "read" only when text recognition ran and gave a word count.
+    const { wordsFound } = event;
+    const words =
+      wordsFound === undefined
+        ? undefined
+        : wordsFound === 1
+          ? "1 word found"
+          : `${wordsFound} words found`;
+    const parts = [event.shadowsRemoved ? "Shadows removed" : undefined, words].filter(
+      (part) => part !== undefined,
+    );
     return {
-      title: "Cleaned and read on this phone",
-      detail: event.shadowsRemoved ? `Shadows removed · ${words}` : words,
+      title: words === undefined ? "Cleaned on this phone" : "Cleaned and read on this phone",
+      // With nothing more to say, the detail is the time of the step.
+      detail: parts.length > 0 ? parts.join(" · ") : time,
     };
   }
 
   if (event.kind === "encrypted") {
-    return { title: "Encrypted on this phone", detail: "Only your passcode opens it" };
+    return { title: "Encrypted on this phone", detail: "The key stays on this phone" };
   }
 
   const dayIsKnown =
@@ -91,5 +104,11 @@ export async function getDocumentDetail(
     ? "The app sent this scan only to the routes above."
     : "This scan did not leave this phone.";
 
-  return { title: document.title, pagePosition: `1 of ${document.pageCount}`, steps, closingLine };
+  return {
+    title: document.title,
+    pagePosition: `1 of ${document.pageCount}`,
+    pageFile: document.firstPageFile,
+    steps,
+    closingLine,
+  };
 }

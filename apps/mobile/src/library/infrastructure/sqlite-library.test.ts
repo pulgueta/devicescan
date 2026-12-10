@@ -48,7 +48,7 @@ const at = (minute: number) => new Date(Date.UTC(2026, 11, 1, 13, minute));
 
 /** The first event of a new document. */
 function captured(documentId: string, pageCount: number, minute = 0): DocumentEvent {
-  return { kind: "captured", documentId, occurredAt: at(minute), pageCount };
+  return { kind: "captured", documentId, occurredAt: at(minute), pageCount, source: "camera" };
 }
 
 function exported(documentId: string, routeId: string, minute: number): DocumentEvent {
@@ -89,7 +89,12 @@ describe("SQLite document repository", () => {
 
     await documents.create(bill, pages, [captured("bill", 2)]);
 
-    expect(await documents.findById("bill")).toEqual({ ...bill, pageCount: 2, routeId: null });
+    expect(await documents.findById("bill")).toEqual({
+      ...bill,
+      pageCount: 2,
+      routeId: null,
+      firstPageFile: "p2.page",
+    });
     expect(await documents.pagesOf("bill")).toEqual(pages);
   });
 
@@ -134,9 +139,15 @@ describe("SQLite document repository", () => {
     await documents.create(bill, [page("b1"), page("b2")], [captured("bill", 2)]);
 
     expect(await documents.list()).toEqual([
-      { ...bill, pageCount: 2, routeId: null },
-      { ...letter, pageCount: 1, routeId: null },
+      { ...bill, pageCount: 2, routeId: null, firstPageFile: "b1.page" },
+      { ...letter, pageCount: 1, routeId: null, firstPageFile: "l1.page" },
     ]);
+  });
+
+  test("gives no first page file for a document with no page", async () => {
+    await documents.create(bill, [], [captured("bill", 0)]);
+
+    expect(await documents.findById("bill")).toMatchObject({ pageCount: 0, firstPageFile: null });
   });
 
   test("gives nothing for an unknown document", async () => {
@@ -273,6 +284,54 @@ describe("SQLite event log", () => {
 
     expect(error).toContain("CHECK constraint failed");
     expect(await log.eventsFor("bill")).toEqual([captured("bill", 2, 2)]);
+  });
+
+  test("reads a capture with no source as a capture with the camera", async () => {
+    await db.runAsync(
+      "INSERT INTO document_events (document_id, kind, occurred_at, payload_json) VALUES (?, ?, ?, ?)",
+      ["letter", "captured", at(7).getTime(), '{"pageCount":1}'],
+    );
+
+    expect((await log.eventsFor("letter")).at(-1)).toEqual(captured("letter", 1, 7));
+  });
+
+  test("keeps an import and a processed event with no word count", async () => {
+    const imported: DocumentEvent = {
+      kind: "captured",
+      documentId: "bill",
+      occurredAt: at(6),
+      pageCount: 2,
+      source: "import",
+    };
+    const cleaned: DocumentEvent = {
+      kind: "processed",
+      documentId: "bill",
+      occurredAt: at(7),
+      shadowsRemoved: false,
+    };
+    await log.append(imported);
+    await log.append(cleaned);
+
+    expect(await log.eventsFor("bill")).toEqual([captured("bill", 2, 2), imported, cleaned]);
+    const payloads = await db.getAllAsync<{ payload_json: string }>(
+      "SELECT payload_json FROM document_events WHERE document_id = ? ORDER BY occurred_at",
+      ["bill"],
+    );
+    expect(payloads.at(-1)?.payload_json).toBe('{"shadowsRemoved":false}');
+  });
+
+  test("refuses a word count or a source of the wrong type", async () => {
+    await db.runAsync(
+      "INSERT INTO document_events (document_id, kind, occurred_at, payload_json) VALUES (?, ?, ?, ?)",
+      ["letter", "processed", at(8).getTime(), '{"shadowsRemoved":false,"wordsFound":"many"}'],
+    );
+    await db.runAsync(
+      "INSERT INTO document_events (document_id, kind, occurred_at, payload_json) VALUES (?, ?, ?, ?)",
+      ["bill", "captured", at(8).getTime(), '{"pageCount":1,"source":"fax"}'],
+    );
+
+    expect(await failure(log.eventsFor("letter"))).toContain("document_events.payload_json");
+    expect(await failure(log.eventsFor("bill"))).toContain("document_events.payload_json");
   });
 
   test("sets the route of the document with each export, and keeps each send", async () => {

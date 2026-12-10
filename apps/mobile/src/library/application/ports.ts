@@ -7,8 +7,11 @@ export type DocumentRepository = {
   findById(id: string): Promise<Document | null>;
 };
 
-/** A new document. The page count comes from its pages. Only an export sets the route. */
-export type NewDocument = Omit<Document, "pageCount" | "routeId">;
+/**
+ * A new document. The page count and the first page come from its pages. Only an export sets the
+ * route.
+ */
+export type NewDocument = Omit<Document, "pageCount" | "routeId" | "firstPageFile">;
 
 /** The writes and the page reads that the save use case needs. */
 export type DocumentStore = {

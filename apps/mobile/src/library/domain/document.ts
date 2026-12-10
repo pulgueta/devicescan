@@ -8,6 +8,8 @@ export type Document = {
   createdAt: Date;
   /** The route that received this document. `null` while the document is only on the phone. */
   routeId: string | null;
+  /** The name of the image file of the first page. `null` when the document has no page. */
+  firstPageFile: string | null;
 };
 
 export type LibraryFilter = {

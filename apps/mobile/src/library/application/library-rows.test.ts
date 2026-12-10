@@ -21,6 +21,7 @@ const bill: Document = {
   pageCount: 2,
   createdAt: new Date("2026-12-01T13:02:00Z"),
   routeId: "paperless",
+  firstPageFile: "page-bill",
 };
 const passport: Document = {
   id: "passport",
@@ -29,6 +30,7 @@ const passport: Document = {
   pageCount: 1,
   createdAt: new Date("2026-11-20T09:00:00Z"),
   routeId: null,
+  firstPageFile: "page-passport",
 };
 const letter: Document = {
   id: "letter",
@@ -37,6 +39,7 @@ const letter: Document = {
   pageCount: 1,
   createdAt: new Date("2026-11-14T09:00:00Z"),
   routeId: "nas",
+  firstPageFile: null,
 };
 
 function deps(documents: Document[], routes: Route[] = [paperless, nas]) {
@@ -87,6 +90,12 @@ describe("listLibraryRows", () => {
     });
 
     expect(rows.map((row) => row.id)).toEqual(["bill", "letter"]);
+  });
+
+  test("gives the thumbnail of the first page, and no thumbnail for a document with no page", async () => {
+    const rows = await listLibraryRows(deps([bill, letter]), all);
+
+    expect(rows.map((row) => row.thumbnailFile)).toEqual(["page-bill.thumbnail", null]);
   });
 
   test("gives no rows when no document matches", async () => {

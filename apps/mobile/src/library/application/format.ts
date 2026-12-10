@@ -36,6 +36,16 @@ export function formatTime(instant: Date, utcOffsetAt: UtcOffsetAt) {
   return `${hours}:${minutes}`;
 }
 
+/**
+ * Gives the default title of a new document (owner answer Q12), for example
+ * "Scan 9 Dec 2026, 14:02". The title always has the year, because it does not change later.
+ */
+export function formatScanTitle(instant: Date, utcOffsetAt: UtcOffsetAt) {
+  const year = toLocal(instant, utcOffsetAt).getUTCFullYear();
+
+  return `Scan ${formatDayMonth(instant, utcOffsetAt)} ${year}, ${formatTime(instant, utcOffsetAt)}`;
+}
+
 export function isSameDay(a: Date, b: Date, utcOffsetAt: UtcOffsetAt) {
   const day = (instant: Date) => toLocal(instant, utcOffsetAt).toISOString().slice(0, 10);
 

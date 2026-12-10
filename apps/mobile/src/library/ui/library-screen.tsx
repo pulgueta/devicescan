@@ -1,8 +1,9 @@
-import { Stack } from "expo-router";
+import { Stack, useFocusEffect } from "expo-router";
 import { SearchField } from "heroui-native/search-field";
+import { Spinner } from "heroui-native/spinner";
 import { TagGroup } from "heroui-native/tag-group";
 import { Typography } from "heroui-native/text";
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { FlatList, View } from "react-native";
 
 import { listRows } from "@/composition-root";
@@ -10,6 +11,7 @@ import { ThemedSymbol } from "@/shared/ui/themed-symbol";
 
 import type { LibraryFilter, LibraryRow } from "../application/library-rows";
 import { DocumentRow } from "./document-row";
+import { LIBRARY_NOT_OPEN } from "./library-messages";
 
 type DocTypeFilter = LibraryFilter["docType"];
 
@@ -22,23 +24,56 @@ const filters: { id: DocTypeFilter; label: string }[] = [
   { id: "id", label: "ID" },
 ];
 
+// `undefined` while the library opens, `null` when it cannot open.
 function useLibraryRows(docType: DocTypeFilter, query: string) {
-  const [rows, setRows] = useState<LibraryRow[]>();
+  const [rows, setRows] = useState<LibraryRow[] | null>();
 
-  useEffect(() => {
-    let isCurrent = true;
-    const load = async () => {
-      const next = await listRows({ docType, query });
-      if (isCurrent) setRows(next);
-    };
-    void load();
+  // Loads again each time the screen shows, so that a new document is in the list.
+  useFocusEffect(
+    useCallback(() => {
+      let isCurrent = true;
+      const load = async () => {
+        const next = await listRows({ docType, query }).catch(() => null);
+        if (isCurrent) setRows(next);
+      };
+      void load();
 
-    return () => {
-      isCurrent = false;
-    };
-  }, [docType, query]);
+      return () => {
+        isCurrent = false;
+      };
+    }, [docType, query]),
+  );
 
   return rows;
+}
+
+function EmptyList({
+  rows,
+  docType,
+  query,
+}: {
+  rows: LibraryRow[] | null | undefined;
+  docType: DocTypeFilter;
+  query: string;
+}) {
+  if (rows === undefined) {
+    return (
+      <View className="flex-row items-center gap-3 px-4">
+        <Spinner />
+        <Typography>Opening your library…</Typography>
+      </View>
+    );
+  }
+  if (rows === null) return <Typography className="px-4">{LIBRARY_NOT_OPEN}</Typography>;
+  if (docType === "all" && query.trim() === "") {
+    return (
+      <View className="gap-1 px-4">
+        <Typography weight="medium">No documents yet</Typography>
+        <Typography color="muted">To add one, tap Scan, then Import a photo.</Typography>
+      </View>
+    );
+  }
+  return <Typography className="px-4">No documents match.</Typography>;
 }
 
 type HeaderProps = {
@@ -54,7 +89,16 @@ function LibraryHeader({ docType, onDocTypeChange, query, onQueryChange }: Heade
       {isAndroid ? (
         <SearchField value={query} onChange={onQueryChange}>
           <SearchField.Group>
-            <SearchField.SearchIcon />
+            {/* The default icon has the label "Search icon". The field has its own label. */}
+            <SearchField.SearchIcon>
+              <ThemedSymbol
+                name={{ android: "search" }}
+                size={20}
+                tintColorClassName="accent-muted"
+                accessible={false}
+                importantForAccessibility="no"
+              />
+            </SearchField.SearchIcon>
             <SearchField.Input
               placeholder="Search documents"
               accessibilityLabel="Search documents"
@@ -115,7 +159,7 @@ export function LibraryScreen() {
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         contentContainerClassName="pb-4 android:pt-safe android:pb-28"
-        data={rows}
+        data={rows ?? []}
         keyExtractor={(row) => row.id}
         renderItem={({ item, index }) => (
           <DocumentRow {...item} isFirst={index === 0} isLast={index === (rows?.length ?? 0) - 1} />
@@ -128,9 +172,7 @@ export function LibraryScreen() {
             onQueryChange={setQuery}
           />
         }
-        ListEmptyComponent={
-          rows ? <Typography className="px-4">No documents match.</Typography> : undefined
-        }
+        ListEmptyComponent={<EmptyList rows={rows} docType={docType} query={query} />}
       />
       {isAndroid ? (
         <Stack.Screen options={{ headerShown: false }} />

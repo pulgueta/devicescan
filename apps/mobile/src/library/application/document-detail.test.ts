@@ -11,6 +11,7 @@ const bill: Document = {
   pageCount: 2,
   createdAt: new Date("2026-12-01T13:02:00Z"),
   routeId: "paperless",
+  firstPageFile: null,
 };
 
 const captured: DocumentEvent = {
@@ -18,6 +19,7 @@ const captured: DocumentEvent = {
   documentId: "bill",
   occurredAt: new Date("2026-12-01T13:02:00Z"),
   pageCount: 2,
+  source: "camera",
 };
 const processed: DocumentEvent = {
   kind: "processed",
@@ -60,6 +62,13 @@ describe("getDocumentDetail", () => {
     expect(detail).toMatchObject({ title: "Electricity bill", pagePosition: "1 of 2" });
   });
 
+  test("gives the image file of the first page, or null when the document has no page", async () => {
+    const withPage = { ...bill, firstPageFile: "page-1" };
+
+    expect((await getDocumentDetail(deps([], withPage), "bill"))?.pageFile).toBe("page-1");
+    expect((await getDocumentDetail(deps([]), "bill"))?.pageFile).toBeNull();
+  });
+
   test("writes the routing slip of the sample document", async () => {
     const detail = await getDocumentDetail(
       deps([captured, processed, encrypted, exported]),
@@ -77,7 +86,7 @@ describe("getDocumentDetail", () => {
       {
         position: 3,
         title: "Encrypted on this phone",
-        detail: "Only your passcode opens it",
+        detail: "The key stays on this phone",
         leavesPhone: false,
       },
       {
@@ -151,5 +160,29 @@ describe("getDocumentDetail", () => {
     const detail = await getDocumentDetail(deps([plain]), "bill");
 
     expect(detail?.steps[0]?.detail).toBe("1 word found");
+  });
+
+  test("says Imported for a photo from the photo library", async () => {
+    const imported = { ...captured, source: "import" as const };
+    const detail = await getDocumentDetail(deps([imported]), "bill");
+
+    expect(detail?.steps[0]).toMatchObject({ title: "Imported", detail: "2 pages · 1 Dec, 14:02" });
+  });
+
+  test("does not say that the text was read when the event has no word count", async () => {
+    const { wordsFound: _wordsFound, ...cleaned } = { ...processed, shadowsRemoved: false };
+    const detail = await getDocumentDetail(deps([cleaned]), "bill");
+
+    expect(detail?.steps[0]).toMatchObject({ title: "Cleaned on this phone", detail: "14:02" });
+  });
+
+  test("gives only the shadow removal when the event has no word count", async () => {
+    const { wordsFound: _wordsFound, ...cleaned } = processed;
+    const detail = await getDocumentDetail(deps([cleaned]), "bill");
+
+    expect(detail?.steps[0]).toMatchObject({
+      title: "Cleaned on this phone",
+      detail: "Shadows removed",
+    });
   });
 });

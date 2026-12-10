@@ -10,6 +10,7 @@ const captured: DocumentEvent = {
   documentId,
   occurredAt: new Date("2026-12-01T13:02:00Z"),
   pageCount: 2,
+  source: "camera",
 };
 const processed: DocumentEvent = {
   kind: "processed",

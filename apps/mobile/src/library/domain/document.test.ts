@@ -10,6 +10,7 @@ function document(overrides: Partial<Document> & Pick<Document, "id">): Document
     pageCount: 1,
     createdAt: new Date("2026-11-01T10:00:00Z"),
     routeId: null,
+    firstPageFile: null,
     ...overrides,
   };
 }

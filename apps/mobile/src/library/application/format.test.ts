@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { formatDay, formatDayMonth, formatPageCount, formatTime, isSameDay } from "./format";
+import {
+  formatDay,
+  formatDayMonth,
+  formatPageCount,
+  formatScanTitle,
+  formatTime,
+  isSameDay,
+} from "./format";
 
 const utc = () => 0;
 const berlinWinter = () => 60;
@@ -83,6 +90,27 @@ describe("isSameDay", () => {
   test("does not match the same day of a different year", () => {
     expect(isSameDay(new Date("2026-12-01T12:00:00Z"), new Date("2027-12-01T12:00:00Z"), utc)).toBe(
       false,
+    );
+  });
+});
+
+describe("formatScanTitle", () => {
+  test("gives the word Scan, the day, the month, the year and the time (owner answer Q12)", () => {
+    expect(formatScanTitle(new Date("2026-12-09T13:02:00Z"), berlinWinter)).toBe(
+      "Scan 9 Dec 2026, 14:02",
+    );
+  });
+
+  test("always gives the year, also in the current year", () => {
+    expect(formatScanTitle(new Date("2026-01-05T08:09:00Z"), utc)).toBe("Scan 5 Jan 2026, 08:09");
+  });
+
+  test("uses the day and the year of the phone's zone", () => {
+    expect(formatScanTitle(new Date("2026-12-31T23:30:00Z"), berlinWinter)).toBe(
+      "Scan 1 Jan 2027, 00:30",
+    );
+    expect(formatScanTitle(new Date("2027-01-01T02:00:00Z"), bogota)).toBe(
+      "Scan 31 Dec 2026, 21:00",
     );
   });
 });

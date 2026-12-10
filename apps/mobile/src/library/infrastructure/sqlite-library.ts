@@ -8,7 +8,7 @@ import type {
   EventRecorder,
 } from "../application/ports";
 import type { DocType, Document } from "../domain/document";
-import type { DocumentEvent } from "../domain/document-event";
+import type { CaptureSource, DocumentEvent } from "../domain/document-event";
 import type { CropQuad, Page, PageFilter, PagePoint } from "../domain/page";
 
 // The SQLite adapters of the library ports. The schema is in shared/infrastructure/migrations.ts.
@@ -22,6 +22,7 @@ type DocumentRow = {
   created_at: number;
   route_id: string | null;
   page_count: number;
+  first_page_file: string | null;
 };
 
 type PageRow = {
@@ -46,7 +47,9 @@ type EventRow = {
 
 const SELECT_DOCUMENTS = `
   SELECT id, title, doc_type, created_at, route_id,
-    (SELECT count(*) FROM pages WHERE pages.document_id = documents.id) AS page_count
+    (SELECT count(*) FROM pages WHERE pages.document_id = documents.id) AS page_count,
+    (SELECT image_file FROM pages WHERE pages.document_id = documents.id
+      ORDER BY position LIMIT 1) AS first_page_file
   FROM documents`;
 
 // The tables have no CHECK constraint for these names. Thus the read checks each value.
@@ -87,6 +90,7 @@ function toDocument(row: DocumentRow): Document {
     pageCount: row.page_count,
     createdAt: new Date(row.created_at),
     routeId: row.route_id,
+    firstPageFile: row.first_page_file,
   };
 }
 
@@ -141,6 +145,8 @@ function payloadJson(event: DocumentEvent): string {
 const isNumber = (value: unknown) => typeof value === "number";
 const isText = (value: unknown) => typeof value === "string";
 const isFlag = (value: unknown) => typeof value === "boolean";
+const isCaptureSource = (value: unknown): value is CaptureSource =>
+  value === "camera" || value === "import";
 
 function toEvent(row: EventRow): DocumentEvent {
   const fields = fieldsOf(row.payload_json);
@@ -153,13 +159,20 @@ function toEvent(row: EventRow): DocumentEvent {
 
   switch (row.kind) {
     case "captured":
-      return { ...base, kind: "captured", pageCount: field("pageCount", isNumber) };
+      return {
+        ...base,
+        kind: "captured",
+        pageCount: field("pageCount", isNumber),
+        // An event with no source is from the camera.
+        source: fields.has("source") ? field("source", isCaptureSource) : "camera",
+      };
     case "processed":
       return {
         ...base,
         kind: "processed",
         shadowsRemoved: field("shadowsRemoved", isFlag),
-        wordsFound: field("wordsFound", isNumber),
+        // No word count when no text recognition ran.
+        ...(fields.has("wordsFound") && { wordsFound: field("wordsFound", isNumber) }),
       };
     case "encrypted":
       return { ...base, kind: "encrypted" };
