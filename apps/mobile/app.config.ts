@@ -27,12 +27,26 @@ const config: ExpoConfig = {
       monochromeImage: "./assets/images/android-icon-monochrome.png",
     },
     predictiveBackGestureEnabled: false,
+    // expo-image-picker declares these in its Android manifest. The system photo picker needs no
+    // permission, and the camera comes in a later task. The release manifest must not have them.
+    blockedPermissions: [
+      "android.permission.CAMERA",
+      "android.permission.READ_EXTERNAL_STORAGE",
+      "android.permission.WRITE_EXTERNAL_STORAGE",
+      "android.permission.RECORD_AUDIO",
+    ],
   },
   plugins: [
     "expo-router",
     // Android 10. The iOS minimum is `ios.deploymentTarget`.
     ["expo-build-properties", { android: { minSdkVersion: 29 } }],
     "expo-secure-store",
+    // Listed with no permission text, so that prebuild does not apply the plugin with its default
+    // text. `false` removes the iOS usage text and blocks the Android permission.
+    [
+      "expo-image-picker",
+      { photosPermission: false, cameraPermission: false, microphonePermission: false },
+    ],
     ["expo-sqlite", { useSQLCipher: true, enableFTS: true }],
     [
       "expo-splash-screen",
@@ -45,6 +59,8 @@ const config: ExpoConfig = {
     ],
     // The release build gives the same APK content on each computer (F-Droid). See fdroid/README.md.
     "./plugins/with-reproducible-android.js",
+    // Removes a Google Play services entry and the camera app queries of expo-image-picker.
+    "./plugins/with-no-image-picker-extras.js",
   ],
   experiments: {
     typedRoutes: true,
