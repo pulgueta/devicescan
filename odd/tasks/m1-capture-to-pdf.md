@@ -78,7 +78,7 @@ The parent asks one question at a time. The numbers continue from M0.
 
 - [x] T1 Storage schema v1 with migrations: `documents`, `pages`, `document_events`, `routes`, `settings`; SQLite adapters for the document repository and the event log; one transaction for an event and its column. Route: one writer. Test first: repository, append-only log, `route_id` rule. Device check: the schema on the two devices.
 - [x] T2 Encrypted page store: AES-256-GCM files behind a port. Depends on T1. Route: one writer. Test first: wrong key, one nonce for each file. Device check.
-- [ ] T3 First vertical slice: import one photo, full-frame quadrilateral, processed page, saved document, visible in the Library with a thumbnail. Events `captured`, `processed`, `encrypted`. The composition root changes from sample data to SQLite. Depends on T1, T2, Q12. Route: one writer. Test first: the save-document use case. Device check.
+- [x] T3 First vertical slice: import one photo, full-frame quadrilateral, processed page, saved document, visible in the Library with a thumbnail. Events `captured`, `processed`, `encrypted`. The composition root changes from sample data to SQLite. Depends on T1, T2, Q12. Route: one writer. Test first: the save-document use case. Device check.
 - [x] T4 Pipeline hardening: EXIF, PNG, temporary file and rename, large-sensor limit and downscale. No dependency. Route: one writer. Test first: C++ host tests. Device check (time).
 - [ ] T5 Classic C++ edge detector and the host accuracy harness; the "no outline, show manual crop" flag (F02). Depends on T4, Q13. Route: one writer. Test first: synthetic quadrilaterals.
 - [ ] T6 Camera spike, then the capture screen: preview, shutter, torch, `check:apk`. Depends on T3, Q14. Route: one writer. No test first for the native and visual part (exception recorded here). Device check.
@@ -209,6 +209,43 @@ Known limits:
 - An interlaced 16-bit PNG with alpha of 12 megapixels and more than approximately 55 MB is refused by the memory budget.
 - `decodeMs` now includes the downscale and the rotation.
 
+### T3 First vertical slice (done 2026-12-09)
+
+Route: one writer (delegated), one independent reviewer (the assessment was high: untracked files), one writer for the corrections; the parent corrected one text and the ignore rules inline. Commits: `feat(image-pipeline): add photoSize`, `feat(imaging): add photo size and the work folder`, `chore(mobile): add expo-image-picker without camera entries`, `feat(backup): exclude library folders from the ios backup`, `feat(library): read documents and thumbnails from sqlite`, `feat(capture): import a photo into the library`, `docs(architecture): describe the import slice`.
+
+Result:
+
+- "Import a photo" on the scan screen opens the system photo picker (`expo-image-picker` 58, no permission prompt, one photo, `quality: 1`, `exif: false`). The use case `importPhoto` reads the photo size, makes the page (full-frame quadrilateral) and a 400-pixel thumbnail, writes three encrypted page files (original, page, thumbnail), then writes the document, the page and the events `captured`, `processed`, `encrypted` in one transaction. On a failure it removes the files that it wrote.
+- The composition root uses SQLite (`library.db`); the sample library is removed. `startApp()` runs one time: clean-up of the plain folders, backup exclusion, then the database opens and migrates.
+- Plain files: the work folder and the picker folder `cache/ImagePicker` are emptied at each start; a failed move removes the source.
+- iOS backup (Q9): a local Expo module `apps/mobile/modules/backup-exclusion` (Swift, Apple only) sets `isExcludedFromBackup` on `Documents/SQLite` and `Documents/pages` before the database opens. A failure stops the start.
+- Android backup (Q9): `allowBackup` is `false`; the data extraction rules of the `expo-secure-store` plugin include only shared preferences in a device-to-device transfer, so the database and the page files are not copied.
+- Slip text says only what occurred: "Imported" (the `captured` payload has `source: "camera" | "import"`), "Cleaned on this phone" (`wordsFound` is optional and absent until M2), "Encrypted on this phone" with "The key stays on this phone". `removeShadows` is `false` until T14.
+- The Library shows thumbnails and the document screen shows the page from memory (`data:` URI, in-memory caches of 60 thumbnails and 3 pages); no plain bytes go to disk.
+- Android manifest: the plugin `with-no-image-picker-extras.js` removes the Google Play services `ModuleDependencies` service and the camera `<queries>` that the picker package adds. CAMERA, storage and RECORD_AUDIO permissions are blocked.
+- The ignore rules now cover only `apps/mobile/ios` and `apps/mobile/android` (the old rules hid the `ios` folder of the new module).
+
+Evidence:
+
+- `bun run test`: 209 + 14 + 31 pass, 0 fail. `lint`, `typecheck`, `format:check`: pass. RED was seen for the slip text, the payload fields, the start order, the picker folder, the failed move and the storage-check item.
+- Review: 2 blocking defects (iOS backup, false "read / 0 words" event) and 9 items; all corrected in one pass. 16 of 21 mutations were killed at the review; tests were added for 3 of the 5 that survived (page size from `process`, slow clean-up before the database opens, picker options).
+- Device check, iOS Simulator and Android Emulator: import gives a document with the page image, the three slip steps and a Library row with a thumbnail; rows stay after a relaunch; cancel returns to the scan screen; storage check 8 of 8 ("2 of 2 folders excluded" on iOS, and the flag was read from the two folders on disk); `cache/ImagePicker` is empty after an import; labels "Import a photo" and "Scan" are read.
+- Release package (174 MB): `check:apk` 0 findings. Permissions: INTERNET, SYSTEM_ALERT_WINDOW, VIBRATE, USE_BIOMETRIC, USE_FINGERPRINT; no camera, storage or audio permission. No camera query and no Google Play services entry in the manifest. Remaining picker entries: two crop activities and two file providers (not exported).
+
+Known limits:
+
+- An Android HEIC photo is refused with the "unsupported" message (the Android picker gives the original format). Planned in T16.
+- A crash between the page-file writes and the database write leaves encrypted files with no row. No sweep yet.
+- The encrypted original keeps its EXIF data. T11 must not export the original as it is.
+- The scan screen still shows the static camera mock (replaced in T6). The Rename item does nothing yet.
+- Not tested: the `library` failure reason in the composition root; VoiceOver and TalkBack were checked through the accessibility tree, not by ear.
+
+Points for the M1 gate (T18):
+
+- The Android device-transfer exclusion comes from the `expo-secure-store` plugin defaults. Check the data extraction rules in the release package.
+- The release manifest has the INTERNET permission (from the app template). No code uses the network before M5 (routes). Decide if a release before M5 must remove it.
+- App Store upload: the binary references camera and photo APIs with no purpose strings (possible ITMS-90683). Not verified.
+
 ## Next step
 
-T3 (writer): the first slice. No owner question is open for M1 (Q12 to Q16 are answered).
+T5 (writer): the classic C++ edge detector and the host accuracy harness. No owner question is open for M1 (Q12 to Q16 are answered).
