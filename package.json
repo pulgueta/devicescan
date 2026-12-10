@@ -5,7 +5,7 @@
     "packages/*"
   ],
   "scripts": {
-    "accuracy": "bun packages/test-set/src/run-accuracy.ts",
+    "accuracy": "bun run --cwd packages/image-pipeline build:detect-photos && bun packages/test-set/src/run-accuracy.ts --detector packages/image-pipeline/build/detect-photos",
     "check:apk": "bun scripts/check-apk.ts",
     "compare:apk": "bun scripts/compare-apk.ts",
     "format": "oxfmt",

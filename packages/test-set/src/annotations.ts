@@ -41,7 +41,8 @@ function toPoint(value: unknown): Point | undefined {
     : undefined;
 }
 
-function toQuad(value: unknown): Quad | undefined {
+/** Gives the quadrilateral, or undefined when the value is not 4 pairs of finite numbers [x, y]. */
+export function toQuad(value: unknown): Quad | undefined {
   if (!Array.isArray(value) || value.length !== 4) {
     return undefined;
   }

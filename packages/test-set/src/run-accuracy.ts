@@ -1,18 +1,22 @@
 /**
  * Measures the edge accuracy on the test set.
  *
- *   bun run accuracy [--predictions <file>] [--minimum <percent>]
+ *   bun src/run-accuracy.ts [--detector <program> | --predictions <file>] [--minimum <percent>]
  *
- * Without --predictions, the baseline detector gives the full image frame for each photo.
- * Exit code 0: the run is complete. Exit code 1: an input file or an option is incorrect,
- * or the accuracy is lower than --minimum.
+ * --detector runs a detector program on the photos (refer to `parseDetectorOutput`), and the report
+ * also gives the photos with no outline, the wrong outlines and the times. Without --detector and
+ * --predictions, the baseline detector gives the full image frame for each photo.
+ * Exit code 0: the run is complete. Exit code 1: an input file, an option or the detector output is
+ * incorrect, or the accuracy is lower than --minimum.
  */
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { reportLines, summarize } from "./accuracy";
 import { categories, readAnnotations, readPredictions } from "./annotations";
 import type { Photo, Predictions } from "./annotations";
+import { outlineLines, parseDetectorOutput, summarizeOutlines } from "./detector";
+import type { DetectorRun } from "./detector";
 import { iou } from "./quad";
 
 const annotationFile = join(import.meta.dir, "..", "annotations.json");
@@ -22,13 +26,20 @@ function fail(error: unknown): never {
   process.exit(1);
 }
 
-let options: { predictions?: string; minimum?: string };
+let options: { detector?: string; predictions?: string; minimum?: string };
 try {
   options = parseArgs({
-    options: { predictions: { type: "string" }, minimum: { type: "string" } },
+    options: {
+      detector: { type: "string" },
+      predictions: { type: "string" },
+      minimum: { type: "string" },
+    },
   }).values;
 } catch (error) {
   fail(error);
+}
+if (options.detector !== undefined && options.predictions !== undefined) {
+  fail("Give --detector or --predictions, not the two.");
 }
 
 const minimum = options.minimum === undefined ? undefined : Number(options.minimum);
@@ -51,14 +62,36 @@ function baseline(photos: readonly Photo[]): Predictions {
   );
 }
 
+/** Runs the detector program with the photo paths, in the folder of the annotation file. */
+async function runDetector(program: string, photos: readonly Photo[]): Promise<DetectorRun> {
+  const child = Bun.spawn([resolve(program), ...photos.map((photo) => photo.path)], {
+    cwd: dirname(annotationFile),
+    stdout: "pipe",
+    stderr: "inherit",
+  });
+  const [output, exitCode] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+  // An error line names the photo, thus it gives a better message than the exit code.
+  const run = parseDetectorOutput(output, photos);
+  if (exitCode !== 0) {
+    throw new Error(`The detector ${program} stopped with the exit code ${exitCode}.`);
+  }
+  return run;
+}
+
 let photos: Photo[];
 let predictions: Predictions;
+let detectorRun: DetectorRun | undefined;
 try {
   photos = await readAnnotations(annotationFile);
-  predictions =
-    options.predictions === undefined
-      ? baseline(photos)
-      : await readPredictions(options.predictions, photos);
+  if (options.detector !== undefined) {
+    detectorRun = await runDetector(options.detector, photos);
+    predictions = detectorRun.predictions;
+  } else {
+    predictions =
+      options.predictions === undefined
+        ? baseline(photos)
+        : await readPredictions(options.predictions, photos);
+  }
 } catch (error) {
   fail(error);
 }
@@ -70,10 +103,17 @@ const result = summarize(
   })),
 );
 
-const detector = options.predictions ?? "baseline (full image frame)";
+const detector = options.detector ?? options.predictions ?? "baseline (full image frame)";
 console.log(`Detector: ${detector}`);
 for (const line of reportLines(result, categories)) {
   console.log(line);
+}
+if (detectorRun !== undefined) {
+  const outlines = summarizeOutlines(photos, detectorRun);
+  for (const line of outlineLines(outlines)) {
+    console.log(line);
+  }
+  console.log(`OUTLINES ${JSON.stringify(outlines)}`);
 }
 console.log(`ACCURACY ${JSON.stringify(result)}`);
 
