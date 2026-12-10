@@ -1,7 +1,10 @@
-import { openDatabaseAsync } from "expo-sqlite";
+import { defaultDatabaseDirectory, openDatabaseAsync } from "expo-sqlite";
 import type { SQLiteDatabase } from "expo-sqlite";
 
 const HEX_KEY = /^[0-9a-f]{64}$/;
+
+/** The folder of the database files (a plain path). On iOS it is `Documents/SQLite`. */
+export const databaseFolder = () => String(defaultDatabaseDirectory);
 
 /**
  * Opens a SQLCipher database with a raw 256-bit key (64 hexadecimal characters). A raw key skips

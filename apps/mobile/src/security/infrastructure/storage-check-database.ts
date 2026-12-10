@@ -15,7 +15,7 @@ function databaseFile() {
 /** The database file of the storage check. It is separate from the database of the app. */
 export const storageCheckDatabase: Omit<
   StorageCheckDeps,
-  "now" | "pageFiles" | "pageFileOnDisk" | "primitives"
+  "now" | "pageFiles" | "pageFileOnDisk" | "primitives" | "libraryFolders" | "backup"
 > = {
   open: (key) => openEncryptedDatabase(NAME, key),
   fileHeader: async () => {

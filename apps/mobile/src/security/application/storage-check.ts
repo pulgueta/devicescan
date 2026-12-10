@@ -1,4 +1,5 @@
 import type { PageFiles } from "@/library/application/ports";
+import type { BackupExclusion } from "@/shared/application/backup-exclusion";
 import type { SqlDatabase } from "@/shared/application/sql-database";
 
 import { AES_GCM_TEST_VECTOR, fromHex, toHex } from "./aes-gcm-test-vector";
@@ -25,6 +26,9 @@ export type StorageCheckDeps = {
   pageFileOnDisk(name: string): Promise<Uint8Array>;
   /** The cipher functions that the page files use. */
   primitives: CipherPrimitives;
+  /** The folders of the library: the database folder and the page folder. */
+  libraryFolders: readonly string[];
+  backup: Pick<BackupExclusion, "isExcluded">;
   /** Gives a time in milliseconds. */
   now(): number;
 };
@@ -215,13 +219,46 @@ async function checkPageFile(
   return { ...result, value: [result.value, ...cleanUpErrors].join(", ") };
 }
 
+const BACKUP_ITEM = "Library folders are excluded from the iOS backup";
+
+/** Reads back the backup setting of each library folder from the system. */
+async function checkBackupExclusion(deps: StorageCheckDeps): Promise<StorageCheckItem> {
+  try {
+    const settings = await Promise.all(
+      deps.libraryFolders.map(async (folder) => ({
+        folder,
+        excluded: await deps.backup.isExcluded(folder),
+      })),
+    );
+    if (settings.every(({ excluded }) => excluded === "not-applicable")) {
+      return {
+        label: BACKUP_ITEM,
+        pass: true,
+        value: "Not on Android. The app config turns off the system backup of the app.",
+      };
+    }
+    const notExcluded = settings.filter(({ excluded }) => excluded !== true);
+    const count = `${settings.length - notExcluded.length} of ${settings.length} folders excluded`;
+    return notExcluded.length === 0
+      ? { label: BACKUP_ITEM, pass: true, value: count }
+      : {
+          label: BACKUP_ITEM,
+          pass: false,
+          value: `${count}. Not excluded: ${notExcluded.map(({ folder }) => folder).join(", ")}`,
+        };
+  } catch (error) {
+    return { label: BACKUP_ITEM, pass: false, value: message(error) };
+  }
+}
+
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 /**
  * Proves on the device that the encrypted storage works: SQLCipher, FTS5, search speed, the app
- * schema with the storage adapters, an encrypted page file, a wrong key and the file content.
+ * schema with the storage adapters, an encrypted page file, a wrong key, the file content and the
+ * backup exclusion of the library folders.
  * The check uses its own database file and its own page file, and removes them at the end.
  */
 export async function runStorageCheck(
@@ -243,7 +280,10 @@ export async function runStorageCheck(
   try {
     db = await deps.open(key);
   } catch (error) {
-    return [{ label: "Opens with the key", pass: false, value: message(error) }];
+    return [
+      { label: "Opens with the key", pass: false, value: message(error) },
+      await checkBackupExclusion(deps),
+    ];
   }
 
   await check("Opens with the key", async () => {
@@ -312,5 +352,6 @@ export async function runStorageCheck(
 
   await deps.remove();
 
+  items.push(await checkBackupExclusion(deps));
   return items;
 }

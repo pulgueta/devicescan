@@ -13,6 +13,7 @@ import type { CheckDatabase, StorageCheckDeps } from "./storage-check";
 import { runStorageCheck } from "./storage-check";
 
 const KEY = "ab".repeat(32);
+const BACKUP_ITEM = "Library folders are excluded from the iOS backup";
 
 // bun:sqlite has FTS5 but no SQLCipher. Thus this stand-in shows the result for a plain database.
 const plainDatabase = bunSqlDatabase;
@@ -98,6 +99,8 @@ function withPages(
       result.removed += 1;
     },
     checkSchema: async () => ({ pass: true, value: "Version 1" }),
+    libraryFolders: ["SQLite", "pages"],
+    backup: { isExcluded: async () => true },
     now: () => 0,
     ...overrides,
   };
@@ -118,6 +121,7 @@ describe("runStorageCheck", () => {
       ["Encrypts a 5 MB page file", true],
       ["Refuses a wrong key", true],
       ["File is not plain SQLite", false],
+      [BACKUP_ITEM, true],
     ]);
     expect(items[0]?.value).toBe("No cipher version");
     expect(items[2]?.value).toBe("100 rows in 0 ms");
@@ -379,6 +383,74 @@ describe("runStorageCheck", () => {
 
     expect(items).toEqual([
       { label: "Opens with the key", pass: false, value: "file is not a database" },
+      { label: BACKUP_ITEM, pass: true, value: "2 of 2 folders excluded" },
     ]);
+  });
+
+  test("reads back the backup setting of each library folder", async () => {
+    const asked: string[] = [];
+    const items = await runStorageCheck(
+      deps({
+        backup: {
+          isExcluded: async (folder) => {
+            asked.push(folder);
+            return true;
+          },
+        },
+      }),
+      KEY,
+    );
+
+    expect(asked).toEqual(["SQLite", "pages"]);
+    expect(items.at(-1)).toEqual({
+      label: BACKUP_ITEM,
+      pass: true,
+      value: "2 of 2 folders excluded",
+    });
+  });
+
+  test("fails the backup item and names a folder that can go into the backup", async () => {
+    const items = await runStorageCheck(
+      deps({ backup: { isExcluded: async (folder) => folder !== "pages" } }),
+      KEY,
+    );
+
+    expect(items.at(-1)).toEqual({
+      label: BACKUP_ITEM,
+      pass: false,
+      value: "1 of 2 folders excluded. Not excluded: pages",
+    });
+  });
+
+  test("says on Android that the app config turns off the system backup", async () => {
+    const items = await runStorageCheck(
+      deps({ backup: { isExcluded: async () => "not-applicable" } }),
+      KEY,
+    );
+
+    expect(items.at(-1)).toEqual({
+      label: BACKUP_ITEM,
+      pass: true,
+      value: "Not on Android. The app config turns off the system backup of the app.",
+    });
+  });
+
+  test("fails the backup item when the setting does not read", async () => {
+    const items = await runStorageCheck(
+      deps({
+        backup: {
+          isExcluded: async () => {
+            throw new Error("The folder is not there.");
+          },
+        },
+      }),
+      KEY,
+    );
+
+    expect(items.at(-1)).toEqual({
+      label: BACKUP_ITEM,
+      pass: false,
+      value: "The folder is not there.",
+    });
   });
 });

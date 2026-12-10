@@ -64,6 +64,7 @@ export async function checkSchema(db: SqlDatabase): Promise<Omit<StorageCheckIte
         documentId: DOCUMENT_ID,
         occurredAt: new Date(start),
         pageCount: PAGE_IDS.length,
+        source: "camera",
       },
       {
         kind: "processed",
