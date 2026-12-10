@@ -85,7 +85,12 @@ function PageImage({
 }
 
 function Result({ result }: { result: PipelineCheckResult }) {
-  const { total, pass, limitMs, width, height, runs, thumbnail, orientation } = result;
+  const { total, pass, limitMs, width, height, runs, detect, thumbnail, orientation } = result;
+  const outline = !detect.found
+    ? "No outline found"
+    : detect.correct
+      ? "Outline correct"
+      : "Outline wrong";
 
   return (
     <>
@@ -108,8 +113,28 @@ function Result({ result }: { result: PipelineCheckResult }) {
           {runs} runs · Page {width} × {height} px
         </Typography>
         <Typography type="body-sm" className="text-muted">
+          The total includes the outline detection. The check also needs a correct outline.
+        </Typography>
+        <Typography type="body-sm" className="text-muted">
           Photo {result.sourceWidth} × {result.sourceHeight} px · Working size {result.workingWidth}{" "}
           × {result.workingHeight} px
+        </Typography>
+      </View>
+      <View
+        accessible
+        accessibilityLabel={`Detect. ${outline}. Median ${detect.time.medianMs} ms. Maximum ${detect.time.maxMs} ms.`}
+        className="gap-1 rounded-md bg-surface p-4"
+      >
+        <View className="flex-row items-center justify-between gap-3">
+          <Typography weight="semibold" className="flex-1">
+            Detect
+          </Typography>
+          <Chip variant="soft" size="sm" color={detect.correct ? "success" : "danger"}>
+            <Chip.Label>{outline}</Chip.Label>
+          </Chip>
+        </View>
+        <Typography type="body-sm" className="text-muted">
+          Median {detect.time.medianMs} ms · Maximum {detect.time.maxMs} ms
         </Typography>
       </View>
       {result.stages.map((stage) => (

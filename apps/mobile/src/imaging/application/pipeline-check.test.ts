@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
 import { removePipelineCheckFiles, runPipelineCheck } from "./pipeline-check";
-import type { ImagePipeline, PipelineRun, Quad, ResizeRun, TemporaryFiles } from "./ports";
+import type {
+  DetectRun,
+  ImagePipeline,
+  PipelineRun,
+  Quad,
+  ResizeRun,
+  TemporaryFiles,
+} from "./ports";
 
 const CORNERS: Quad = {
   topLeft: { x: 1, y: 2 },
@@ -9,6 +16,9 @@ const CORNERS: Quad = {
   bottomRight: { x: 5, y: 6 },
   bottomLeft: { x: 7, y: 8 },
 };
+
+// No time, so that the totals are the totals of the other stages.
+const DETECTION: DetectRun = { corners: CORNERS, confidence: 0.97, detectMs: 0 };
 
 const SIZES = {
   width: 3181,
@@ -24,15 +34,19 @@ function run(
   perspectiveMs: number,
   enhanceMs: number,
   encodeMs: number,
+  detect: DetectRun | null = DETECTION,
 ): PipelineRun {
-  return { decodeMs, perspectiveMs, enhanceMs, encodeMs, ...SIZES };
+  return { decodeMs, perspectiveMs, enhanceMs, encodeMs, ...SIZES, detect };
 }
 
 const THUMBNAIL: ResizeRun = { width: 400, height: 300, totalMs: 40 };
 
-/** Five page runs, then the run of the photo with EXIF orientation 6. */
-function pageRuns(turned: Partial<PipelineRun> = {}) {
-  return [...Array.from({ length: 5 }, () => run(1, 1, 1, 1)), { ...run(1, 1, 1, 1), ...turned }];
+/** Five page runs with the outline `detect`, then the run of the photo with EXIF orientation 6. */
+function pageRuns(turned: Partial<PipelineRun> = {}, detect: DetectRun = DETECTION) {
+  return [
+    ...Array.from({ length: 5 }, () => run(1, 1, 1, 1, detect)),
+    { ...run(1, 1, 1, 1, null), ...turned },
+  ];
 }
 
 function fakes(
@@ -45,11 +59,8 @@ function fakes(
       calls.push(`write ${path} ${orientation}`);
       return CORNERS;
     },
-    photoSize: async () => {
-      throw new Error("The pipeline check does not read the photo size.");
-    },
     process: async (inputPath, corners, outputPath) => {
-      calls.push(`process ${inputPath} ${outputPath} ${corners === CORNERS}`);
+      calls.push(`process ${inputPath} ${outputPath} ${JSON.stringify(corners)}`);
       const next = runs.shift();
       if (next === undefined) throw new Error("No more runs.");
       return next;
@@ -157,12 +168,110 @@ describe("runPipelineCheck", () => {
       "remove pipeline-check-thumbnail.jpg",
       "remove pipeline-check-turned-output.jpg",
       `write ${input} 1`,
-      ...Array.from({ length: 5 }, () => `process ${input} ${output} true`),
+      // The path of the import: one call that finds the outline and makes the page.
+      ...Array.from({ length: 5 }, () => `process ${input} ${output} null`),
       ...Array.from({ length: 5 }, () => `resize ${input} ${thumbnail} 400`),
       `write ${input} 6`,
-      `process ${input} ${turnedOutput} true`,
+      // The corners that the last run used, so that the two pages can have the same size.
+      `process ${input} ${turnedOutput} ${JSON.stringify(CORNERS)}`,
       "remove pipeline-check-input.jpg",
     ]);
+  });
+
+  test("finds the outline of the test photo 5 times and adds the time of each detection to the total", async () => {
+    const { deps } = fakes([
+      ...[15, 20, 34.04, 17, 14].map((detectMs) => run(1, 1, 1, 1, { ...DETECTION, detectMs })),
+      run(1, 1, 1, 1, null),
+    ]);
+
+    const result = await runPipelineCheck(deps);
+
+    // The detections take 15, 20, 34, 17 and 14 ms. The other stages of each run take 4 ms.
+    expect(result.detect).toEqual({
+      time: { label: "Detect", medianMs: 17, maxMs: 34 },
+      found: true,
+      correct: true,
+    });
+    expect(result.total).toEqual({ label: "Total", medianMs: 21, maxMs: 38 });
+  });
+
+  test("fails the time gate when the detection makes a run longer than 1,500 ms", async () => {
+    const { deps } = fakes([
+      ...Array.from({ length: 5 }, () => run(600, 400, 200, 300, { ...DETECTION, detectMs: 1 })),
+      run(1, 1, 1, 1, null),
+    ]);
+
+    const result = await runPipelineCheck(deps);
+
+    expect(result.total.maxMs).toBe(1501);
+    expect(result.pass).toBe(false);
+  });
+
+  test("tells when the detector finds no outline in the test photo", async () => {
+    const { calls, deps } = fakes(pageRuns({}, { ...DETECTION, corners: null, confidence: 0.2 }));
+
+    const result = await runPipelineCheck(deps);
+
+    expect(result.detect.found).toBe(false);
+    expect(result.detect.correct).toBe(false);
+    expect(result.pass).toBe(false);
+    // The last run used the full photo, thus the photo with EXIF orientation 6 uses it too.
+    const fullPhoto = {
+      topLeft: { x: 0, y: 0 },
+      topRight: { x: 4032, y: 0 },
+      bottomRight: { x: 4032, y: 3024 },
+      bottomLeft: { x: 0, y: 3024 },
+    };
+    expect(calls).toContain(
+      `process /cache/pipeline-check-input.jpg /cache/pipeline-check-turned-output.jpg ${JSON.stringify(fullPhoto)}`,
+    );
+  });
+
+  test("accepts an outline with each corner 20 pixels or less from the corner of the 12-megapixel test photo", async () => {
+    const near = { ...CORNERS, bottomRight: { x: 5 + 12, y: 6 + 16 } };
+    const { deps } = fakes(pageRuns({}, { ...DETECTION, corners: near }));
+
+    const result = await runPipelineCheck(deps);
+
+    expect(result.detect).toMatchObject({ found: true, correct: true });
+    expect(result.pass).toBe(true);
+  });
+
+  test("tells that the outline is wrong when a corner is more than 20 pixels from the corner of the test photo", async () => {
+    const far = { ...CORNERS, topLeft: { x: 1 + 15, y: 2 + 15 } };
+    const { deps } = fakes(pageRuns({}, { ...DETECTION, corners: far }));
+
+    const result = await runPipelineCheck(deps);
+
+    expect(result.detect).toMatchObject({ found: true, correct: false });
+    expect(result.pass).toBe(false);
+  });
+
+  test("scales the 20 pixels with the size of the test photo", async () => {
+    // A photo with two times the width and the height of a 12-megapixel photo: 40 pixels.
+    const large = { sourceWidth: 8064, sourceHeight: 6048 };
+    const far = { ...CORNERS, topLeft: { x: 1 + 21, y: 2 + 21 } };
+    const runs = [
+      ...Array.from({ length: 5 }, () => ({
+        ...run(1, 1, 1, 1, { ...DETECTION, corners: far }),
+        ...large,
+      })),
+      run(1, 1, 1, 1, null),
+    ];
+    const { deps } = fakes(runs);
+
+    const result = await runPipelineCheck(deps);
+
+    expect(result.detect.correct).toBe(true);
+  });
+
+  test("tells that no outline was found when a run has no detection", async () => {
+    const { deps } = fakes(Array.from({ length: 6 }, () => run(1, 1, 1, 1, null)));
+
+    const result = await runPipelineCheck(deps);
+
+    expect(result.detect).toMatchObject({ found: false, correct: false });
+    expect(result.pass).toBe(false);
   });
 
   test("resizes the test photo 5 times to a 400-pixel thumbnail and gives the median and maximum time", async () => {

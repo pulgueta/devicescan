@@ -8,9 +8,26 @@ import type { ImagePipeline } from "../application/ports";
  */
 export const nitroImagePipeline: ImagePipeline = {
   writeTestPhoto: (path, orientation) => getImagePipeline().writeTestPhoto(path, orientation),
-  photoSize: (inputPath) => getImagePipeline().photoSize(inputPath),
-  process: (inputPath, corners, outputPath) =>
-    getImagePipeline().process(inputPath, corners, outputPath),
+  process: async (inputPath, corners, outputPath) => {
+    const { detect, ...run } = await getImagePipeline().process(
+      inputPath,
+      corners ?? undefined,
+      outputPath,
+    );
+    // Nitro gives no `detect` property when the caller gave the corners, and no `corners` property
+    // when the detector found no outline.
+    return {
+      ...run,
+      detect:
+        detect === undefined
+          ? null
+          : {
+              corners: detect.corners ?? null,
+              confidence: detect.confidence,
+              detectMs: detect.detectMs,
+            },
+    };
+  },
   resize: (inputPath, outputPath, maxEdge) =>
     getImagePipeline().resize(inputPath, outputPath, maxEdge),
 };

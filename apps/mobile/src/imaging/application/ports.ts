@@ -7,6 +7,7 @@ export type Quad = { topLeft: Point; topRight: Point; bottomRight: Point; bottom
 /**
  * The time of each stage in milliseconds, the size of the output page, the upright size of the
  * source photo, and the size that the perspective step used (16 megapixels or less), in pixels.
+ * `detect` is the result of the detector, or `null` when the caller gave the corners.
  */
 export type PipelineRun = {
   decodeMs: number;
@@ -19,10 +20,19 @@ export type PipelineRun = {
   sourceHeight: number;
   workingWidth: number;
   workingHeight: number;
+  detect: DetectRun | null;
 };
 
-/** The width and the height of a photo in pixels. */
-export type PhotoSize = { width: number; height: number };
+/**
+ * The result of the outline detector. `corners` is the page in the upright source photo, or `null`
+ * when the detector found no page that it is sure of. `confidence` is from 0 to 1. `detectMs` is
+ * the time of the detection in milliseconds.
+ */
+export type DetectRun = {
+  corners: Quad | null;
+  confidence: number;
+  detectMs: number;
+};
 
 /** The size of the resized image in pixels, and the time of the full resize in milliseconds. */
 export type ResizeRun = { width: number; height: number; totalMs: number };
@@ -39,15 +49,14 @@ export type ImagePipeline = {
    */
   writeTestPhoto(path: string, orientation: number): Promise<Quad>;
   /**
-   * Gives the upright size of a JPEG or PNG photo from its header and its EXIF orientation, without
-   * a decode. Refuses the files that `process` refuses before a decode, with the same errors.
-   */
-  photoSize(inputPath: string): Promise<PhotoSize>;
-  /**
    * Reads a JPEG or PNG photo upright, crops the page, corrects its perspective, enhances it and
-   * writes it to a JPEG file with no metadata.
+   * writes it to a JPEG file with no metadata. The photo is decoded one time.
+   *
+   * With `corners` equal to `null`, the detector finds the outline of the page in a small gray copy
+   * of the photo, and the page is in this outline. When the detector is not sure, the page is the
+   * full photo and `detect.corners` is `null`: a wrong outline is worse than no outline.
    */
-  process(inputPath: string, corners: Quad, outputPath: string): Promise<PipelineRun>;
+  process(inputPath: string, corners: Quad | null, outputPath: string): Promise<PipelineRun>;
   /** Reads a JPEG or PNG photo upright and writes a smaller JPEG copy with a long edge of `maxEdge` or less. */
   resize(inputPath: string, outputPath: string, maxEdge: number): Promise<ResizeRun>;
 };
