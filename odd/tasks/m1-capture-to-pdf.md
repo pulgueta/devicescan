@@ -80,7 +80,7 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T2 Encrypted page store: AES-256-GCM files behind a port. Depends on T1. Route: one writer. Test first: wrong key, one nonce for each file. Device check.
 - [x] T3 First vertical slice: import one photo, full-frame quadrilateral, processed page, saved document, visible in the Library with a thumbnail. Events `captured`, `processed`, `encrypted`. The composition root changes from sample data to SQLite. Depends on T1, T2, Q12. Route: one writer. Test first: the save-document use case. Device check.
 - [x] T4 Pipeline hardening: EXIF, PNG, temporary file and rename, large-sensor limit and downscale. No dependency. Route: one writer. Test first: C++ host tests. Device check (time).
-- [ ] T5 Classic C++ edge detector and the host accuracy harness; the "no outline, show manual crop" flag (F02). Depends on T4, Q13. Route: one writer. Test first: synthetic quadrilaterals.
+- [x] T5 Classic C++ edge detector and the host accuracy harness; the "no outline, show manual crop" flag (F02). Depends on T4, Q13. Route: one writer. Test first: synthetic quadrilaterals.
 - [ ] T6 Camera spike, then the capture screen: preview, shutter, torch, `check:apk`. Depends on T3, Q14. Route: one writer. No test first for the native and visual part (exception recorded here). Device check.
 - [ ] T7 Live outline at 15 fps or more, auto-capture with a stability rule, the kept switch; Vision on iOS; spoken state for the screen reader. Depends on T5, T6. Route: one writer. Test first: the stability rule. Device check.
 - [ ] T8 Batch and review: thumbnail strip, retake, rotate, delete with undo, reorder; the interrupted batch is kept. Depends on T7. Route: one writer. Test first: the batch reducer. Device check.
@@ -246,6 +246,38 @@ Points for the M1 gate (T18):
 - The release manifest has the INTERNET permission (from the app template). No code uses the network before M5 (routes). Decide if a release before M5 must remove it.
 - App Store upload: the binary references camera and photo APIs with no purpose strings (possible ITMS-90683). Not verified.
 
+### T5 Classic edge detector (done 2026-12-10)
+
+Route: one writer (delegated), one independent reviewer (the assessment was high: untracked files; the inputs are untrusted), one writer for the corrections, then one writer for a time defect that the device check found (two decodes). The parent removed the unused `photoSize` Nitro method inline. A first start of the correction pass stopped when the account's usage credits ran out; the parent restored the reviewed source before the second start. Commits: `feat(image-pipeline): add the classic page detector`, `test(test-set): measure the detector accuracy`, `feat(imaging): detect the page in the process call`, `feat(capture): crop imported photos to the detected page`, `docs(architecture): describe the page detector`.
+
+Result:
+
+- Detector core `cpp/core/detect.{hpp,cpp}` (no new dependency): a gray working image of 384 pixels or less, blur, Sobel gradients, thin edges above max(10, 3 x the median gradient), a Hough transform (40 lines at most), quadrilaterals from two pairs of opposite lines (convex, corner angles 40 to 140 degrees, not on the image border, 8 % of the image or more), a score from the edge support of the weakest side with one polarity for all four sides, a sub-pixel refit of each side, and "not found" below a confidence of 0.8. The core reads no file, so T7 can use it on camera frames.
+- `process(inputPath, corners | undefined, outputPath)`: with no corners it detects on a preview of the photo that it already decoded (one decode) and makes the page in the outline, or in the full photo when no outline is found. The result gives the corners, the confidence and the detection time. With caller corners (manual crop, T9) it does not detect. The separate `detect` and `photoSize` Nitro methods are removed.
+- `importPhoto` makes one `process` call. With no outline, the page keeps the full photo and has `noOutlineFound: true` in the `pages.crop_quad` JSON (no migration; T9 reads it to open the manual crop). The events and the slip text did not change.
+- Host harness: `bun run accuracy` builds `cpp/tools/detect-photos.cpp`, runs it on the 100 photos and prints the figures.
+- The pipeline check measures the same call as the import and compares the outline with the known corners ("Outline correct" is part of the pass).
+
+Accuracy (100 FairScan photos, IoU 0.9 or more is correct):
+
+- 43 correct, 54 with no outline, 3 wrong. Set figure 43.6 % (no outline counts as 0); with the full photo for no outline (as the app does) 64.3 %. Halves: 20 / 28 / 2 and 23 / 26 / 1.
+- By category: plain 50.9 %, shadow 19.7 %, book 18.4 %, receipt 19.5 %.
+- About 16 changes were tested by the reviewer and the correction writer (more lines, lower thresholds, other gray channels, region growing, weak-edge support, a search for the fourth side, contrast checks). None gave a clear safe gain. The only one inside the limit of 5 wrong outlines gives 46 / 49 / 5 and was not applied, because a wrong outline is worse than no outline.
+- Cause: 29 good candidates are refused only by the confidence rule, and their weak side looks the same as the sides of wrong candidates; missing sides come from the global edge threshold on textured backgrounds. The wrong outlines are confusions of a printed box or a frame with the page.
+- The constants were tuned on the same 100 photos, so the figure is an in-sample figure.
+
+Evidence:
+
+- `bun run test`: 220 + 14 + 41 pass, 0 fail. `test:native` and `test:native:asan`: all checks pass. `lint`, `typecheck`, `format:check`: pass.
+- Review: no blocking defect; 3,000 fuzz images under the sanitizers with 0 failures; the corners give a correct page for the 8 EXIF orientations and for a 25 MP photo; the harness reads only the detector output and the annotations. 4 items corrected (3 missing tests, each proved by a mutation, and the dev-screen check).
+- Device check: a real photo with a clear page is cropped and straightened on the iOS Simulator and the Android Emulator; a photo with no clear page stays as the full photo. Pipeline check with one decode: iOS total median 149 ms (was 434 ms with two decodes), detection 1.7 ms; Android detection 4 to 8 ms, total median 605, 712 and 1,365 ms in three runs with a host load near 29 (one run had a maximum of 2,266 ms). The Android Emulator times are not stable under this load.
+
+Known limits:
+
+- The classic detector finds less than half of the pages of the test set. For Android, a real gain needs the segmentation model that Q13 moved to a later milestone. iOS uses Apple Vision from T7.
+- The page time on Android must be measured on a physical mid-range phone (T18). The emulator runs under host load went above 1,500 ms two times.
+- The core `photoSize` function stays (tests only); no app code calls it.
+
 ## Next step
 
-T5 (writer): the classic C++ edge detector and the host accuracy harness. No owner question is open for M1 (Q12 to Q16 are answered).
+T6 (writer): the camera spike, then the capture screen. No owner question is open for M1 (Q12 to Q16 are answered).

@@ -190,7 +190,7 @@ Route: delegated writer (Claude Opus 5.5). Test first for the measure (10 failin
 
 - `packages/test-set` holds the format (`annotations.json`), the measure and the runner. The app does not depend on it, so the photos never go into the app.
 - Measure: the intersection over union (IoU) of the detected and the marked quadrilateral, exact polygon mathematics. An absent detection or a detection that is not a convex quadrilateral gives 0. The figure for the set is the mean IoU as a percentage.
-- Runner: `bun run accuracy`, with `--predictions <file>` and `--minimum <percent>` (exit code 1 when the figure is lower; this is the release rule of the spec).
+- Runner: `bun run accuracy` (since M1 T5 it runs the classic detector), with `--minimum <percent>`; for a predictions file use `bun run --cwd packages/test-set accuracy --predictions <file>`; (exit code 1 when the figure is lower; this is the release rule of the spec).
 - Photos: 100 photos from the FairScan dataset v2.1 (`val` part), 27 MB, licence CC BY-NC-SA 4.0 with `LICENSE` and `ATTRIBUTION.md` in `photos/fairscan/`. This folder is not under the MIT licence of the repository.
 - Fact that changed the plan: the dataset has its own marked quadrilaterals (`quads/*.txt`, examined by hand by its author) for 633 photos. The corners come from these files, not from the masks. The masks are a check only: photos with a mask IoU below 0.95 are left out (5 photos).
 - Figure in M0: 39.5 % with the baseline detector (the full image frame). The real detector comes in M1.
