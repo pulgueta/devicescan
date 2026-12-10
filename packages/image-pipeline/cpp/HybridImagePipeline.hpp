@@ -5,14 +5,13 @@
 namespace margelo::nitro::imagepipeline {
 
 // Connects the shared core in `core/` to JavaScript. Each method runs on the Nitro thread pool. The
-// heavy methods (all except photoSize) run one at a time in the process.
+// heavy methods run one at a time in the process.
 class HybridImagePipeline : public HybridImagePipelineSpec {
  public:
   HybridImagePipeline() : HybridObject(TAG) {}
 
   std::shared_ptr<Promise<Quad>> writeTestPhoto(const std::string& path, double orientation) override;
-  std::shared_ptr<Promise<PhotoSize>> photoSize(const std::string& inputPath) override;
-  std::shared_ptr<Promise<PipelineRun>> process(const std::string& inputPath, const Quad& corners,
+  std::shared_ptr<Promise<PipelineRun>> process(const std::string& inputPath, const std::optional<Quad>& corners,
                                                 const std::string& outputPath) override;
   std::shared_ptr<Promise<ResizeRun>> resize(const std::string& inputPath, const std::string& outputPath,
                                              double maxEdge) override;

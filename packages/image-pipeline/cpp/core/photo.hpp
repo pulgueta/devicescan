@@ -26,6 +26,18 @@ struct Photo {
 // Throws as decodeImage does, and std::invalid_argument when `maxEdge` is not 1 or more.
 Photo loadPhoto(const std::string& path, double maxEdge = std::numeric_limits<double>::infinity());
 
+// A photo for the page steps and a small copy of the same photo, for example for the detector.
+struct PhotoAndPreview {
+  Photo photo;
+  Photo preview;
+};
+
+// Decodes the file one time and gives two photos: `photo` has the pixels of loadPhoto(path), and
+// `preview` has the pixels of loadPhoto(path, previewEdge). Each photo is downscaled from the decoded
+// pixels, thus the preview is the same as from a separate loadPhoto call.
+// Throws as loadPhoto does.
+PhotoAndPreview loadPhotoAndPreview(const std::string& path, double previewEdge);
+
 // The upright size of a JPEG or PNG file: the same value as Photo::source from loadPhoto. Reads only
 // the header and the EXIF orientation, not the pixels (readImageHeader). Throws as readImageHeader
 // does.

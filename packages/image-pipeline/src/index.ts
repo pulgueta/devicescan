@@ -3,8 +3,8 @@ import { NitroModules } from "react-native-nitro-modules";
 import type { ImagePipeline } from "./specs/image-pipeline.nitro";
 
 export type {
+  DetectRun,
   ImagePipeline,
-  PhotoSize,
   PipelineRun,
   Point,
   Quad,

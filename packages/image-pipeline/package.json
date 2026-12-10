@@ -8,6 +8,7 @@
   "types": "src/index.ts",
   "react-native": "src/index.ts",
   "scripts": {
+    "build:detect-photos": "mkdir -p build && c++ -std=c++20 -O2 -Wall -Wextra -Icpp cpp/core/*.cpp cpp/tools/detect-photos.cpp -o build/detect-photos",
     "specs": "nitrogen --logLevel=\"warning\"",
     "test:native": "mkdir -p build && c++ -std=c++20 -O2 -Wall -Wextra -Icpp cpp/core/*.cpp cpp/tests/core-tests.cpp -o build/core-tests && build/core-tests",
     "test:native:asan": "mkdir -p build && c++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Icpp cpp/core/*.cpp cpp/tests/core-tests.cpp -o build/core-tests-asan && build/core-tests-asan",

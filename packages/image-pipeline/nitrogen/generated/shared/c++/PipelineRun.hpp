@@ -28,9 +28,11 @@
 #error NitroModules cannot be found! Are you sure you installed NitroModules properly?
 #endif
 
+// Forward declaration of `DetectRun` to properly resolve imports.
+namespace margelo::nitro::imagepipeline { struct DetectRun; }
 
-
-
+#include "DetectRun.hpp"
+#include <optional>
 
 namespace margelo::nitro::imagepipeline {
 
@@ -49,10 +51,11 @@ namespace margelo::nitro::imagepipeline {
     double sourceHeight     SWIFT_PRIVATE;
     double workingWidth     SWIFT_PRIVATE;
     double workingHeight     SWIFT_PRIVATE;
+    std::optional<DetectRun> detect     SWIFT_PRIVATE;
 
   public:
     PipelineRun() = default;
-    explicit PipelineRun(double decodeMs, double perspectiveMs, double enhanceMs, double encodeMs, double width, double height, double sourceWidth, double sourceHeight, double workingWidth, double workingHeight): decodeMs(decodeMs), perspectiveMs(perspectiveMs), enhanceMs(enhanceMs), encodeMs(encodeMs), width(width), height(height), sourceWidth(sourceWidth), sourceHeight(sourceHeight), workingWidth(workingWidth), workingHeight(workingHeight) {}
+    explicit PipelineRun(double decodeMs, double perspectiveMs, double enhanceMs, double encodeMs, double width, double height, double sourceWidth, double sourceHeight, double workingWidth, double workingHeight, std::optional<DetectRun> detect): decodeMs(decodeMs), perspectiveMs(perspectiveMs), enhanceMs(enhanceMs), encodeMs(encodeMs), width(width), height(height), sourceWidth(sourceWidth), sourceHeight(sourceHeight), workingWidth(workingWidth), workingHeight(workingHeight), detect(detect) {}
 
   public:
     friend bool operator==(const PipelineRun& lhs, const PipelineRun& rhs) = default;
@@ -77,7 +80,8 @@ namespace margelo::nitro {
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "sourceWidth"))),
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "sourceHeight"))),
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "workingWidth"))),
-        JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "workingHeight")))
+        JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "workingHeight"))),
+        JSIConverter<std::optional<margelo::nitro::imagepipeline::DetectRun>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "detect")))
       );
     }
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const margelo::nitro::imagepipeline::PipelineRun& arg) {
@@ -92,6 +96,7 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "sourceHeight"), JSIConverter<double>::toJSI(runtime, arg.sourceHeight));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "workingWidth"), JSIConverter<double>::toJSI(runtime, arg.workingWidth));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "workingHeight"), JSIConverter<double>::toJSI(runtime, arg.workingHeight));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "detect"), JSIConverter<std::optional<margelo::nitro::imagepipeline::DetectRun>>::toJSI(runtime, arg.detect));
       return obj;
     }
     static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
@@ -112,6 +117,7 @@ namespace margelo::nitro {
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "sourceHeight")))) return false;
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "workingWidth")))) return false;
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "workingHeight")))) return false;
+      if (!JSIConverter<std::optional<margelo::nitro::imagepipeline::DetectRun>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "detect")))) return false;
       return true;
     }
   };

@@ -13,12 +13,14 @@ add_library(${PACKAGE_NAME} SHARED
   src/main/cpp/cpp-adapter.cpp
   ../cpp/HybridImagePipeline.cpp
   ../cpp/core/codec.cpp
+  ../cpp/core/detect.cpp
   ../cpp/core/enhance.cpp
   ../cpp/core/exif.cpp
   ../cpp/core/image.cpp
   ../cpp/core/orientation.cpp
   ../cpp/core/perspective.cpp
   ../cpp/core/photo.cpp
+  ../cpp/core/process.cpp
   ../cpp/core/resize.cpp
   ../cpp/core/test-photo.cpp
 )

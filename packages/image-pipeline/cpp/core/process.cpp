@@ -1,0 +1,65 @@
+#include "process.hpp"
+
+#include <chrono>
+
+#include "codec.hpp"
+#include "enhance.hpp"
+#include "photo.hpp"
+
+namespace pipeline {
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+// The milliseconds from `start` to now. Then sets `start` to now, for the next stage.
+double millisecondsSince(Clock::time_point& start) {
+  Clock::time_point end = Clock::now();
+  double ms = std::chrono::duration<double, std::milli>(end - start).count();
+  start = end;
+  return ms;
+}
+
+}  // namespace
+
+PageRun processPhoto(const std::string& inputPath, const std::optional<Quad>& corners,
+                     const std::string& outputPath, int quality) {
+  PageRun run;
+  Clock::time_point time = Clock::now();
+  Image page;
+  {
+    // The source photo is freed at the end of this block, before the page is enhanced.
+    Photo photo;
+    Quad quad;
+    if (corners.has_value()) {
+      photo = loadPhoto(inputPath);
+      run.decodeMs = millisecondsSince(time);
+      quad = *corners;
+    } else {
+      PhotoAndPreview both = loadPhotoAndPreview(inputPath, kDetectEdge);
+      photo = std::move(both.photo);
+      run.decodeMs = millisecondsSince(time);
+      // The corners of detectPage(Photo) are in the upright source photo, as cropPage needs.
+      Detection detection = detectPage(both.preview);
+      run.detectMs = millisecondsSince(time);
+      quad = detection.found ? detection.corners
+                             : Quad{{0, 0},
+                                    {static_cast<double>(photo.source.width), 0},
+                                    {static_cast<double>(photo.source.width), static_cast<double>(photo.source.height)},
+                                    {0, static_cast<double>(photo.source.height)}};
+      run.detection = detection;
+    }
+    run.source = photo.source;
+    run.working = {photo.image.width, photo.image.height};
+    page = cropPage(photo, quad);
+  }
+  run.perspectiveMs = millisecondsSince(time);
+  enhance(page);
+  run.enhanceMs = millisecondsSince(time);
+  encodeJpeg(page, outputPath, quality);
+  run.encodeMs = millisecondsSince(time);
+  run.page = {page.width, page.height};
+  return run;
+}
+
+}  // namespace pipeline

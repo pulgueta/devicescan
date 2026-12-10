@@ -18,11 +18,13 @@
 #include <unistd.h>
 
 #include "core/codec.hpp"
+#include "core/detect.hpp"
 #include "core/enhance.hpp"
 #include "core/exif.hpp"
 #include "core/orientation.hpp"
 #include "core/perspective.hpp"
 #include "core/photo.hpp"
+#include "core/process.hpp"
 #include "core/resize.hpp"
 #include "core/test-photo.hpp"
 // Only the declarations. codec.cpp has the implementation. The tests use the encoder directly to
@@ -333,6 +335,114 @@ static std::vector<std::string> filesIn(const std::string& folder) {
 
 static long long msSince(std::chrono::steady_clock::time_point start) {
   return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+}
+
+// A deterministic pseudo-random sequence for the detector tests.
+struct Random {
+  uint32_t state;
+  uint32_t next() {
+    state = state * 1664525u + 1013904223u;
+    return state >> 8;
+  }
+  // A value from `low` to `high`, both included.
+  int between(int low, int high) { return low + static_cast<int>(next() % static_cast<uint32_t>(high - low + 1)); }
+};
+
+static double turn(Point a, Point b, Point p) { return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x); }
+
+// True when `p` is in the convex quadrilateral (clockwise on the screen).
+static bool isInQuad(const Quad& q, Point p) {
+  return turn(q.topLeft, q.topRight, p) >= 0 && turn(q.topRight, q.bottomRight, p) >= 0 &&
+         turn(q.bottomRight, q.bottomLeft, p) >= 0 && turn(q.bottomLeft, q.topLeft, p) >= 0;
+}
+
+// A gray scene: each quadrilateral in `pages` has the level `page`, the remainder has the level
+// `background`. The edges have 4 x 4 samples for each pixel, as in a camera photo.
+static Image sceneImage(int width, int height, const std::vector<Quad>& pages, int page, int background) {
+  Image image = makeImage(width, height);
+  for (int y = 0; y < height; y++) {
+    for (int x = 0; x < width; x++) {
+      int inside = 0;
+      for (int sy = 0; sy < 4; sy++) {
+        for (int sx = 0; sx < 4; sx++) {
+          Point p{x + (sx + 0.5) / 4, y + (sy + 0.5) / 4};
+          if (std::any_of(pages.begin(), pages.end(), [&](const Quad& q) { return isInQuad(q, p); })) inside++;
+        }
+      }
+      auto level = static_cast<uint8_t>((page * inside + background * (16 - inside) + 8) / 16);
+      std::memset(pixel(image, x, y), level, 3);
+    }
+  }
+  return image;
+}
+
+static Image sceneImage(int width, int height, const Quad& page, int pageLevel, int background) {
+  return sceneImage(width, height, std::vector<Quad>{page}, pageLevel, background);
+}
+
+// Adds a value from -amplitude to +amplitude to each pixel.
+static void addNoise(Image& image, int amplitude, uint32_t seed) {
+  Random random{seed};
+  for (int y = 0; y < image.height; y++) {
+    uint8_t* row = image.row(y);
+    for (int i = 0; i < image.width * 3; i++) {
+      row[i] = static_cast<uint8_t>(std::clamp(row[i] + random.between(-amplitude, amplitude), 0, 255));
+    }
+  }
+}
+
+// Dark lines of text in the page, as in a printed page.
+static void addText(Image& image, const Quad& page) {
+  for (int y = 0; y < image.height; y++) {
+    for (int x = 0; x < image.width; x++) {
+      Point p{x + 0.5, y + 0.5};
+      Quad inner{{page.topLeft.x * 0.85 + page.bottomRight.x * 0.15, page.topLeft.y * 0.85 + page.bottomRight.y * 0.15},
+                 {page.topRight.x * 0.85 + page.bottomLeft.x * 0.15, page.topRight.y * 0.85 + page.bottomLeft.y * 0.15},
+                 {page.bottomRight.x * 0.85 + page.topLeft.x * 0.15, page.bottomRight.y * 0.85 + page.topLeft.y * 0.15},
+                 {page.bottomLeft.x * 0.85 + page.topRight.x * 0.15, page.bottomLeft.y * 0.85 + page.topRight.y * 0.15}};
+      if (isInQuad(inner, p) && (y / 4) % 3 == 0 && (x / 9) % 5 != 4) std::memset(pixel(image, x, y), 40, 3);
+    }
+  }
+}
+
+// A rectangle of `width` x `height` that turns `degrees` clockwise on the screen around its centre.
+static Quad turnedRectangle(double cx, double cy, double width, double height, double degrees) {
+  double a = degrees * M_PI / 180, c = std::cos(a), s = std::sin(a);
+  auto at = [&](double dx, double dy) { return Point{cx + dx * c - dy * s, cy + dx * s + dy * c}; };
+  return {at(-width / 2, -height / 2), at(width / 2, -height / 2), at(width / 2, height / 2), at(-width / 2, height / 2)};
+}
+
+// The largest distance between two corners of the same name.
+static double cornerError(const Quad& a, const Quad& b) {
+  auto d = [](Point p, Point q) { return std::hypot(p.x - q.x, p.y - q.y); };
+  return std::max({d(a.topLeft, b.topLeft), d(a.topRight, b.topRight), d(a.bottomRight, b.bottomRight),
+                   d(a.bottomLeft, b.bottomLeft)});
+}
+
+// Prints the result, so that a failed check shows the corners.
+static void printDetection(const char* name, const Detection& d) {
+  std::printf("  info: %s: found %d, confidence %.2f, corners (%.1f, %.1f) (%.1f, %.1f) (%.1f, %.1f) (%.1f, %.1f)\n",
+              name, d.found ? 1 : 0, d.confidence, d.corners.topLeft.x, d.corners.topLeft.y, d.corners.topRight.x,
+              d.corners.topRight.y, d.corners.bottomRight.x, d.corners.bottomRight.y, d.corners.bottomLeft.x,
+              d.corners.bottomLeft.y);
+}
+
+// The checks for each outline that the detector gives: cropPage accepts the corners, and the
+// confidence is in range.
+static bool isValidDetection(const Detection& d, int width, int height) {
+  if (!(d.confidence >= 0 && d.confidence <= 1)) return false;
+  if (!d.found) return true;
+  if (d.confidence < kMinConfidence) return false;
+  return errorOf([&] { checkCorners(d.corners, width, height); }).empty();
+}
+
+// The detector must find `page` with each corner in `tolerance` pixels.
+static void checkFinds(const char* name, const Image& image, const Quad& page, double tolerance) {
+  Detection d = detectPage(image);
+  printDetection(name, d);
+  CHECK(d.found);
+  CHECK(isValidDetection(d, image.width, image.height));
+  if (d.found) CHECK(cornerError(d.corners, page) < tolerance);
 }
 
 int main() {
@@ -1229,6 +1339,356 @@ int main() {
     for (const char* name : {"build/size-text.jpg", "build/size-large.png", "build/size-memory.jpg"}) {
       std::remove(name);
     }
+  });
+
+  // The outline detector (detect.hpp). The tolerance is 1 % of the long edge of the image, about
+  // 2.5 pixels of the gray image of the detector.
+
+  test("the detector finds a light page with a perspective on a dark background", [] {
+    Quad page{{130, 70}, {500, 95}, {540, 420}, {100, 400}};
+    Image image = sceneImage(640, 480, page, 225, 55);
+    addText(image, page);
+    addNoise(image, 6, 1);
+    checkFinds("perspective", image, page, 6.4);
+  });
+
+  test("the detector finds a turned page in a portrait photo", [] {
+    Quad page = turnedRectangle(240, 330, 260, 360, 28);
+    Image image = sceneImage(480, 640, page, 230, 70);
+    addText(image, page);
+    addNoise(image, 6, 2);
+    checkFinds("turned", image, page, 6.4);
+  });
+
+  test("the detector finds a page in strong noise", [] {
+    Quad page{{150, 90}, {470, 80}, {500, 400}, {120, 410}};
+    Image image = sceneImage(640, 480, page, 200, 80);
+    addNoise(image, 50, 3);
+    checkFinds("noise", image, page, 6.4);
+  });
+
+  test("the detector finds a page with low contrast", [] {
+    Quad page{{140, 100}, {480, 85}, {500, 390}, {130, 400}};
+    Image image = sceneImage(640, 480, page, 198, 176);
+    addNoise(image, 4, 4);
+    checkFinds("low contrast", image, page, 6.4);
+  });
+
+  test("the detector finds the page and not the straight lines of the table", [] {
+    Quad page{{170, 110}, {450, 120}, {440, 380}, {160, 370}};
+    Image image = sceneImage(640, 480, page, 228, 90);
+    // Dark gaps between the boards of the table, from edge to edge of the photo.
+    for (int y = 0; y < 480; y++) {
+      for (int x = 0; x < 640; x++) {
+        if (!isInQuad(page, {x + 0.5, y + 0.5}) && (x + y / 6) % 70 < 3) std::memset(pixel(image, x, y), 30, 3);
+      }
+    }
+    addText(image, page);
+    addNoise(image, 6, 5);
+    checkFinds("boards", image, page, 6.4);
+  });
+
+  test("the detector finds a light page and not the printed box on it", [] {
+    // A form on a light table: the page edge has low contrast, the printed box has high contrast.
+    Quad page{{220, 190}, {640, 215}, {640, 830}, {160, 805}};
+    Image image = sceneImage(768, 1024, page, 236, 214);
+    Quad box{{245, 420}, {600, 440}, {598, 715}, {212, 705}};
+    for (int y = 0; y < 1024; y++) {
+      for (int x = 0; x < 768; x++) {
+        Point p{x + 0.5, y + 0.5};
+        // A line of 2 pixels on each side of the box.
+        Quad inner{{box.topLeft.x + 2, box.topLeft.y + 2},
+                   {box.topRight.x - 2, box.topRight.y + 2},
+                   {box.bottomRight.x - 2, box.bottomRight.y - 2},
+                   {box.bottomLeft.x + 2, box.bottomLeft.y - 2}};
+        if (isInQuad(box, p) && !isInQuad(inner, p)) std::memset(pixel(image, x, y), 60, 3);
+      }
+    }
+    addText(image, page);
+    addNoise(image, 3, 11);
+    checkFinds("printed box", image, page, 10.24);
+  });
+
+  test("the detector finds the larger of two pages and not an outline around the two", [] {
+    Quad large{{60, 80}, {330, 80}, {330, 420}, {60, 420}};
+    Quad small{{400, 150}, {590, 150}, {590, 360}, {400, 360}};
+    Image image = sceneImage(640, 480, {large, small}, 220, 60);
+    addNoise(image, 6, 6);
+    checkFinds("two pages", image, large, 6.4);
+  });
+
+  test("the detector gives no outline for a page that goes out of the photo", [] {
+    Quad page{{200, 60}, {760, 90}, {740, 420}, {190, 410}};
+    Image image = sceneImage(640, 480, page, 225, 55);
+    addText(image, page);
+    addNoise(image, 6, 7);
+    Detection d = detectPage(image);
+    printDetection("out of the photo", d);
+    CHECK(!d.found);
+    CHECK(isValidDetection(d, 640, 480));
+  });
+
+  test("the detector moves a corner that is a little outside the photo to the edge of the photo", [] {
+    // The top-left corner is 3 pixels outside the photo: in the margin that the detector accepts.
+    Quad page{{-3, 40}, {300, 30}, {320, 260}, {20, 270}};
+    Image image = sceneImage(kDetectEdge, 288, page, 225, 55);
+    addText(image, page);
+    addNoise(image, 6, 12);
+    Detection d = detectPage(image);
+    printDetection("corner outside", d);
+    CHECK(d.found);
+    CHECK(isValidDetection(d, kDetectEdge, 288));
+    if (d.found) CHECK(cornerError(d.corners, {{0, 40}, {300, 30}, {320, 260}, {20, 270}}) < 4);
+  });
+
+  test("the detector gives no outline for a page with one weak side", [] {
+    // A light area to the right of the page hides the bottom part of the right side: only about 60 %
+    // of that side has an edge.
+    Quad page{{120, 80}, {480, 80}, {480, 400}, {120, 400}};
+    Quad light{{480, 270}, {640, 270}, {640, 480}, {480, 480}};
+    Image image = sceneImage(640, 480, {page, light}, 225, 60);
+    addText(image, page);
+    addNoise(image, 6, 13);
+    Detection d = detectPage(image);
+    printDetection("one weak side", d);
+    CHECK(!d.found);
+    CHECK(d.confidence > 0.5 && d.confidence < kMinConfidence);
+  });
+
+  test("the detector finds the page and not an outline with the edge of the table", [] {
+    // The page is lighter than the table. The floor below the edge of the table is lighter than the
+    // table, thus an outline with the edge of the table as its bottom side has two polarities.
+    Quad page{{150, 100}, {450, 100}, {450, 330}, {150, 330}};
+    Quad floor{{0, 345}, {640, 345}, {640, 480}, {0, 480}};
+    Image image = sceneImage(640, 480, page, 225, 110);
+    Image floorImage = sceneImage(640, 480, floor, 200, 0);
+    for (int y = 345; y < 480; y++) {
+      for (int x = 0; x < 640; x++) *pixel(image, x, y) = *pixel(floorImage, x, y);
+    }
+    for (int y = 0; y < 480; y++) {
+      for (int x = 0; x < 640; x++) pixel(image, x, y)[1] = pixel(image, x, y)[2] = pixel(image, x, y)[0];
+    }
+    addText(image, page);
+    addNoise(image, 6, 14);
+    checkFinds("edge of the table", image, page, 6.4);
+  });
+
+  test("the detector gives no outline for a blank photo", [] {
+    Image blank = makeImage(640, 480);
+    fill(blank, 0, 0, 640, 480, 128, 128, 128);
+    Detection d = detectPage(blank);
+    CHECK(!d.found);
+    CHECK(d.confidence == 0);
+    addNoise(blank, 30, 8);
+    d = detectPage(blank);
+    printDetection("noise only", d);
+    CHECK(!d.found);
+  });
+
+  test("the detector finds the page of the synthetic 12-megapixel photo", [] {
+    TestPhoto photo = makeTestPhoto();
+    auto start = std::chrono::steady_clock::now();
+    Detection d = detectPage(photo.image);
+    std::printf("  info: detection on 4032 x 3024 pixels: %lld ms\n", msSince(start));
+    printDetection("test photo", d);
+    CHECK(d.found);
+    if (d.found) CHECK(cornerError(d.corners, photo.page) < 40);
+  });
+
+  test("the detector gives corners in the upright source photo", [] {
+    std::filesystem::create_directories("build");
+    Quad page = writeTestPhoto("build/detect-6.jpg", 6);
+    Photo photo = loadPhoto("build/detect-6.jpg", kDetectEdge);
+    CHECK(photo.image.width == kDetectEdge && photo.source.width == 4032);
+    Detection d = detectPage(photo);
+    printDetection("photo with orientation 6", d);
+    CHECK(d.found);
+    CHECK(isValidDetection(d, photo.source.width, photo.source.height));
+    if (d.found) CHECK(cornerError(d.corners, page) < 40);
+    std::remove("build/detect-6.jpg");
+  });
+
+  test("the detector scales the corners with one scale for each direction", [] {
+    // The downscale rounds each edge, thus the two scales are not equal: 1000 / 384 and 742 / 285.
+    Quad page{{200, 120}, {800, 140}, {780, 640}, {230, 620}};
+    Image image = sceneImage(1000, 742, page, 225, 55);
+    addNoise(image, 6, 15);
+    GrayImage gray = detectionImage(image);
+    CHECK(gray.width == kDetectEdge && gray.height == 285);
+    Detection small = detectPage(gray);
+    Detection d = detectPage(image);
+    CHECK(small.found && d.found);
+    auto scaled = [](const Quad& q, double sx, double sy) {
+      auto at = [&](Point p) { return Point{p.x * sx, p.y * sy}; };
+      return Quad{at(q.topLeft), at(q.topRight), at(q.bottomRight), at(q.bottomLeft)};
+    };
+    CHECK(cornerError(d.corners, scaled(small.corners, 1000.0 / gray.width, 742.0 / gray.height)) < 1e-6);
+    // A photo of 5801 x 4307 pixels, read with a long edge of 384 pixels: 384 x 285 pixels.
+    Photo photo{sceneImage(kDetectEdge, 285, scaled(page, 0.384, 0.384), 225, 55), {5801, 4307}};
+    small = detectPage(photo.image);
+    d = detectPage(photo);
+    CHECK(small.found && d.found);
+    CHECK(isValidDetection(d, 5801, 4307));
+    CHECK(cornerError(d.corners, scaled(small.corners, 5801.0 / kDetectEdge, 4307.0 / 285)) < 1e-6);
+  });
+
+  test("the detector image is a small gray copy", [] {
+    Image image = makeImage(1000, 500);
+    fill(image, 0, 0, 1000, 500, 255, 0, 0);
+    fill(image, 500, 0, 1000, 500, 0, 0, 255);
+    GrayImage gray = detectionImage(image);
+    CHECK(gray.width == kDetectEdge && gray.height == 192);
+    CHECK(gray.pixels.size() == static_cast<size_t>(kDetectEdge) * 192);
+    // Rec. 601 luma: 0.299 for red and 0.114 for blue.
+    if (gray.pixels.size() == static_cast<size_t>(kDetectEdge) * 192) {
+      CHECK(std::abs(gray.pixels[0] - 76) <= 1);
+      CHECK(std::abs(gray.pixels[kDetectEdge - 1] - 29) <= 1);
+    }
+    Image small = makeImage(30, 20);
+    fill(small, 0, 0, 30, 20, 10, 20, 30);
+    GrayImage same = detectionImage(small);
+    CHECK(same.width == 30 && same.height == 20);
+  });
+
+  test("the detector refuses a gray image that is too large or not complete", [] {
+    GrayImage large{kDetectEdge + 1, 10, std::vector<uint8_t>(static_cast<size_t>(kDetectEdge + 1) * 10)};
+    CHECK(errorOf([&] { detectPage(large); }) ==
+          "The gray image 385 x 10 is too large for the detector. The maximum edge is 384 pixels.");
+    GrayImage empty{0, 10, {}};
+    CHECK(errorOf([&] { detectPage(empty); }) ==
+          "The gray image 0 x 10 is not valid. The width and the height must be 1 pixel or more.");
+    GrayImage partial{10, 10, std::vector<uint8_t>(99)};
+    CHECK(errorOf([&] { detectPage(partial); }) == "The gray image 10 x 10 has 99 pixels. It must have 100.");
+  });
+
+  test("the detector accepts each image size", [] {
+    // Very small and very thin images, and a long thin image that the downscale makes 1 pixel wide.
+    int sizes[][2] = {{1, 1}, {1, 500}, {500, 1}, {2, 2}, {7, 300}, {300, 7}, {23, 23}, {40, 40}, {1, 100000},
+                      {kDetectEdge, kDetectEdge}, {kDetectEdge + 1, 3}};
+    for (auto [width, height] : sizes) {
+      Image image = makeImage(width, height);
+      fill(image, 0, 0, width, height, 0, 0, 0);
+      fill(image, width / 4, height / 4, width - width / 4, height - height / 4, 255, 255, 255);
+      Detection d = detectPage(image);
+      CHECK(isValidDetection(d, width, height));
+    }
+    // Random scenes of random sizes. The checks are on the shape of each outline, not on the page.
+    Random random{9};
+    for (int i = 0; i < 300; i++) {
+      int width = random.between(1, 120), height = random.between(1, 120);
+      Quad page{{random.between(-20, width) * 1.0, random.between(-20, height) * 1.0},
+                {random.between(0, width + 20) * 1.0, random.between(-20, height) * 1.0},
+                {random.between(0, width + 20) * 1.0, random.between(0, height + 20) * 1.0},
+                {random.between(-20, width) * 1.0, random.between(0, height + 20) * 1.0}};
+      Image image = sceneImage(width, height, page, random.between(0, 255), random.between(0, 255));
+      addNoise(image, random.between(0, 60), random.next());
+      Detection d = detectPage(image);
+      CHECK(isValidDetection(d, width, height));
+    }
+  });
+
+  test("the detector takes a short time on a gray image", [] {
+    Quad page{{90, 50}, {300, 60}, {320, 270}, {70, 260}};
+    Image image = sceneImage(kDetectEdge, 288, page, 225, 55);
+    addText(image, page);
+    addNoise(image, 10, 10);
+    GrayImage gray = detectionImage(image);
+    auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < 20; i++) detectPage(gray);
+    long long ms = msSince(start);
+    std::printf("  info: 20 detections on 384 x 288 pixels: %lld ms\n", ms);
+  });
+
+  // One decode for the detector and the page.
+
+  test("one decode gives the same pixels as two loadPhoto calls", [] {
+    std::filesystem::create_directories("build");
+    // The 12-megapixel test photo stored turned, a photo of more than 16 megapixels stored turned,
+    // and a photo that is smaller than the detector image.
+    writeTestPhoto("build/preview-test.jpg", 6);
+    Image large = applyOrientation(patternImage(5000, 4000), inverseOrientation(6));
+    writeFile("build/preview-large.jpg", withSegments(jpegOf(large), exifSegment(6)));
+    writeFile("build/preview-small.jpg", jpegOf(patternImage(100, 60)));
+    for (const char* path : {"build/preview-test.jpg", "build/preview-large.jpg", "build/preview-small.jpg"}) {
+      PhotoAndPreview both = loadPhotoAndPreview(path, kDetectEdge);
+      Photo photo = loadPhoto(path);
+      Photo preview = loadPhoto(path, kDetectEdge);
+      CHECK(sameImage(both.photo.image, photo.image));
+      CHECK(sameImage(both.preview.image, preview.image));
+      CHECK(both.photo.source.width == photo.source.width && both.photo.source.height == photo.source.height);
+      CHECK(both.preview.source.width == photo.source.width && both.preview.source.height == photo.source.height);
+    }
+    CHECK(errorOf([] { loadPhotoAndPreview("build/preview-small.jpg", 0); }) ==
+          "The maximum edge must be 1 pixel or more.");
+    std::remove("build/preview-test.jpg");
+    std::remove("build/preview-large.jpg");
+    std::remove("build/preview-small.jpg");
+  });
+
+  test("the page run with no corners finds the page and gives the page of the corners that it found", [] {
+    Quad page = writeTestPhoto("build/process-6.jpg", 6);
+
+    PageRun found = processPhoto("build/process-6.jpg", std::nullopt, "build/process-found.jpg", 90);
+
+    CHECK(found.detection.has_value());
+    if (!found.detection.has_value() || !found.detection->found) return;
+    const Detection& d = *found.detection;
+    printDetection("page run with orientation 6", d);
+    CHECK(cornerError(d.corners, page) < 40);
+    CHECK(d.confidence >= kMinConfidence);
+    CHECK(found.detectMs > 0);
+    // The same outline as from the small photo that the accuracy tool reads.
+    Detection alone = detectPage(loadPhoto("build/process-6.jpg", kDetectEdge));
+    CHECK(alone.found && cornerError(d.corners, alone.corners) == 0 && alone.confidence == d.confidence);
+    CHECK(found.source.width == 4032 && found.source.height == 3024);
+    CHECK(found.working.width == 4032 && found.working.height == 3024);
+
+    PageRun given = processPhoto("build/process-6.jpg", d.corners, "build/process-given.jpg", 90);
+
+    CHECK(found.page.width == given.page.width && found.page.height == given.page.height);
+    std::string foundFile = readFile("build/process-found.jpg");
+    CHECK(!foundFile.empty() && foundFile == readFile("build/process-given.jpg"));
+    std::remove("build/process-6.jpg");
+    std::remove("build/process-found.jpg");
+    std::remove("build/process-given.jpg");
+  });
+
+  test("the page run with no corners and no outline gives the full photo and tells that it found none", [] {
+    // A flat gray photo, stored turned with orientation 6: 800 x 600 pixels upright.
+    Image stored = makeImage(600, 800);
+    fill(stored, 0, 0, 600, 800, 128, 128, 128);
+    writeFile("build/process-flat.jpg", withSegments(jpegOf(stored), exifSegment(6)));
+
+    PageRun run = processPhoto("build/process-flat.jpg", std::nullopt, "build/process-flat-page.jpg", 90);
+
+    CHECK(run.detection.has_value() && !run.detection->found);
+    CHECK(run.source.width == 800 && run.source.height == 600);
+    CHECK(run.page.width == 800 && run.page.height == 600);
+    PageRun full = processPhoto("build/process-flat.jpg", Quad{{0, 0}, {800, 0}, {800, 600}, {0, 600}},
+                                "build/process-flat-full.jpg", 90);
+    std::string page = readFile("build/process-flat-page.jpg");
+    CHECK(!page.empty() && page == readFile("build/process-flat-full.jpg"));
+    CHECK(!full.detection.has_value());
+    std::remove("build/process-flat.jpg");
+    std::remove("build/process-flat-page.jpg");
+    std::remove("build/process-flat-full.jpg");
+  });
+
+  test("the page run with corners from the caller does not run the detector", [] {
+    Quad page = writeTestPhoto("build/process-1.jpg", 1);
+
+    PageRun run = processPhoto("build/process-1.jpg", page, "build/process-1-page.jpg", 90);
+
+    CHECK(!run.detection.has_value());
+    CHECK(run.detectMs == 0);
+    Size expected = outputSize(page);
+    CHECK(run.page.width == expected.width && run.page.height == expected.height);
+    CHECK(errorOf([] {
+            processPhoto("build/process-1.jpg", Quad{{0, 0}, {5000, 0}, {4032, 3024}, {0, 3024}},
+                         "build/process-1-page.jpg", 90);
+          }) == "Corner (5000, 0) is outside the image (4032 x 3024).");
+    std::remove("build/process-1.jpg");
+    std::remove("build/process-1-page.jpg");
   });
 
   std::printf(failures == 0 ? "All checks pass.\n" : "%d checks fail.\n", failures);

@@ -15,7 +15,6 @@ namespace margelo::nitro::imagepipeline {
     // load custom methods/properties
     registerHybrids(this, [](Prototype& prototype) {
       prototype.registerHybridMethod("writeTestPhoto", &HybridImagePipelineSpec::writeTestPhoto);
-      prototype.registerHybridMethod("photoSize", &HybridImagePipelineSpec::photoSize);
       prototype.registerHybridMethod("process", &HybridImagePipelineSpec::process);
       prototype.registerHybridMethod("resize", &HybridImagePipelineSpec::resize);
     });

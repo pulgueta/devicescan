@@ -4,8 +4,8 @@
 #include <mutex>
 
 #include "core/codec.hpp"
-#include "core/enhance.hpp"
 #include "core/photo.hpp"
+#include "core/process.hpp"
 #include "core/test-photo.hpp"
 
 namespace margelo::nitro::imagepipeline {
@@ -39,40 +39,31 @@ std::shared_ptr<Promise<Quad>> HybridImagePipeline::writeTestPhoto(const std::st
   });
 }
 
-std::shared_ptr<Promise<PhotoSize>> HybridImagePipeline::photoSize(const std::string& inputPath) {
-  return Promise<PhotoSize>::async([inputPath]() {
-    // Reads only the header, thus it does not wait for a heavy job.
-    pipeline::Size size = pipeline::photoSize(inputPath);
-    return PhotoSize(size.width, size.height);
-  });
-}
-
-std::shared_ptr<Promise<PipelineRun>> HybridImagePipeline::process(const std::string& inputPath, const Quad& corners,
+std::shared_ptr<Promise<PipelineRun>> HybridImagePipeline::process(const std::string& inputPath,
+                                                                   const std::optional<Quad>& corners,
                                                                    const std::string& outputPath) {
-  pipeline::Quad quad{toCore(corners.topLeft), toCore(corners.topRight), toCore(corners.bottomRight),
-                      toCore(corners.bottomLeft)};
+  std::optional<pipeline::Quad> quad;
+  if (corners.has_value()) {
+    quad = pipeline::Quad{toCore(corners->topLeft), toCore(corners->topRight), toCore(corners->bottomRight),
+                          toCore(corners->bottomLeft)};
+  }
   return Promise<PipelineRun>::async([inputPath, quad, outputPath]() {
     // The times start after the wait.
     std::lock_guard<std::mutex> lock(heavyJob);
-    Clock::time_point time = Clock::now();
-    pipeline::Image page;
-    pipeline::Size source, working;
-    double decodeMs, perspectiveMs;
-    {
-      // The source photo is freed at the end of this block, before the page is enhanced.
-      pipeline::Photo photo = pipeline::loadPhoto(inputPath);
-      decodeMs = millisecondsSince(time);
-      source = photo.source;
-      working = {photo.image.width, photo.image.height};
-      page = pipeline::cropPage(photo, quad);
+    pipeline::PageRun run = pipeline::processPhoto(inputPath, quad, outputPath, kJpegQuality);
+    std::optional<DetectRun> detect;
+    if (run.detection.has_value()) {
+      const pipeline::Detection& d = *run.detection;
+      std::optional<Quad> found;
+      if (d.found) {
+        found = Quad(fromCore(d.corners.topLeft), fromCore(d.corners.topRight), fromCore(d.corners.bottomRight),
+                     fromCore(d.corners.bottomLeft));
+      }
+      detect = DetectRun(found, d.confidence, run.detectMs);
     }
-    perspectiveMs = millisecondsSince(time);
-    pipeline::enhance(page);
-    double enhanceMs = millisecondsSince(time);
-    pipeline::encodeJpeg(page, outputPath, kJpegQuality);
-    double encodeMs = millisecondsSince(time);
-    return PipelineRun(decodeMs, perspectiveMs, enhanceMs, encodeMs, page.width, page.height, source.width,
-                       source.height, working.width, working.height);
+    return PipelineRun(run.decodeMs, run.perspectiveMs, run.enhanceMs, run.encodeMs, run.page.width,
+                       run.page.height, run.source.width, run.source.height, run.working.width,
+                       run.working.height, detect);
   });
 }
 
