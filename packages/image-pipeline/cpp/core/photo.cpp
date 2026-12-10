@@ -27,6 +27,12 @@ Photo loadPhoto(const std::string& path, double maxEdge) {
   return {applyOrientation(std::move(image), decoded.orientation), source};
 }
 
+Size photoSize(const std::string& path) {
+  ImageHeader header = readImageHeader(path);
+  // Orientations 5 to 8 swap the width and the height, as in loadPhoto.
+  return header.orientation >= 5 ? Size{header.height, header.width} : Size{header.width, header.height};
+}
+
 Image cropPage(const Photo& photo, const Quad& corners) {
   checkCorners(corners, photo.source.width, photo.source.height);
   if (photo.image.width == photo.source.width && photo.image.height == photo.source.height) {

@@ -32,6 +32,12 @@ export interface PipelineRun {
   workingHeight: number;
 }
 
+/** The width and the height of a photo in pixels. */
+export interface PhotoSize {
+  width: number;
+  height: number;
+}
+
 /** The size of the resized image in pixels, and the time of the full resize in milliseconds. */
 export interface ResizeRun {
   width: number;
@@ -46,6 +52,13 @@ export interface ImagePipeline extends HybridObject<{ ios: "c++"; android: "c++"
    * turned and has an EXIF orientation tag that makes them upright again.
    */
   writeTestPhoto(path: string, orientation: number): Promise<Quad>;
+  /**
+   * Gives the upright size of a JPEG or PNG photo: the size after its EXIF orientation. Reads only
+   * the file header and the EXIF segment, not the pixels. Refuses the files that `process` refuses
+   * before a decode: a file that is not a JPEG or PNG file, more than 64 megapixels, or a decode
+   * that needs more than 400 MB of memory.
+   */
+  photoSize(inputPath: string): Promise<PhotoSize>;
   /**
    * Decodes a JPEG or PNG photo, turns it upright with its EXIF orientation, downscales it to
    * 16 megapixels or less, corrects the perspective of the page in `corners`, makes the paper white

@@ -39,6 +39,14 @@ std::shared_ptr<Promise<Quad>> HybridImagePipeline::writeTestPhoto(const std::st
   });
 }
 
+std::shared_ptr<Promise<PhotoSize>> HybridImagePipeline::photoSize(const std::string& inputPath) {
+  return Promise<PhotoSize>::async([inputPath]() {
+    // Reads only the header, thus it does not wait for a heavy job.
+    pipeline::Size size = pipeline::photoSize(inputPath);
+    return PhotoSize(size.width, size.height);
+  });
+}
+
 std::shared_ptr<Promise<PipelineRun>> HybridImagePipeline::process(const std::string& inputPath, const Quad& corners,
                                                                    const std::string& outputPath) {
   pipeline::Quad quad{toCore(corners.topLeft), toCore(corners.topRight), toCore(corners.bottomRight),

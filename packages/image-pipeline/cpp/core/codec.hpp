@@ -34,6 +34,19 @@ int64_t decodeMemoryBytes(const std::string& path);
 // before the decoder allocates memory for the pixels.
 Decoded decodeImage(const std::string& path);
 
+// The size of an image file as the file stores it, and its EXIF orientation (as in Decoded).
+struct ImageHeader {
+  int width = 0;
+  int height = 0;
+  int orientation = 1;
+};
+
+// Reads only the header of a JPEG or PNG file, and the EXIF segment of a JPEG file. Does the checks
+// of decodeImage before a decode: the type, checkImageSize and kDecodeMemoryLimit. Thus a file that
+// this function accepts passes these checks in decodeImage too. Throws as decodeImage does for these
+// checks.
+ImageHeader readImageHeader(const std::string& path);
+
 // The JPEG frame header has 16 bits for each edge.
 constexpr int kMaxJpegEdge = 65535;
 

@@ -1178,6 +1178,59 @@ int main() {
     std::remove("build/thumbnail.jpg");
   });
 
+  test("the photo size is the upright size from the header and the EXIF orientation", [] {
+    Image stored = makeImage(40, 30);
+    fill(stored, 0, 0, 40, 30, 128, 128, 128);
+    std::string jpeg = jpegOf(stored);
+    writeFile("build/size-1.jpg", jpeg);
+    writeFile("build/size-6.jpg", withSegments(jpeg, segment(0xe1, exifData({.value = 6}))));
+    writeFile("build/size-3.jpg", withSegments(jpeg, segment(0xe1, exifData({.littleEndian = true, .value = 3}))));
+    writeFile("build/size.png", pngOf(stored.pixels.get(), 40, 30, 3));
+
+    Size upright = photoSize("build/size-1.jpg");
+    CHECK(upright.width == 40 && upright.height == 30);
+    Size turned = photoSize("build/size-6.jpg");
+    CHECK(turned.width == 30 && turned.height == 40);
+    Size upsideDown = photoSize("build/size-3.jpg");
+    CHECK(upsideDown.width == 40 && upsideDown.height == 30);
+    Size png = photoSize("build/size.png");
+    CHECK(png.width == 40 && png.height == 30);
+    // The same size as the photo that loadPhoto gives.
+    CHECK(loadPhoto("build/size-6.jpg").source.width == turned.width);
+    for (const char* name : {"build/size-1.jpg", "build/size-6.jpg", "build/size-3.jpg", "build/size.png"}) {
+      std::remove(name);
+    }
+  });
+
+  test("the photo size reads only the header", [] {
+    // A PNG header with no image data: the decode fails, the size does not.
+    writeFile("build/size-header.png", pngHeader(3000, 2000, 8, 2) + pngChunk("IEND", ""));
+    CHECK(errorOf([] { decodeImage("build/size-header.png"); }) != "");
+    Size png = photoSize("build/size-header.png");
+    CHECK(png.width == 3000 && png.height == 2000);
+    // A 48-megapixel baseline JPEG header on a file of 16 x 16 pixels.
+    writeFile("build/size-header.jpg", jpegWithFrame('\xc0', 8000, 6000, 90));
+    Size jpeg = photoSize("build/size-header.jpg");
+    CHECK(jpeg.width == 8000 && jpeg.height == 6000);
+    std::remove("build/size-header.png");
+    std::remove("build/size-header.jpg");
+  });
+
+  test("the photo size gives the errors of the decode for a file that the decode refuses", [] {
+    CHECK(errorOf([] { photoSize("build/no-such-file.jpg"); }) == "Cannot open the file build/no-such-file.jpg.");
+    writeFile("build/size-text.jpg", "This is not an image.");
+    CHECK(errorOf([] { photoSize("build/size-text.jpg"); }).rfind("Cannot decode the file build/size-text.jpg", 0) == 0);
+    writeFile("build/size-large.png", pngHeader(10000, 10000, 8, 2) + pngChunk("IEND", ""));
+    CHECK(errorOf([] { photoSize("build/size-large.png"); }) ==
+          "The image size 10000 x 10000 is too large. The maximum is 64 megapixels.");
+    writeFile("build/size-memory.jpg", jpegWithFrame('\xc2', 8000, 8000, 95));
+    CHECK(errorOf([] { photoSize("build/size-memory.jpg"); }) ==
+          "The photo is too large to open. The decode needs approximately 769 MB of memory. The maximum is 400 MB.");
+    for (const char* name : {"build/size-text.jpg", "build/size-large.png", "build/size-memory.jpg"}) {
+      std::remove(name);
+    }
+  });
+
   std::printf(failures == 0 ? "All checks pass.\n" : "%d checks fail.\n", failures);
   return failures;
 }

@@ -203,25 +203,41 @@ int64_t decodeMemoryBytes(const std::string& path) {
   return readHeader(file.get(), path, info);
 }
 
-Decoded decodeImage(const std::string& path) {
-  File file(std::fopen(path.c_str(), "rb"), &std::fclose);
-  if (file == nullptr) throw std::runtime_error("Cannot open the file " + path + ".");
-  Decoded decoded;
-  Image& image = decoded.image;
-  if (isJpeg(file.get())) {
-    decoded.orientation = readJpegOrientation(file.get());
-    std::fseek(file.get(), 0, SEEK_SET);
+// Reads the orientation and the header of the open file to `info`, and does all checks that occur
+// before a decode. Gives the orientation. The file is at its start after this call.
+static int checkHeader(std::FILE* file, const std::string& path, stbi_info_res& info) {
+  int orientation = 1;
+  if (isJpeg(file)) {
+    orientation = readJpegOrientation(file);
+    std::fseek(file, 0, SEEK_SET);
   }
-  // Check the header first, so that the decoder does not allocate memory for an image that is too
-  // large.
-  stbi_info_res info;
-  int64_t bytes = readHeader(file.get(), path, info);
+  int64_t bytes = readHeader(file, path, info);
   if (bytes > kDecodeMemoryLimit) {
     std::ostringstream message;
     message << "The photo is too large to open. The decode needs approximately " << bytes / 1'000'000
             << " MB of memory. The maximum is " << kDecodeMemoryLimit / 1'000'000 << " MB.";
     throw std::invalid_argument(message.str());
   }
+  return orientation;
+}
+
+ImageHeader readImageHeader(const std::string& path) {
+  File file(std::fopen(path.c_str(), "rb"), &std::fclose);
+  if (file == nullptr) throw std::runtime_error("Cannot open the file " + path + ".");
+  stbi_info_res info;
+  int orientation = checkHeader(file.get(), path, info);
+  return {info.x, info.y, orientation};
+}
+
+Decoded decodeImage(const std::string& path) {
+  File file(std::fopen(path.c_str(), "rb"), &std::fclose);
+  if (file == nullptr) throw std::runtime_error("Cannot open the file " + path + ".");
+  Decoded decoded;
+  Image& image = decoded.image;
+  // Check the header first, so that the decoder does not allocate memory for an image that is too
+  // large.
+  stbi_info_res info;
+  decoded.orientation = checkHeader(file.get(), path, info);
   // A 16-bit PNG decodes to 8 bits.
   int channels = outputChannels(info.comp);
   bool hasAlpha = channels == 4;

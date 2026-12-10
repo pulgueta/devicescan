@@ -4,6 +4,7 @@ import type { ImagePipeline } from "./specs/image-pipeline.nitro";
 
 export type {
   ImagePipeline,
+  PhotoSize,
   PipelineRun,
   Point,
   Quad,

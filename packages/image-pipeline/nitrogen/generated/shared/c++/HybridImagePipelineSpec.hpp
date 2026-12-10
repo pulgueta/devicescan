@@ -15,6 +15,8 @@
 
 // Forward declaration of `Quad` to properly resolve imports.
 namespace margelo::nitro::imagepipeline { struct Quad; }
+// Forward declaration of `PhotoSize` to properly resolve imports.
+namespace margelo::nitro::imagepipeline { struct PhotoSize; }
 // Forward declaration of `PipelineRun` to properly resolve imports.
 namespace margelo::nitro::imagepipeline { struct PipelineRun; }
 // Forward declaration of `ResizeRun` to properly resolve imports.
@@ -23,6 +25,7 @@ namespace margelo::nitro::imagepipeline { struct ResizeRun; }
 #include "Quad.hpp"
 #include <NitroModules/Promise.hpp>
 #include <string>
+#include "PhotoSize.hpp"
 #include "PipelineRun.hpp"
 #include "ResizeRun.hpp"
 
@@ -58,6 +61,7 @@ namespace margelo::nitro::imagepipeline {
     public:
       // Methods
       virtual std::shared_ptr<Promise<Quad>> writeTestPhoto(const std::string& path, double orientation) = 0;
+      virtual std::shared_ptr<Promise<PhotoSize>> photoSize(const std::string& inputPath) = 0;
       virtual std::shared_ptr<Promise<PipelineRun>> process(const std::string& inputPath, const Quad& corners, const std::string& outputPath) = 0;
       virtual std::shared_ptr<Promise<ResizeRun>> resize(const std::string& inputPath, const std::string& outputPath, double maxEdge) = 0;
 
