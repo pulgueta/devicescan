@@ -21,6 +21,9 @@ export type PipelineRun = {
   workingHeight: number;
 };
 
+/** The width and the height of a photo in pixels. */
+export type PhotoSize = { width: number; height: number };
+
 /** The size of the resized image in pixels, and the time of the full resize in milliseconds. */
 export type ResizeRun = { width: number; height: number; totalMs: number };
 
@@ -36,6 +39,11 @@ export type ImagePipeline = {
    */
   writeTestPhoto(path: string, orientation: number): Promise<Quad>;
   /**
+   * Gives the upright size of a JPEG or PNG photo from its header and its EXIF orientation, without
+   * a decode. Refuses the files that `process` refuses before a decode, with the same errors.
+   */
+  photoSize(inputPath: string): Promise<PhotoSize>;
+  /**
    * Reads a JPEG or PNG photo upright, crops the page, corrects its perspective, enhances it and
    * writes it to a JPEG file with no metadata.
    */
@@ -50,6 +58,19 @@ export type TemporaryFiles = {
   path(name: string): string;
   /** Gives the URI that an image component shows. */
   uri(name: string): string;
+  /** Removes the file, if it exists. */
+  remove(name: string): Promise<void>;
+};
+
+/**
+ * The plain files of the pipeline, in one work folder in the cache folder of the app. A caller
+ * removes each file that it made when its work ends, and the app empties the folder at each start.
+ * No plain page bytes go to another place on the disk.
+ */
+export type WorkFiles = {
+  /** Gives the file path that native code opens. */
+  path(name: string): string;
+  read(name: string): Promise<Uint8Array>;
   /** Removes the file, if it exists. */
   remove(name: string): Promise<void>;
 };

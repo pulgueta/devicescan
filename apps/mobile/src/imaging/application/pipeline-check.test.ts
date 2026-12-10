@@ -45,6 +45,9 @@ function fakes(
       calls.push(`write ${path} ${orientation}`);
       return CORNERS;
     },
+    photoSize: async () => {
+      throw new Error("The pipeline check does not read the photo size.");
+    },
     process: async (inputPath, corners, outputPath) => {
       calls.push(`process ${inputPath} ${outputPath} ${corners === CORNERS}`);
       const next = runs.shift();

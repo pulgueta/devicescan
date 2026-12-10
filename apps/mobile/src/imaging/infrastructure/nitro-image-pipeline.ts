@@ -8,6 +8,7 @@ import type { ImagePipeline } from "../application/ports";
  */
 export const nitroImagePipeline: ImagePipeline = {
   writeTestPhoto: (path, orientation) => getImagePipeline().writeTestPhoto(path, orientation),
+  photoSize: (inputPath) => getImagePipeline().photoSize(inputPath),
   process: (inputPath, corners, outputPath) =>
     getImagePipeline().process(inputPath, corners, outputPath),
   resize: (inputPath, outputPath, maxEdge) =>
