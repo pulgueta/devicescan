@@ -79,7 +79,7 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T1 Storage schema v1 with migrations: `documents`, `pages`, `document_events`, `routes`, `settings`; SQLite adapters for the document repository and the event log; one transaction for an event and its column. Route: one writer. Test first: repository, append-only log, `route_id` rule. Device check: the schema on the two devices.
 - [x] T2 Encrypted page store: AES-256-GCM files behind a port. Depends on T1. Route: one writer. Test first: wrong key, one nonce for each file. Device check.
 - [ ] T3 First vertical slice: import one photo, full-frame quadrilateral, processed page, saved document, visible in the Library with a thumbnail. Events `captured`, `processed`, `encrypted`. The composition root changes from sample data to SQLite. Depends on T1, T2, Q12. Route: one writer. Test first: the save-document use case. Device check.
-- [ ] T4 Pipeline hardening: EXIF, PNG, temporary file and rename, large-sensor limit and downscale. No dependency. Route: one writer. Test first: C++ host tests. Device check (time).
+- [x] T4 Pipeline hardening: EXIF, PNG, temporary file and rename, large-sensor limit and downscale. No dependency. Route: one writer. Test first: C++ host tests. Device check (time).
 - [ ] T5 Classic C++ edge detector and the host accuracy harness; the "no outline, show manual crop" flag (F02). Depends on T4, Q13. Route: one writer. Test first: synthetic quadrilaterals.
 - [ ] T6 Camera spike, then the capture screen: preview, shutter, torch, `check:apk`. Depends on T3, Q14. Route: one writer. No test first for the native and visual part (exception recorded here). Device check.
 - [ ] T7 Live outline at 15 fps or more, auto-capture with a stability rule, the kept switch; Vision on iOS; spoken state for the screen reader. Depends on T5, T6. Route: one writer. Test first: the stability rule. Device check.
@@ -91,7 +91,7 @@ The parent asks one question at a time. The numbers continue from M0.
 - [ ] T13 Quality warning (F06): blur and glare measures, warning text. Depends on T4, T8. Route: one writer. Test first. Device check.
 - [ ] T14 Shadow removal (F29) with a switch for each page. Depends on T10. Route: one writer. Test first: an evenness measure on the shadow photos. Device check.
 - [ ] T15 Capture controls (F34): volume key, lens list (main lens by default, kept), automatic torch, timer. Depends on T7. Route: one writer. Test first: the lens choice. Device check (a physical phone for the volume key).
-- [ ] T16 Import from the photo library, files and PDF (F07). Depends on T3, Q15. Route: one writer. Test first. Device check.
+- [ ] T16 Import from the photo library, files and PDF (F07); a memory limit for the decoder's allocator (see T4, known limits). Depends on T3, Q15. Route: one writer. Test first. Device check.
 - [ ] T17 Settings: the space that originals use and a delete action (F35); confirm before unsaved pages are discarded. Depends on T10. Route: parent inline. Test first. Device check.
 - [ ] T18 M1 gate: accuracy figure, times on physical phones, `check:apk` on the release package, the flow with a screen reader. Route: parent.
 
@@ -180,6 +180,35 @@ Known limits (accepted):
 - `removeTemporaryFiles()` and the folder list are not proved on a device yet; T3 does that.
 - The package size increase (approximately 9 MB for each ABI) goes to the gate report.
 
+### T4 Pipeline hardening (done 2026-12-09)
+
+Route: one writer (delegated), one independent reviewer (the assessment was high: untracked files; the inputs are untrusted), one writer for the corrections. Commits: `feat(image-pipeline): harden the decode and add resize`, `feat(imaging): add the thumbnail and the turned photo to the pipeline check`, `docs(architecture): describe the pipeline limits`.
+
+Result:
+
+- EXIF orientation (1 to 8) from the JPEG APP1 segment, applied after the decode. The corners that a caller gives are in the upright photo.
+- Outputs carry no metadata: stb_image_write writes only a JFIF APP0 segment, and a test proves that a source with EXIF, XMP and a comment gives an output with none of them.
+- PNG input (8-bit and 16-bit, with alpha put on white).
+- Atomic output: a temporary file with a random name in the output folder, then a rename. An app crash leaves the old file or the new file; a left-over `*.tmp` file can stay; a power loss is not covered (no fsync). Callers write to a temporary folder that the app empties at each start (T3).
+- Limits: 64 megapixels from the header (hard limit, M0); a decode memory estimate from the header with a budget of 400 MB (refused with "The photo is too large to open."); a JPEG output edge of 65,535 pixels at most; a working limit of 16 megapixels (area-average downscale before the rotation and the perspective step; the corners scale too). A 12-megapixel photo is not downscaled.
+- One heavy job at a time in the process (a mutex around `process`, `resize` and `writeTestPhoto`).
+- New in the Nitro spec: `resize(inputPath, outputPath, maxEdge)` for thumbnails, `writeTestPhoto(path, orientation)`, and the source and working sizes in the result of `process`.
+- New script `test:native:asan` in `packages/image-pipeline` (address and undefined-behaviour sanitizers).
+
+Evidence:
+
+- `bun run test:native` and `test:native:asan`: all checks pass. `bun test` in `apps/mobile`: 164 pass, 0 fail. Root `test`, `lint`, `typecheck`, `format:check`: pass.
+- Review: no blocking defect and no memory-safety defect. Fuzz runs under the sanitizers: 2,000,000 cases on the EXIF reader and 120,000 on the decode paths, 0 reports. 6 corrections, all applied; the two mutations that passed the first tests (an over-read in the EXIF reader, a write with no temporary file) now fail tests.
+- Device check, `devicescan://dev/pipeline-check`, with the host under heavy load from the Linux build (load average 37), so the times are an upper limit: iOS Simulator page median 234 ms and maximum 298 ms, thumbnail (400 pixels) median 72 ms; Android Emulator page median 418 ms and maximum 695 ms, thumbnail median 132 ms. Limit: 1,500 ms. The photo with EXIF orientation 6 gives an upright page that is the same as the first page on the two devices (examined on screenshots).
+
+Known limits:
+
+- A specially made PNG whose compressed data gives more bytes than its header needs can make the decoder use much more memory than the estimate. The system can then stop the app; no data is lost. Correction planned in T16 (an allocator with a limit for the decoder).
+- HEIC is not supported. T3 and T16 must get a JPEG from the system picker.
+- The ICC colour profile of a photo is not kept (a Display P3 photo can look slightly flat). The orientation of a PNG `eXIf` chunk is ignored.
+- An interlaced 16-bit PNG with alpha of 12 megapixels and more than approximately 55 MB is refused by the memory budget.
+- `decodeMs` now includes the downscale and the rotation.
+
 ## Next step
 
-T4 (writer, at work), then T3: the first slice needs the EXIF orientation and the thumbnail resize of T4. No owner question is open for M1 (Q12 to Q16 are answered).
+T3 (writer): the first slice. No owner question is open for M1 (Q12 to Q16 are answered).
