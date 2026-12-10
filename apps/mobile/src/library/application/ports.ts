@@ -38,3 +38,30 @@ export type EventRecorder = {
    */
   append(event: DocumentEvent): Promise<void>;
 };
+
+/**
+ * Encrypted files of page images. A name comes from the app, for example a page id, and has 1 to
+ * 200 letters, digits, ".", "_" and "-". A name is used one time: a new version of a page gets a
+ * new name, the database keeps that name, and the caller removes the old file after the commit.
+ */
+export type PageFiles = {
+  /**
+   * Encrypts the bytes and writes them to a new file with the name. Fails when a file with the name
+   * exists, and does not change that file. Of two writes of one name, one fails.
+   *
+   * After an app crash, the name has the complete file or no file, and a temporary file can stay
+   * (see `removeTemporaryFiles`). A power loss is not covered: the file system adapter cannot
+   * flush a file to the disk (no fsync). A damaged file fails on read, because of the GCM tag. A
+   * read never gives wrong bytes.
+   */
+  write(name: string, bytes: Uint8Array): Promise<void>;
+  /** Reads and decrypts a file. Fails when the file does not exist or does not decrypt. */
+  read(name: string): Promise<Uint8Array>;
+  /** Removes a file. Does nothing when the file does not exist. */
+  remove(name: string): Promise<void>;
+  /**
+   * Removes the temporary files that writes left after a crash, and gives their count. Call it at
+   * the app start, before a write starts: a write that is in progress then fails.
+   */
+  removeTemporaryFiles(): Promise<number>;
+};
