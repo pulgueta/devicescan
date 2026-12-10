@@ -53,8 +53,39 @@ function StageRow({ label, medianMs, maxMs }: StageTime) {
   );
 }
 
+function PassChip({ pass }: { pass: boolean }) {
+  return (
+    <Chip variant="soft" size="sm" color={pass ? "success" : "danger"}>
+      <Chip.Label>{pass ? "Pass" : "Fail"}</Chip.Label>
+    </Chip>
+  );
+}
+
+function PageImage({
+  uri,
+  label,
+  width,
+  height,
+}: {
+  uri: string;
+  label: string;
+  width: number;
+  height: number;
+}) {
+  return (
+    <Image
+      source={{ uri }}
+      accessibilityLabel={label}
+      resizeMode="contain"
+      className="w-full rounded-md bg-surface"
+      // oxlint-disable-next-line react/forbid-component-props -- The aspect ratio comes from the image size.
+      style={{ aspectRatio: width / height }}
+    />
+  );
+}
+
 function Result({ result }: { result: PipelineCheckResult }) {
-  const { total, pass, limitMs, width, height, runs } = result;
+  const { total, pass, limitMs, width, height, runs, thumbnail, orientation } = result;
 
   return (
     <>
@@ -67,9 +98,7 @@ function Result({ result }: { result: PipelineCheckResult }) {
           <Typography weight="semibold" className="flex-1">
             Total for one page
           </Typography>
-          <Chip variant="soft" size="sm" color={pass ? "success" : "danger"}>
-            <Chip.Label>{pass ? "Pass" : "Fail"}</Chip.Label>
-          </Chip>
+          <PassChip pass={pass} />
         </View>
         <Typography type="body-sm" className="text-muted">
           Median {total.medianMs} ms · Maximum {total.maxMs} ms · Limit{" "}
@@ -78,17 +107,55 @@ function Result({ result }: { result: PipelineCheckResult }) {
         <Typography type="body-sm" className="text-muted">
           {runs} runs · Page {width} × {height} px
         </Typography>
+        <Typography type="body-sm" className="text-muted">
+          Photo {result.sourceWidth} × {result.sourceHeight} px · Working size {result.workingWidth}{" "}
+          × {result.workingHeight} px
+        </Typography>
       </View>
       {result.stages.map((stage) => (
         <StageRow key={stage.label} {...stage} />
       ))}
-      <Image
-        source={{ uri: result.imageUri }}
-        accessibilityLabel="Processed page"
-        resizeMode="contain"
-        className="w-full rounded-md bg-surface"
-        // oxlint-disable-next-line react/forbid-component-props -- The aspect ratio comes from the page size.
-        style={{ aspectRatio: width / height }}
+      <PageImage uri={result.imageUri} label="Processed page" width={width} height={height} />
+      <View className="gap-1 rounded-md bg-surface p-4">
+        <Typography weight="semibold">Thumbnail</Typography>
+        <Typography type="body-sm" className="text-muted">
+          Median {thumbnail.time.medianMs} ms · Maximum {thumbnail.time.maxMs} ms
+        </Typography>
+        <Typography type="body-sm" className="text-muted">
+          Maximum edge {thumbnail.maxEdge} px · Thumbnail {thumbnail.width} × {thumbnail.height} px
+        </Typography>
+      </View>
+      <PageImage
+        uri={thumbnail.imageUri}
+        label="Thumbnail of the test photo"
+        width={thumbnail.width}
+        height={thumbnail.height}
+      />
+      <View
+        accessible
+        accessibilityLabel={`Turned photo, size check. ${orientation.pass ? "Pass" : "Fail"}. EXIF orientation ${orientation.exifOrientation}. Photo ${orientation.sourceWidth} by ${orientation.sourceHeight} pixels. The check compares only the sizes. Look at the page: it must be upright and the same as the first page.`}
+        className="gap-1 rounded-md bg-surface p-4"
+      >
+        <View className="flex-row items-center justify-between gap-3">
+          <Typography weight="semibold" className="flex-1">
+            Turned photo: size check
+          </Typography>
+          <PassChip pass={orientation.pass} />
+        </View>
+        <Typography type="body-sm" className="text-muted">
+          EXIF orientation {orientation.exifOrientation} · Photo {orientation.sourceWidth} ×{" "}
+          {orientation.sourceHeight} px · Page {orientation.width} × {orientation.height} px
+        </Typography>
+        <Typography type="body-sm" className="text-muted">
+          The check compares only the sizes. Look at the page below: it must be upright and the same
+          as the first page.
+        </Typography>
+      </View>
+      <PageImage
+        uri={orientation.imageUri}
+        label="Page from the turned photo"
+        width={orientation.width}
+        height={orientation.height}
       />
     </>
   );
@@ -113,9 +180,7 @@ export function PipelineCheckScreen() {
               <Typography weight="semibold" className="flex-1">
                 The check failed
               </Typography>
-              <Chip variant="soft" size="sm" color="danger">
-                <Chip.Label>Fail</Chip.Label>
-              </Chip>
+              <PassChip pass={false} />
             </View>
             <Typography type="body-sm" className="text-muted">
               {state.message}

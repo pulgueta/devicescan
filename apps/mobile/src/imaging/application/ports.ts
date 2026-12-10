@@ -1,10 +1,13 @@
-/** A point in pixels of the source photo. */
+/** A point in pixels of the upright source photo. */
 export type Point = { x: number; y: number };
 
-/** The four corners of a page in the source photo. */
+/** The four corners of a page in the upright source photo. */
 export type Quad = { topLeft: Point; topRight: Point; bottomRight: Point; bottomLeft: Point };
 
-/** The time of each stage in milliseconds, and the size of the output page in pixels. */
+/**
+ * The time of each stage in milliseconds, the size of the output page, the upright size of the
+ * source photo, and the size that the perspective step used (16 megapixels or less), in pixels.
+ */
 export type PipelineRun = {
   decodeMs: number;
   perspectiveMs: number;
@@ -12,14 +15,33 @@ export type PipelineRun = {
   encodeMs: number;
   width: number;
   height: number;
+  sourceWidth: number;
+  sourceHeight: number;
+  workingWidth: number;
+  workingHeight: number;
 };
 
-/** The native image pipeline. Each method runs off the JavaScript thread. */
+/** The size of the resized image in pixels, and the time of the full resize in milliseconds. */
+export type ResizeRun = { width: number; height: number; totalMs: number };
+
+/**
+ * The native image pipeline. Each method runs off the JavaScript thread. The methods run one at a
+ * time in the app: a call waits until the call before it ends, because each call can use up to
+ * 400 MB of memory. A photo that needs more memory to decode gives an error.
+ */
 export type ImagePipeline = {
-  /** Writes a synthetic full-resolution photo of a page to a JPEG file. Gives the page corners. */
-  writeTestPhoto(path: string): Promise<Quad>;
-  /** Crops the page, corrects its perspective, enhances it and writes it to a JPEG file. */
+  /**
+   * Writes a synthetic full-resolution photo of a page to a JPEG file. Gives the page corners in the
+   * upright photo. With an EXIF orientation from 2 to 8, the file stores the pixels turned.
+   */
+  writeTestPhoto(path: string, orientation: number): Promise<Quad>;
+  /**
+   * Reads a JPEG or PNG photo upright, crops the page, corrects its perspective, enhances it and
+   * writes it to a JPEG file with no metadata.
+   */
   process(inputPath: string, corners: Quad, outputPath: string): Promise<PipelineRun>;
+  /** Reads a JPEG or PNG photo upright and writes a smaller JPEG copy with a long edge of `maxEdge` or less. */
+  resize(inputPath: string, outputPath: string, maxEdge: number): Promise<ResizeRun>;
 };
 
 /** Temporary files, by name. */
