@@ -81,7 +81,7 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T3 First vertical slice: import one photo, full-frame quadrilateral, processed page, saved document, visible in the Library with a thumbnail. Events `captured`, `processed`, `encrypted`. The composition root changes from sample data to SQLite. Depends on T1, T2, Q12. Route: one writer. Test first: the save-document use case. Device check.
 - [x] T4 Pipeline hardening: EXIF, PNG, temporary file and rename, large-sensor limit and downscale. No dependency. Route: one writer. Test first: C++ host tests. Device check (time).
 - [x] T5 Classic C++ edge detector and the host accuracy harness; the "no outline, show manual crop" flag (F02). Depends on T4, Q13. Route: one writer. Test first: synthetic quadrilaterals.
-- [ ] T6 Camera spike, then the capture screen: preview, shutter, torch, `check:apk`. Depends on T3, Q14. Route: one writer. No test first for the native and visual part (exception recorded here). Device check.
+- [x] T6 Camera spike, then the capture screen: preview, shutter, torch, `check:apk`. Depends on T3, Q14. Route: one writer. No test first for the native and visual part (exception recorded here). Device check.
 - [ ] T7 Live outline at 15 fps or more, auto-capture with a stability rule, the kept switch; Vision on iOS; spoken state for the screen reader. Depends on T5, T6. Route: one writer. Test first: the stability rule. Device check.
 - [ ] T8 Batch and review: thumbnail strip, retake, rotate, delete with undo, reorder; the interrupted batch is kept. Depends on T7. Route: one writer. Test first: the batch reducer. Device check.
 - [ ] T9 Manual crop with magnifier, snap, and an adjustable value for the screen reader (F05). Depends on T8. Route: one writer. Test first: snap mathematics. Device check with VoiceOver and TalkBack.
@@ -278,6 +278,43 @@ Known limits:
 - The page time on Android must be measured on a physical mid-range phone (T18). The emulator runs under host load went above 1,500 ms two times.
 - The core `photoSize` function stays (tests only); no app code calls it.
 
+### T6 Camera capture (done 2026-12-10)
+
+Route: one writer (delegated; started again after a server restart stopped the first run), one independent reviewer (the assessment was high: untracked files), one writer for the corrections. Then the parent corrected two defects that the device check found (inline, small). Commits: 3baae6e (library, permission, manifest plugin), d08958c (capture), 2a63d7f (architecture document).
+
+Result:
+
+- Library: `react-native-vision-camera` 5.2.5 with `react-native-nitro-image` 0.15.2 (the camera library needs it to build). It builds on React Native 0.88.1 and Expo SDK 58. Version 5 has no Expo config plugin: `app.config.ts` adds the CAMERA permission and the iOS purpose text "DeviceScan uses the camera to scan your documents. Photos stay on this phone.". The code scanner is a separate package that uses ML Kit; it is not installed, and a test refuses it.
+- Android manifest: `plugins/with-no-camera-extras.js` removes the microphone `uses-feature`, `uses-library androidx.camera.extensions.impl`, the `<queries>` intent `VENDOR_ACTION`, and, in the release package only, the ACCESS_NETWORK_STATE permission (from `androidx.media3`, through the video part of CameraX). The disabled CameraX service `MetadataHolderService` stays (CameraX reads its default configuration from it).
+- Scan screen: preview of the main back camera (the default back camera of the library; a ranking is the fallback), one shutter, a torch switch (off at the start, off again when the camera stops or the screen is hidden, absent with no torch), "Close" and "Import a photo". The mock elements are removed. The photo is about 12 MP (chosen for speed; the pipeline makes a photo of more than 16 MP smaller).
+- A capture uses the import path with `source: "camera"`: events `captured`, `processed`, `encrypted`, then the document opens. One job runs at a time (`capture/application/page-jobs.ts`), and a job that ends after the screen closed does not navigate.
+- States (`capture/application/scan-camera.ts`): not asked, denied ("Open Settings"), restricted, no back camera, failed, ready. "Import a photo" is available in each state.
+- Plain files: the camera writes `tmp/<UUID>.jpeg` (iOS) or `VisionCamera_<n>.jpg` in the cache folder (Android). The app moves the photo to the work folder, removes it on each failure, removes the camera files after a failed capture, and removes them at app start.
+- Prebuilt libraries from CameraX `camera-core` (Google Maven, Apache License 2.0): `libimage_processing_util_jni.so`, `libsurface_util_jni.so`. `fdroid/README.md` names them.
+
+Evidence:
+
+- `bun run test`: 277 + 14 + 41 pass, 0 fail. `lint`, `typecheck`, `format:check`: pass. Test first for the camera import, the state logic, the page jobs, the lens choice, the adapter options and the clean-up of camera files (each seen RED). The native and visual parts have no test first (accepted exception).
+- Review: no blocking defect. 10 of 14 mutations were caught. 3 items corrected: the lens ranking could choose an ultra-wide or telephoto camera on Android (physical lenses of a logical camera have the type `unknown`); the text "This device has no camera." was not always true; the one-job rule and the mounted rule had no test. The correction pass also added the torch tests and the clean-up after a failed capture.
+- Device check, Android Emulator (debug package): the permission request on the first open; the first refusal ("Allow the camera"), the second refusal ("Open Settings", which opens the system settings); the preview; two fast shutter taps gave one document with the steps "Captured", "Cleaned on this phone", "Encrypted on this phone"; no `VisionCamera_*` file and an empty work folder after the capture; the camera closes in the background and starts again.
+- Device check, iOS Simulator: the permission alert shows the purpose text; the denied state; with the permission, "This device has no back camera." and "Import a photo".
+- Two defects found by the device check and corrected: (1) `ACCESS_NETWORK_STATE` in `android.blockedPermissions` also removed it from the debug package, and the Expo development launcher stopped at start (`SecurityException`); the removal is now in the manifest of the `release` build type. (2) On a device with no flash unit, the screen sent the torch command "off", CameraX threw "No flash unit", and the screen showed the failed state; the view now gets no torch command with no torch (`torchModeFor`, with a test).
+- Release package (203,620,143 bytes; T5: 174,355,220): `check:apk` 0 findings (1,379 entries, 11,184 classes). Permissions: CAMERA, INTERNET, SYSTEM_ALERT_WINDOW, VIBRATE, USE_BIOMETRIC, USE_FINGERPRINT and the app's own receiver permission; CAMERA is the only new one. 0 manifest lines for `VENDOR_ACTION`, `extensions.impl`, the microphone feature or `gms`. The release package was installed on the Android Emulator and took a picture (document made, no crash).
+- iOS: the debug build compiles and runs on the simulator. No iOS release build.
+
+Plan for camera frames (T7), verified in the library source but not built: `react-native-vision-camera-worklets` 5.2.5 with `react-native-worklets` (0.13.0 is installed); `useFrameOutput` with the `yuv` pixel format; the Y plane goes to a Nitro object. Risks: the worklets package is not proved on React Native 0.88; a frame reaches Swift and Kotlin code only, so the C++ pipeline needs connecting code on each platform.
+
+Known limits and points for the M1 gate (T18):
+
+- Not checked on a device: the torch switch (the emulator has no flash unit), leaving the screen during processing (tests only), the lens choice on a phone with more than one back camera, VoiceOver and TalkBack speech (only the accessibility tree was read). A physical phone is necessary.
+- The strip "Goes to your Paperless-ngx" on the scan screen is sample data from the design. It is not true before the routes exist. Decide its text for a release before the routes milestone.
+- `check:apk` does not check permissions or manifest entries, and `tools:node="remove"` on an absent element does nothing. An allow-list of permissions in `check:apk` would catch a new permission from a dependency.
+- The stored original keeps the EXIF data of the camera (make, model, time; no location). It is encrypted. Remove the EXIF data before an export of originals, if that export comes.
+- The camera stays active while a page is processed. Measure the 1.5 s page time with the camera on (T18).
+- The release package grew by about 29 MB.
+- The F-Droid review must confirm the two prebuilt CameraX libraries.
+- On the iOS Simulator the app asks for the camera permission before it finds that there is no back camera.
+
 ## Next step
 
-T6 (writer): the camera spike, then the capture screen. No owner question is open for M1 (Q12 to Q16 are answered).
+T7 (writer): live outline at 15 fps or more, auto-capture, Apple Vision on iOS. Start with a spike for the frame path (the worklets package on React Native 0.88). No owner question is open for M1 (Q12 to Q16 are answered).
