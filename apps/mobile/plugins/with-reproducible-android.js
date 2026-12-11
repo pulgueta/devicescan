@@ -1,13 +1,45 @@
 // Removes the parts of the Android build that change with the build computer,
 // so that two builds from the same source give the same APK content (F-Droid reproducible builds).
 // This file is CommonJS: the Expo config loader compiles only app.config.ts, not the files that it imports.
-const { withAppBuildGradle, withGradleProperties } = require("expo/config-plugins");
+const {
+  withAppBuildGradle,
+  withGradleProperties,
+  withProjectBuildGradle,
+} = require("expo/config-plugins");
 
 const DEPENDENCIES_INFO = `    // Google Play reads this block. It is encrypted with a key of Google, so it is not reproducible.
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false
     }
+`;
+
+const NATIVE_PATHS_MARKER = "// with-reproducible-android: native paths";
+
+// The C and C++ compilers write absolute paths into the native libraries: __FILE__ in assertion
+// messages, and the debug information that the GNU build ID is calculated from. The CMake folder
+// names (.cxx/RelWithDebInfo/<hash>) also come from absolute paths. These flags replace the
+// repository folder and the Gradle user home with relative names, so the build folder does not
+// change the APK. The flags go to each Android module with C or C++ code.
+const NATIVE_PATHS = `
+${NATIVE_PATHS_MARKER}
+def reproducibleRepositoryRoot = rootDir.toPath().resolve("../../..").normalize().toString()
+def reproducibleGradleHome = gradle.gradleUserHomeDir.toPath().normalize().toString()
+def reproducibleNativeFlags = [
+  "-ffile-prefix-map=\${reproducibleRepositoryRoot}/=",
+  "-ffile-prefix-map=\${reproducibleGradleHome}/=gradle-user-home/",
+  "-fdebug-compilation-dir=.",
+]
+subprojects { project ->
+  ["com.android.application", "com.android.library"].each { pluginId ->
+    project.plugins.withId(pluginId) {
+      project.androidComponents.finalizeDsl { android ->
+        android.defaultConfig.externalNativeBuild.cmake.cFlags.addAll(reproducibleNativeFlags)
+        android.defaultConfig.externalNativeBuild.cmake.cppFlags.addAll(reproducibleNativeFlags)
+      }
+    }
+  }
+}
 `;
 
 /** @type {import("expo/config-plugins").ConfigPlugin} */
@@ -19,6 +51,22 @@ const withReproducibleAndroid = (config) => {
       (item) => item.type !== "property" || item.key !== "reactNativeDevServerIp",
     );
     gradle.modResults.push({ type: "property", key: "reactNativeDevServerIp", value: "localhost" });
+    return gradle;
+  });
+
+  config = withProjectBuildGradle(config, (gradle) => {
+    const contents = gradle.modResults.contents;
+    if (!contents.includes(NATIVE_PATHS_MARKER)) {
+      // The block must come before the root plugins: they evaluate some modules, and after that
+      // it is too late to change the DSL of these modules.
+      const rootPlugin = /^apply plugin: "expo-root-project"$/m;
+      if (!rootPlugin.test(contents)) {
+        throw new Error(
+          'with-reproducible-android: android/build.gradle has no `apply plugin: "expo-root-project"` line.',
+        );
+      }
+      gradle.modResults.contents = contents.replace(rootPlugin, `${NATIVE_PATHS}\n$&`);
+    }
     return gradle;
   });
 
