@@ -36,6 +36,13 @@ subprojects { project ->
       project.androidComponents.finalizeDsl { android ->
         android.defaultConfig.externalNativeBuild.cmake.cFlags.addAll(reproducibleNativeFlags)
         android.defaultConfig.externalNativeBuild.cmake.cppFlags.addAll(reproducibleNativeFlags)
+        if (project.name == "react-native-reanimated") {
+          // Reanimated links its release library with ThinLTO. ThinLTO renames local symbols with a
+          // hash of each module, and the module keeps the absolute source path. The symbol table is
+          // stripped from the APK, but the GNU build ID is calculated before the strip.
+          android.defaultConfig.externalNativeBuild.cmake.arguments.add(
+            "-DCMAKE_SHARED_LINKER_FLAGS_RELWITHDEBINFO=-Wl,--build-id=none")
+        }
       }
     }
   }
