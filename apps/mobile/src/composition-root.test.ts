@@ -139,6 +139,7 @@ void mock.module("expo-secure-store", () => ({
   setItemAsync: notInBun,
 }));
 void mock.module("image-pipeline", () => ({
+  createFrameDetector: notInBun,
   getImagePipeline: () => ({
     process: async (_input: string, corners: unknown, output: string) => {
       nativeCorners.push(corners);
@@ -181,6 +182,7 @@ void mock.module("./capture/infrastructure/document-camera", () => ({
   DocumentCameraView: notInBun,
   useDocumentCamera: notInBun,
   useCameraAccess: notInBun,
+  useLiveOutline: notInBun,
 }));
 
 // Files that a crash left: a temporary page file, a plain work file, a copy of the picker and a

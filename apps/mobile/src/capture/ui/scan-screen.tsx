@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { AppState, View } from "react-native";
 
+import { shouldDetectOutline } from "@/capture/application/live-outline";
 import {
   TORCH_AT_START,
   nextTorch,
@@ -18,10 +19,12 @@ import {
   getScanDestination,
   useCameraAccess,
   useScanCamera,
+  useScanOutline,
 } from "@/composition-root";
 import type { DestinationLine } from "@/export/application/destination-line";
 import { ThemedSymbol } from "@/shared/ui/themed-symbol";
 
+import { PageOutline } from "./page-outline";
 import { ImportStatus, usePhotoImport } from "./photo-import";
 
 type PageJob = ReturnType<typeof usePhotoImport>;
@@ -111,6 +114,11 @@ function ScanWithCamera({ job, access }: { job: PageJob; access: CameraAccess })
     failed: hasFailed,
   });
   const isReady = cameraState === "ready";
+  // The live outline: only while the camera shows its image, and not while a photo is in work. After
+  // a failed photo, the detection starts again.
+  const { frameOutput, outline, isDetecting } = useScanOutline({
+    isEnabled: shouldDetectOutline({ isReady, isActive, isStarted, isBusy: job.isBusy }),
+  });
 
   // The torch goes off when the screen is hidden. The state changes during the render (not in an
   // effect), when `isActive` changes.
@@ -127,21 +135,25 @@ function ScanWithCamera({ job, access }: { job: PageJob; access: CameraAccess })
       cameraState={cameraState}
       cameraView={
         device !== undefined && !hasFailed ? (
-          <DocumentCameraView
-            device={device}
-            photoOutput={photoOutput}
-            isActive={isActive}
-            isTorchOn={isTorchOn}
-            onStarted={() => setIsStarted(true)}
-            onStopped={() => {
-              setIsStarted(false);
-              setIsTorchOn((isOn) => nextTorch(isOn, "camera-stopped"));
-            }}
-            onError={(error) => {
-              if (__DEV__) console.warn(`CAMERA failed: ${error.message}`);
-              setHasFailed(true);
-            }}
-          />
+          <>
+            <DocumentCameraView
+              device={device}
+              photoOutput={photoOutput}
+              frameOutput={frameOutput}
+              isActive={isActive}
+              isTorchOn={isTorchOn}
+              onStarted={() => setIsStarted(true)}
+              onStopped={() => {
+                setIsStarted(false);
+                setIsTorchOn((isOn) => nextTorch(isOn, "camera-stopped"));
+              }}
+              onError={(error) => {
+                if (__DEV__) console.warn(`CAMERA failed: ${error.message}`);
+                setHasFailed(true);
+              }}
+            />
+            {isReady ? <PageOutline outline={outline} isDetecting={isDetecting} /> : null}
+          </>
         ) : null
       }
       torch={

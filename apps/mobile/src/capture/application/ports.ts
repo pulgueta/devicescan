@@ -1,3 +1,5 @@
+import type { FrameOutline } from "../domain/frame-outline";
+
 /** The photo picker of the system. It needs no permission. */
 export type PhotoPicker = {
   /**
@@ -18,3 +20,11 @@ export type PhotoCamera = {
    */
   takePhoto(): Promise<string>;
 };
+
+/**
+ * Finds the page in one live camera frame (F01). It runs on the frame thread of the camera, as a
+ * worklet, and returns when the detection is complete. It does not keep the frame. It writes no file
+ * and no log. It throws when the frame cannot be read. `Frame` is the frame type of the camera
+ * library: the application code does not read it.
+ */
+export type FrameOutlineDetector<Frame> = (frame: Frame) => FrameOutline;

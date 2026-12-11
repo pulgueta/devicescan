@@ -2,9 +2,11 @@ import { randomUUID } from "expo-crypto";
 
 import { importCameraPhoto, importPickedPhoto } from "@/capture/application/import-photo";
 import type { ImportPhotoDeps, ImportResult } from "@/capture/application/import-photo";
+import type { OutlineCheckResult } from "@/capture/application/outline-rate";
 import type { PhotoCamera } from "@/capture/application/ports";
 import { cameraTemporaryFiles } from "@/capture/infrastructure/camera-temporary-files";
-import { useDocumentCamera } from "@/capture/infrastructure/document-camera";
+import { useDocumentCamera, useLiveOutline } from "@/capture/infrastructure/document-camera";
+import { nitroFrameOutlineDetector } from "@/capture/infrastructure/nitro-frame-detector";
 import { systemPhotoPicker } from "@/capture/infrastructure/photo-picker";
 import { getScanDestinationLine } from "@/export/application/destination-line";
 import { sampleRouteRepository } from "@/export/infrastructure/sample-routes";
@@ -214,6 +216,18 @@ const moveCameraPhoto = (path: string, name: string) => workFolder.moveInPath(pa
  */
 export function useScanCamera() {
   return useDocumentCamera({ moveIn: moveCameraPhoto, newId: randomUUID });
+}
+
+/**
+ * The live page outline of the scan screen (F01). It detects only while `isEnabled` is true. Give
+ * `frameOutput` to `DocumentCameraView` and `outline` to the outline view. `onResult` is only for the
+ * development check.
+ */
+export function useScanOutline(options: {
+  isEnabled: boolean;
+  onResult?: (result: OutlineCheckResult) => void;
+}) {
+  return useLiveOutline({ detect: nitroFrameOutlineDetector(), ...options });
 }
 
 export { DocumentCameraView, useCameraAccess } from "@/capture/infrastructure/document-camera";
