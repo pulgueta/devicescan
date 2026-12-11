@@ -34,6 +34,7 @@ target_sources(
   ../nitrogen/generated/android/DeviceScanImagePipelineOnLoad.cpp
   # Shared Nitrogen C++ sources
   ../nitrogen/generated/shared/c++/HybridImagePipelineSpec.cpp
+  ../nitrogen/generated/shared/c++/HybridFrameDetectorSpec.cpp
   # Android-specific Nitrogen C++ sources
   
 )

@@ -19,7 +19,12 @@ Pod::Spec.new do |s|
     # The shared core and the vendored JPEG codec. The host tests in cpp/tests are not part of the app.
     "cpp/core/*.{hpp,cpp}",
     "cpp/vendor/stb/*.h",
+    # Apple Vision document segmentation for the camera frames. Only the iOS build has it.
+    "ios/*.{hpp,mm}",
   ]
+
+  # System frameworks. Vision does the document segmentation on iOS.
+  s.frameworks = "Vision", "CoreVideo"
 
   # The image core is slow without optimization (about 5 times slower with -O0). The Debug
   # configuration also uses -O2, so that the times in a development build are near the times of a

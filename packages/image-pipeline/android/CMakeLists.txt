@@ -12,6 +12,7 @@ set(CMAKE_CXX_STANDARD 20)
 add_library(${PACKAGE_NAME} SHARED
   src/main/cpp/cpp-adapter.cpp
   ../cpp/HybridImagePipeline.cpp
+  ../cpp/HybridFrameDetector.cpp
   ../cpp/core/codec.cpp
   ../cpp/core/detect.cpp
   ../cpp/core/enhance.cpp

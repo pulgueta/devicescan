@@ -1,4 +1,4 @@
-import type { HybridObject } from "react-native-nitro-modules";
+import type { HybridObject, UInt64 } from "react-native-nitro-modules";
 
 /** A point in pixels of the upright source photo. */
 export interface Point {
@@ -85,4 +85,48 @@ export interface ImagePipeline extends HybridObject<{ ios: "c++"; android: "c++"
    * pixels or less (never larger), and writes it to a JPEG file in the same way as `process`.
    */
   resize(inputPath: string, outputPath: string, maxEdge: number): Promise<ResizeRun>;
+}
+
+/**
+ * The outline of a page in one camera frame. The corners are from 0 to 1 of the width and of the
+ * height of the upright frame, from its top-left corner.
+ */
+export interface FrameOutline {
+  /** The four corners of the page. Absent when the detector found no clear outline. */
+  corners?: Quad;
+  /** From 0 to 1. The meaning is different for each platform: see `FrameDetector`. */
+  confidence: number;
+  /** The size of the upright frame in pixels. */
+  uprightWidth: number;
+  uprightHeight: number;
+  /** The time of the detection in milliseconds, with the upright copy of the frame. */
+  detectMs: number;
+}
+
+/**
+ * Finds the page in camera frames. Each method runs on the thread of the caller (the frame thread
+ * of the camera) and returns when the detection is complete. It does not keep the frame, and it
+ * writes no file and no log.
+ */
+export interface FrameDetector extends HybridObject<{ ios: "c++"; android: "c++" }> {
+  /**
+   * The classic detector of the shared C++ core, on 8-bit gray pixels (the luma plane of a YUV
+   * frame). `rotation` is the clockwise turn in degrees (0, 90, 180 or 270) that makes the frame
+   * upright. The confidence is the part of the weakest side that has a clear edge; the detector gives
+   * corners only at 0.8 or more. Used on Android.
+   */
+  detectLuma(
+    luma: ArrayBuffer,
+    width: number,
+    height: number,
+    bytesPerRow: number,
+    rotation: number,
+  ): FrameOutline;
+  /**
+   * Apple Vision document segmentation on a `CVPixelBuffer`, given as its address (the `pointer` of
+   * the native buffer of a frame). The caller keeps the buffer until this method returns. `rotation`
+   * is as in `detectLuma`. The confidence is the confidence of Vision. Only on iOS: on Android it
+   * throws.
+   */
+  detectPixelBuffer(pixelBuffer: UInt64, rotation: number): FrameOutline;
 }

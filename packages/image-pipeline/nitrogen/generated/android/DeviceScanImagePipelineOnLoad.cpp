@@ -16,6 +16,7 @@
 #include <NitroModules/HybridObjectRegistry.hpp>
 
 #include "HybridImagePipeline.hpp"
+#include "HybridFrameDetector.hpp"
 
 namespace margelo::nitro::imagepipeline {
 
@@ -42,6 +43,15 @@ void registerAllNatives() {
                     "The HybridObject \"HybridImagePipeline\" is not default-constructible! "
                     "Create a public constructor that takes zero arguments to be able to autolink this HybridObject.");
       return std::make_shared<HybridImagePipeline>();
+    }
+  );
+  HybridObjectRegistry::registerHybridObjectConstructor(
+    "FrameDetector",
+    []() -> std::shared_ptr<HybridObject> {
+      static_assert(std::is_default_constructible_v<HybridFrameDetector>,
+                    "The HybridObject \"HybridFrameDetector\" is not default-constructible! "
+                    "Create a public constructor that takes zero arguments to be able to autolink this HybridObject.");
+      return std::make_shared<HybridFrameDetector>();
     }
   );
 }

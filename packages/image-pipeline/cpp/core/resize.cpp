@@ -89,4 +89,35 @@ Image downscale(const Image& source, Size size) {
   return output;
 }
 
+std::vector<uint8_t> downscaleGray(const uint8_t* pixels, int width, int height, Size size) {
+  if (size.width > width || size.height > height) {
+    std::ostringstream message;
+    message << "The size " << size.width << " x " << size.height << " is larger than the image (" << width << " x "
+            << height << ").";
+    throw std::invalid_argument(message.str());
+  }
+  std::vector<uint8_t> output(static_cast<size_t>(size.width) * size.height);
+  Taps columns = areaTaps(width, size.width);
+  Taps rows = areaTaps(height, size.height);
+
+  // The same steps and the same float arithmetic as `downscale`, for one channel.
+  std::vector<float> sums(static_cast<size_t>(width));
+  for (int y = 0; y < size.height; y++) {
+    std::fill(sums.begin(), sums.end(), 0.0f);
+    for (int t = rows.offset[y]; t < rows.offset[y + 1]; t++) {
+      const uint8_t* in = pixels + static_cast<size_t>(rows.first[y] + t - rows.offset[y]) * width;
+      float weight = rows.weights[t];
+      for (size_t i = 0; i < sums.size(); i++) sums[i] += in[i] * weight;
+    }
+    uint8_t* out = output.data() + static_cast<size_t>(y) * size.width;
+    for (int x = 0; x < size.width; x++) {
+      float v = 0;
+      const float* in = sums.data() + columns.first[x];
+      for (int t = columns.offset[x]; t < columns.offset[x + 1]; t++, in++) v += in[0] * columns.weights[t];
+      out[x] = static_cast<uint8_t>(std::min(255.0f, v + 0.5f));
+    }
+  }
+  return output;
+}
+
 }  // namespace pipeline

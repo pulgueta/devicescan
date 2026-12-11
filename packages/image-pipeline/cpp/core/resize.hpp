@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 #include "image.hpp"
 #include "perspective.hpp"
@@ -17,5 +18,11 @@ Size fitSize(Size size, int64_t maxPixels, double maxEdge);
 // mean of the source area that it covers. This filter does not alias when it reduces the size.
 // Throws std::invalid_argument when `size` is larger than the image in a direction.
 Image downscale(const Image& source, Size size);
+
+// The same area-average downscale as `downscale` for 8-bit gray pixels with no padding between rows:
+// each output byte is the value that `downscale` gives for one channel of an image with these
+// values. Gives size.width x size.height bytes. Throws std::invalid_argument when `size` is larger
+// than the image in a direction.
+std::vector<uint8_t> downscaleGray(const uint8_t* pixels, int width, int height, Size size);
 
 }  // namespace pipeline

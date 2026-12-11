@@ -52,6 +52,37 @@ Detection detectPage(const GrayImage& image);
 // detectionImage, then detectPage. The corners are in the pixels of `image`.
 Detection detectPage(const Image& image);
 
+// A camera frame with 8-bit gray pixels, for example the luma (Y) plane of a YUV frame. The caller
+// owns the memory. The frame is not upright: `rotation` tells how to turn it.
+struct GrayFrame {
+  const uint8_t* pixels = nullptr;
+  // The number of bytes that the detector can read at `pixels`. The last row can be shorter than
+  // `rowStride` (Android gives this), but it must have `width` bytes.
+  size_t byteCount = 0;
+  // The size of the frame in the memory, before the turn.
+  int width = 0;
+  int height = 0;
+  // The bytes from the start of a row to the start of the next row: `width` or more.
+  int rowStride = 0;
+  // The clockwise turn in degrees that makes the frame upright: 0, 90, 180 or 270.
+  int rotation = 0;
+};
+
+// The result for a camera frame. The corners are in the pixels of the upright frame.
+struct FrameDetection {
+  Detection detection;
+  int uprightWidth = 0;
+  int uprightHeight = 0;
+};
+
+// Finds the outline of a page in a camera frame. It makes an upright gray copy of the frame (no
+// color image and no decode), then does the same steps as detectPage(const Image&): for the same gray
+// pixels, the result is the same as for an upright photo with these pixels.
+// Throws std::invalid_argument when `pixels` is null or `byteCount` is 0, when the width or the height
+// is less than 1 or the frame has more than kMaxPixels pixels, when `rowStride` is less than the
+// width, when `byteCount` is too small for the rows, or when `rotation` is not 0, 90, 180 or 270.
+FrameDetection detectFrame(const GrayFrame& frame);
+
 // Finds the outline of a page in an upright photo from loadPhoto (for example with a maximum edge
 // of kDetectEdge). The corners are in the pixels of the upright source photo (Photo::source), thus
 // cropPage accepts them for the full photo.

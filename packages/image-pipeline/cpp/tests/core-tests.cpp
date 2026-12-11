@@ -445,6 +445,44 @@ static void checkFinds(const char* name, const Image& image, const Quad& page, d
   if (d.found) CHECK(cornerError(d.corners, page) < tolerance);
 }
 
+// A camera frame in memory: the gray pixels of the upright image `upright` (one channel of an image
+// with three equal channels), turned so that a clockwise turn of `rotation` degrees makes them
+// upright again, with `padding` bytes of other values at the end of each row.
+struct TestFrame {
+  std::vector<uint8_t> bytes;
+  GrayFrame frame;
+};
+
+static TestFrame frameOf(const Image& upright, int rotation, int padding) {
+  bool swap = rotation == 90 || rotation == 270;
+  int width = swap ? upright.height : upright.width, height = swap ? upright.width : upright.height;
+  int stride = width + padding;
+  TestFrame t;
+  t.bytes.assign(static_cast<size_t>(stride) * height, 0);
+  Random random{static_cast<uint32_t>(rotation + padding)};
+  for (auto& b : t.bytes) b = static_cast<uint8_t>(random.between(0, 255));
+  for (int y = 0; y < height; y++) {
+    for (int x = 0; x < width; x++) {
+      // The upright pixel that the clockwise turn moves to (x, y) of the memory frame is the inverse.
+      int ux = x, uy = y;
+      if (rotation == 90) ux = height - 1 - y, uy = x;
+      if (rotation == 180) ux = width - 1 - x, uy = height - 1 - y;
+      if (rotation == 270) ux = y, uy = width - 1 - x;
+      t.bytes[static_cast<size_t>(y) * stride + x] = upright.row(uy)[ux * 3];
+    }
+  }
+  t.frame = GrayFrame{t.bytes.data(), t.bytes.size(), width, height, stride, rotation};
+  return t;
+}
+
+static bool sameDetection(const Detection& a, const Detection& b) {
+  return a.found == b.found && a.confidence == b.confidence && a.corners.topLeft.x == b.corners.topLeft.x &&
+         a.corners.topLeft.y == b.corners.topLeft.y && a.corners.topRight.x == b.corners.topRight.x &&
+         a.corners.topRight.y == b.corners.topRight.y && a.corners.bottomRight.x == b.corners.bottomRight.x &&
+         a.corners.bottomRight.y == b.corners.bottomRight.y && a.corners.bottomLeft.x == b.corners.bottomLeft.x &&
+         a.corners.bottomLeft.y == b.corners.bottomLeft.y;
+}
+
 int main() {
   test("an identity quadrilateral keeps the pixels", [] {
     Image source = makeImage(64, 48);
@@ -1689,6 +1727,104 @@ int main() {
           }) == "Corner (5000, 0) is outside the image (4032 x 3024).");
     std::remove("build/process-1.jpg");
     std::remove("build/process-1-page.jpg");
+  });
+
+  // The camera frame entry (detectFrame in detect.hpp).
+
+  test("the frame detector gives the same result as the photo detector for the same gray pixels", [] {
+    Quad page{{130, 70}, {500, 95}, {540, 420}, {100, 400}};
+    // 640 x 480 is downscaled to the detector size; 320 x 240 is not.
+    for (int scale : {2, 1}) {
+      Quad scaled{{page.topLeft.x / scale, page.topLeft.y / scale},
+                  {page.topRight.x / scale, page.topRight.y / scale},
+                  {page.bottomRight.x / scale, page.bottomRight.y / scale},
+                  {page.bottomLeft.x / scale, page.bottomLeft.y / scale}};
+      Image upright = sceneImage(640 / scale, 480 / scale, scaled, 225, 55);
+      addText(upright, scaled);
+      addNoise(upright, 6, 21);
+      // Make the three channels equal, as in a gray photo.
+      for (int y = 0; y < upright.height; y++) {
+        for (int x = 0; x < upright.width; x++) std::memset(pixel(upright, x, y), pixel(upright, x, y)[0], 3);
+      }
+      Detection expected = detectPage(upright);
+      CHECK(expected.found);
+      for (int rotation : {0, 90, 180, 270}) {
+        for (int padding : {0, 48}) {
+          TestFrame t = frameOf(upright, rotation, padding);
+          FrameDetection d = detectFrame(t.frame);
+          printDetection("frame", d.detection);
+          CHECK(d.uprightWidth == upright.width && d.uprightHeight == upright.height);
+          CHECK(sameDetection(d.detection, expected));
+        }
+      }
+    }
+  });
+
+  test("the frame detector finds a turned page in a turned frame", [] {
+    Quad page = turnedRectangle(240, 330, 260, 360, 28);
+    Image upright = sceneImage(480, 640, page, 230, 70);
+    addText(upright, page);
+    addNoise(upright, 6, 22);
+    for (int rotation : {0, 90, 180, 270}) {
+      TestFrame t = frameOf(upright, rotation, 16);
+      FrameDetection d = detectFrame(t.frame);
+      CHECK(d.detection.found);
+      CHECK(isValidDetection(d.detection, 480, 640));
+      if (d.detection.found) CHECK(cornerError(d.detection.corners, page) < 6.4);
+    }
+  });
+
+  test("the frame detector accepts a last row that is shorter than the row stride", [] {
+    Image upright = sceneImage(64, 48, Quad{{10, 8}, {54, 8}, {54, 40}, {10, 40}}, 220, 40);
+    TestFrame t = frameOf(upright, 0, 12);
+    t.frame.byteCount = static_cast<size_t>(t.frame.rowStride) * 47 + 64;
+    FrameDetection d = detectFrame(t.frame);
+    CHECK(d.uprightWidth == 64 && d.uprightHeight == 48);
+    CHECK(isValidDetection(d.detection, 64, 48));
+  });
+
+  test("the frame detector refuses an empty, a short or a wrong frame", [] {
+    std::vector<uint8_t> bytes(100 * 10, 128);
+    GrayFrame good{bytes.data(), bytes.size(), 100, 10, 100, 0};
+    CHECK(errorOf([&] { detectFrame(good); }).empty());
+    GrayFrame noPixels = good;
+    noPixels.pixels = nullptr;
+    CHECK(errorOf([&] { detectFrame(noPixels); }) == "The camera frame has no pixels.");
+    GrayFrame empty = good;
+    empty.byteCount = 0;
+    CHECK(errorOf([&] { detectFrame(empty); }) == "The camera frame has no pixels.");
+    GrayFrame short1 = good;
+    short1.byteCount = 100 * 9 + 99;
+    CHECK(errorOf([&] { detectFrame(short1); }) ==
+          "The camera frame 100 x 10 needs 1000 bytes with a row stride of 100. It has 999.");
+    GrayFrame stride = good;
+    stride.rowStride = 99;
+    CHECK(errorOf([&] { detectFrame(stride); }) ==
+          "The row stride 99 of the camera frame is less than its width 100.");
+    GrayFrame size = good;
+    size.width = 0;
+    CHECK(errorOf([&] { detectFrame(size); }) == "The image size 0 x 10 is not valid. The width and the height must be 1 pixel or more.");
+    for (int rotation : {-90, 45, 360}) {
+      GrayFrame turned = good;
+      turned.rotation = rotation;
+      CHECK(errorOf([&] { detectFrame(turned); }) ==
+            "The rotation " + std::to_string(rotation) + " is not valid. It must be 0, 90, 180 or 270.");
+    }
+    // A tiny frame gives no outline, not an error.
+    uint8_t one = 200;
+    FrameDetection tiny = detectFrame(GrayFrame{&one, 1, 1, 1, 1, 90});
+    CHECK(!tiny.detection.found && tiny.uprightWidth == 1 && tiny.uprightHeight == 1);
+  });
+
+  test("the frame detector takes a short time on a 640 x 480 frame", [] {
+    Quad page{{130, 70}, {500, 95}, {540, 420}, {100, 400}};
+    Image upright = sceneImage(640, 480, page, 225, 55);
+    addText(upright, page);
+    addNoise(upright, 10, 23);
+    TestFrame t = frameOf(upright, 90, 64);
+    auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < 20; i++) detectFrame(t.frame);
+    std::printf("  info: 20 frame detections on 640 x 480 pixels: %lld ms\n", msSince(start));
   });
 
   std::printf(failures == 0 ? "All checks pass.\n" : "%d checks fail.\n", failures);

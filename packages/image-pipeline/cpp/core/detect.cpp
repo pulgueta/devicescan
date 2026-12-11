@@ -561,19 +561,27 @@ Detection detectPage(const GrayImage& image) {
   return result;
 }
 
-Detection detectPage(const Image& image) {
-  GrayImage gray = detectionImage(image);
-  Detection result = detectPage(gray);
+namespace {
+
+// Moves the corners from the pixels of `gray` to the pixels of an image of `width` x `height` that it
+// is the area-average downscale of. The downscale keeps the edges of the image at the same place,
+// thus one scale for each direction maps the corners.
+Detection scaleCorners(Detection result, const GrayImage& gray, int width, int height) {
   if (!result.found) return result;
-  // The area-average downscale keeps the edges of the image at the same place, thus one scale for
-  // each direction maps the corners.
-  double sx = static_cast<double>(image.width) / gray.width, sy = static_cast<double>(image.height) / gray.height;
+  double sx = static_cast<double>(width) / gray.width, sy = static_cast<double>(height) / gray.height;
   for (Point* p : {&result.corners.topLeft, &result.corners.topRight, &result.corners.bottomRight,
                    &result.corners.bottomLeft}) {
-    p->x = std::min(p->x * sx, static_cast<double>(image.width));
-    p->y = std::min(p->y * sy, static_cast<double>(image.height));
+    p->x = std::min(p->x * sx, static_cast<double>(width));
+    p->y = std::min(p->y * sy, static_cast<double>(height));
   }
   return result;
+}
+
+}  // namespace
+
+Detection detectPage(const Image& image) {
+  GrayImage gray = detectionImage(image);
+  return scaleCorners(detectPage(gray), gray, image.width, image.height);
 }
 
 Detection detectPage(const Photo& photo) {
@@ -587,6 +595,58 @@ Detection detectPage(const Photo& photo) {
     p->y = std::min(p->y * sy, static_cast<double>(photo.source.height));
   }
   return result;
+}
+
+
+FrameDetection detectFrame(const GrayFrame& frame) {
+  if (frame.pixels == nullptr || frame.byteCount == 0) {
+    throw std::invalid_argument("The camera frame has no pixels.");
+  }
+  checkImageSize(frame.width, frame.height);
+  if (frame.rowStride < frame.width) {
+    std::ostringstream text;
+    text << "The row stride " << frame.rowStride << " of the camera frame is less than its width " << frame.width
+         << ".";
+    throw std::invalid_argument(text.str());
+  }
+  size_t needed = static_cast<size_t>(frame.rowStride) * (frame.height - 1) + frame.width;
+  if (frame.byteCount < needed) {
+    std::ostringstream text;
+    text << "The camera frame " << frame.width << " x " << frame.height << " needs " << needed
+         << " bytes with a row stride of " << frame.rowStride << ". It has " << frame.byteCount << ".";
+    throw std::invalid_argument(text.str());
+  }
+  int r = frame.rotation;
+  if (r != 0 && r != 90 && r != 180 && r != 270) {
+    std::ostringstream text;
+    text << "The rotation " << r << " is not valid. It must be 0, 90, 180 or 270.";
+    throw std::invalid_argument(text.str());
+  }
+
+  // The upright gray copy. A clockwise turn of 90 degrees moves the memory pixel (x, y) to
+  // (height - 1 - y, x) of the upright image.
+  bool swap = r == 90 || r == 270;
+  int width = swap ? frame.height : frame.width, height = swap ? frame.width : frame.height;
+  std::vector<uint8_t> upright(static_cast<size_t>(width) * height);
+  auto at = [&](int x, int y) { return frame.pixels[static_cast<size_t>(y) * frame.rowStride + x]; };
+  for (int y = 0; y < height; y++) {
+    uint8_t* out = upright.data() + static_cast<size_t>(y) * width;
+    for (int x = 0; x < width; x++) {
+      if (r == 0) out[x] = at(x, y);
+      else if (r == 90) out[x] = at(y, frame.height - 1 - x);
+      else if (r == 180) out[x] = at(frame.width - 1 - x, frame.height - 1 - y);
+      else out[x] = at(frame.width - 1 - y, x);
+    }
+  }
+
+  // The same size and the same downscale as detectionImage, thus the same gray image as for a
+  // photo with these pixels.
+  Size size = fitSize({width, height}, INT64_MAX, kDetectEdge);
+  GrayImage gray{size.width, size.height, {}};
+  if (size.width == width && size.height == height) gray.pixels = std::move(upright);
+  else gray.pixels = downscaleGray(upright.data(), width, height, size);
+
+  return {scaleCorners(detectPage(gray), gray, width, height), width, height};
 }
 
 }  // namespace pipeline
