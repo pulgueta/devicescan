@@ -4,7 +4,7 @@
 //   to install the photo picker module on old Android versions. The app does not use Google Play
 //   services.
 // - The `<queries>` intents for the camera apps (IMAGE_CAPTURE, ACTION_VIDEO_CAPTURE). The app
-//   does not open a camera app; it has its own camera in a later task.
+//   does not open a camera app; it has its own camera (react-native-vision-camera).
 // The merged manifest of the build applies `tools:node="remove"`.
 // This file is CommonJS: the Expo config loader compiles only app.config.ts, not the files that it imports.
 const { AndroidConfig, withAndroidManifest } = require("expo/config-plugins");
