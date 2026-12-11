@@ -82,7 +82,8 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T4 Pipeline hardening: EXIF, PNG, temporary file and rename, large-sensor limit and downscale. No dependency. Route: one writer. Test first: C++ host tests. Device check (time).
 - [x] T5 Classic C++ edge detector and the host accuracy harness; the "no outline, show manual crop" flag (F02). Depends on T4, Q13. Route: one writer. Test first: synthetic quadrilaterals.
 - [x] T6 Camera spike, then the capture screen: preview, shutter, torch, `check:apk`. Depends on T3, Q14. Route: one writer. No test first for the native and visual part (exception recorded here). Device check.
-- [ ] T7 Live outline at 15 fps or more, auto-capture with a stability rule, the kept switch; Vision on iOS; spoken state for the screen reader. Depends on T5, T6. Route: one writer. Test first: the stability rule. Device check.
+- [x] T7a Live outline at 15 fps or more: the frame path, the outline on the camera view, Vision on iOS for frames. Depends on T5, T6. Route: one writer. Test first: the frame mapping and the hold rule. Device check.
+- [ ] T7b Auto-capture with a stability rule, the kept switch; Vision on iOS for the still photo; spoken state for the screen reader. Depends on T7a. Route: one writer. Test first: the stability rule. Device check.
 - [ ] T8 Batch and review: thumbnail strip, retake, rotate, delete with undo, reorder; the interrupted batch is kept. Depends on T7. Route: one writer. Test first: the batch reducer. Device check.
 - [ ] T9 Manual crop with magnifier, snap, and an adjustable value for the screen reader (F05). Depends on T8. Route: one writer. Test first: snap mathematics. Device check with VoiceOver and TalkBack.
 - [ ] T10 Filters (F03, F36) with intensity for each page; render again from the original (F35). Depends on T4, T8. Route: one writer. Test first: the 10-edit quality test. Device check (500 ms).
@@ -315,6 +316,31 @@ Known limits and points for the M1 gate (T18):
 - The F-Droid review must confirm the two prebuilt CameraX libraries.
 - On the iOS Simulator the app asks for the camera permission before it finds that there is no back camera.
 
+### T7a Live outline (done 2026-12-10)
+
+Route: one writer (delegated), one independent reviewer (the assessment was high: untracked files), one writer for the corrections, then the parent device check. Trigger: more than 2 non-trivial files, native and application code. T7 was divided: T7a is the frame path and the outline, T7b is auto-capture. Commits: facd350 (detector entry for frames in `packages/image-pipeline`), 6a05f16 (`react-native-vision-camera-worklets` 5.2.5), 8080f94 (capture: the live outline), 91d7892 (architecture document).
+
+Result:
+
+- Frame path: `useFrameOutput` (YUV, target 480 x 640) gives each frame to a frame worklet. The worklet calls the Nitro object `FrameDetector` synchronously. Android: the C++ `detectFrame` reads the Y plane (stride and rotation applied). iOS: `VNDetectDocumentSegmentationRequest` on the pixel buffer. The result goes into a Reanimated shared value and an SVG polygon in the marker color shows it. No frame leaves native memory and no frame is stored.
+- An outline stays for 300 ms after the last result with an outline. Detection stops while a page is processed, while the screen is hidden and while the camera is not ready (`shouldDetectOutline`), and a late result is not shown (`isDetecting`).
+- Development route `devicescan://dev/outline-check` shows the rate, the detection time and the facts of the last frame.
+
+Evidence:
+
+- `bun run test`: 316 + 14 + 41 pass, 0 fail (parent run). `test:native` and `test:native:asan` pass (writer run; the reviewer's fuzz run under sanitizers: 496 accepted, 309 refused, 0 failures). `accuracy` is unchanged. Lint, typecheck and format check pass.
+- Builds (writer run, before the TypeScript-only correction pass): iOS Release for the simulator, `assembleRelease`, `check:apk` 0 findings, permissions unchanged, release package 204,323,424 bytes.
+- Review: one blocking defect. The rotation map was 180 degrees wrong for `left` and `right` (in VisionCamera 5.2.5 the frame orientation `left` means a 90 degree clockwise turn). Corrected, with the library lines cited in the code. Also corrected: a stale outline after a stop, a UI import of `domain`, tests for the lifecycle gate and the 300 ms value, the frame size text in ARCHITECTURE.md.
+- Android Emulator (debug build, a drawn test page as the camera image, placed away from the centre): the frame is 640 x 480 with orientation `left`; the app gives 90 degrees; the outline is on the page. With the old map put back for one run, the outline is 180 degrees away from the page, so the check can see the defect. Rate: 24 to 30 outlines per second; detection: median 1.3 to 2.3 ms, maximum 11 to 30 ms. Scan screen: the outline shows, it goes away during the photo job, two fast presses give one document, and the page of the document is cropped to the outline.
+
+Known limits and points for the M1 gate (T18):
+
+- iOS: not checked on a device (the simulator has no camera). The frame size on iOS is the preview size, so the Vision time must be measured on an iPhone. Vision has no confidence limit yet (T7b).
+- The 15 fps figure is from an emulator. Measure it on physical phones.
+- No limit on the detection rate (one detection for each frame, about 30 each second). Decide after the power measurement on a phone.
+- On Android the Y plane can be limited range (16 to 235). The detector thresholds are relative, so no correction was made.
+- The emulator test page comes from a replaced camera image file of the device tool (`~/.cache/serve-emu/camera/emulator-5554-back.png`, 1280 x 960; the emulator shows its left 720 x 960 part upright). Put the original checkerboard image back after the T7 checks.
+
 ## Next step
 
-T7 (writer): live outline at 15 fps or more, auto-capture, Apple Vision on iOS. Start with a spike for the frame path (the worklets package on React Native 0.88). No owner question is open for M1 (Q12 to Q16 are answered).
+T7b (writer): auto-capture with a stability rule (stable and sharp), the kept switch, spoken state for the screen reader, Apple Vision for the still photo on iOS with a confidence limit. No owner question is open for M1 (Q12 to Q16 are answered).
