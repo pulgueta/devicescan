@@ -60,10 +60,10 @@ The parent asks one question at a time. An answer is recorded here and in the do
 
 - [x] T1 Encrypted database proof. Done. Commits e893dda, a9c20e1, c08b52b. Route: delegated writer (2+ non-trivial files, native configuration). Test first for the key use case. Checks: root lint, format check, type check, tests; Expo Doctor; iOS and Android builds; the storage check passes on the two devices.
 - [x] T2 Nitro image pipeline spike. Done. Commits 2284963, f128651, c54e3ae. Route: delegated writer. Checks: root checks; C++ core tests; builds on the two systems; time for one full-resolution page on each device.
-- [ ] T3 F-Droid build proof. Route: delegated writer. Checks: two clean release builds give the same APK content; a scan finds no Google Play Services class; draft metadata.
+- [x] T3 F-Droid build proof. Done 2026-12-11 (part 1 macOS, part 2 Linux; commits f6d426d, 3c534e4, 7bc780e for part 2). Route: delegated writer. Checks: two clean release builds give the same APK content; a scan finds no Google Play Services class; draft metadata.
 - [x] T4 Test set (F41): format, measure, runner, and the FairScan photos with marked corners. Done. Commits ed7b190, 893fbba, 64a4c58. Route: delegated writer. Test first for the measure. The FairScan files keep their licence (CC BY-NC-SA 4.0) in their own folder, with attribution, and never go into the app bundle.
 - [x] T5 Apply the owner decisions. Done. Commits 6a2f8ad and ed3a516. Scope: the year on a slip step (Q3), the line at the end of the slip (Q6), the minimum OS versions (Q8). Route: parent inline after T1 (small, understood changes). Test first for Q3 and Q6.
-- [ ] T6 Gate check and report. Route: parent.
+- [x] T6 Gate check and report. Done 2026-12-11. Route: parent. Result: the gate passes with the limits in the section "T6 Gate report".
 - [x] T7 Apply Q9. Done. Commit dce0005. Scope: a key store level that keeps the key on this phone, and `android.allowBackup` off. The iOS library folder leaves the backup in M1, when the folder exists. Route: parent inline (small, understood changes).
 
 ## Acceptance criteria
@@ -240,6 +240,50 @@ Figures for the next attempt: one arm64-only build needs approximately 8 GB of d
 
 Owner question Q17 (where the next attempt runs), answered 2026-12-09: on this Mac again. The owner freed disk space (65 GB free, measured).
 
+### T3 F-Droid build proof, part 2: Linux x86_64, second attempt (2026-12-10 to 2026-12-11, done)
+
+Route: delegated verification task (two runs; a server restart stopped the first), on a clone at commit 4c3eb31 plus two patches (clone commit 0136813), in a Debian 13 container (linux/amd64 under Rosetta in OrbStack). Parent: spot check of the package hashes and of the container list; the patches are applied to this repository as commits f6d426d, 3c534e4 and 7bc780e.
+
+Proved (arm64-v8a only, clone commit 0136813):
+
+- Two clean release builds with a different path, user, host name, CPU count and time zone give the same file, byte for byte (SHA-256 `3757d7b3e0bd48cc36969b7345d01de44a97603d423d08bf5eb722f724815a70`; 1,246 of 1,246 entries are the same).
+- A real `fdroid build` (fdroidserver git 4fec67d, `--on-server`) succeeds with the corrected recipe. Its unsigned package has the same 1,246 entries. With the signature of the developer build copied onto it (apksigcopier 1.1.1), it is byte-equal to the developer build, and `apksigner` accepts it. This is the F-Droid check for a reproducible build.
+- `check:apk` on the Linux package and on the F-Droid package: 0 findings (1,246 entries, 9,127 classes).
+- The recipe lines for JDK 17 (17.0.19 from Debian bookworm), Node.js 24.18.0 and Bun 1.4.4 work in the real build. `fdroid lint` gives exit 0 and `fdroid rewritemeta` makes no change.
+
+Causes of the differences and their corrections:
+
+1. Absolute paths in native code (15 source-built libraries were different). Correction: `-ffile-prefix-map` for the repository folder and the Gradle home, and `-fdebug-compilation-dir=.`, in `apps/mobile/plugins/with-reproducible-android.js` (commit f6d426d).
+2. The build ID of `libreanimated.so` (ThinLTO makes it depend on the path). Correction: `-Wl,--build-id=none` for `react-native-reanimated` only (commit 3c534e4).
+3. The recipe line `scandelete: node_modules` made the F-Droid scanner delete four `build.gradle` files that name a local Maven repository, and the build failed. Correction: four exact `scanignore` entries in `fdroid/com.pulgueta.devicescan.yml` (commit 7bc780e).
+
+Not proved:
+
+- A pair of four-ABI builds on Linux (a real F-Droid build makes four ABIs; one pair needs 6 hours or more on this computer).
+- The source of today. The proof used the source before the camera work. The commits of M1 T6 and T7 add native modules (`react-native-vision-camera`, `react-native-nitro-image`, `react-native-vision-camera-worklets`) and two prebuilt CameraX libraries. The recipe can need more `scanignore` entries for them. Do the pair and the `fdroid build` again at the release tag.
+- A macOS package against a Linux package from the same source (the 16 prebuilt arm64 libraries are equal; the 15 source-built libraries and `classes.dex` are different, and the JavaScript bundle of the macOS package was from a different commit).
+- The effect of a different toolchain image (the two builds used one image).
+
+Points for an F-Droid submission: the scanner gives one warning for `react-native-worklets/plugin-oxc/worklets-oxc-plugin.linux-x64.node` (a build tool, not in the package); the tag `v0.1.0` in the recipe must point to a commit that contains the three corrections.
+
+Clean-up: the task removed its containers, volumes, images and build cache records (only objects with the prefix `devicescan-t3-`). 14 unnamed volumes and 5 empty build cache records that it could not prove as its own stay. The packages, logs and scripts are in the session scratch folder `t3-linux/` (not durable).
+
+### T6 Gate report (2026-12-11)
+
+| Acceptance criterion | Result | Evidence and limits |
+| --- | --- | --- |
+| Encrypted database opens on iOS and Android; a wrong key does not open it; FTS5 on 1,000 documents in 200 ms or less | Pass | T1: 1 ms (iOS Simulator) and 7 ms (Android Emulator); the wrong key gives error code 26. Limit: no physical phone. |
+| One processed full-resolution page in 1.5 s or less | Pass on the available devices | T2: median 190 ms (iOS Simulator, iPhone 18 Pro) and 258 ms (Android Emulator, Pixel 10 Pro) for 3181 x 2634 px. Limit: these are not mid-range phones, and the clock does not include edge detection. M1 T18 measures the complete page time. |
+| Two clean Android release builds give the same result; no proprietary class | Pass, with limits | T3: byte-equal on macOS (four ABIs) and on Linux (arm64-v8a); the F-Droid server build is byte-equal after the signature copy; `check:apk` 0 findings. Limits: see "Not proved" in T3 part 2. |
+| The accuracy runner gives one figure | Pass | T4: `bun run accuracy`. With the classic detector of M1 T5 the figure is 43.6 % (54 photos with no outline, 3 wrong). |
+| Lint, format check, type check and tests pass from the root | Pass | Run again on 2026-12-11 at the M1 head. |
+
+Open points that M0 gives to later milestones:
+
+- Physical phones: no M0 figure comes from a physical phone.
+- The release package asks for `INTERNET`, `SYSTEM_ALERT_WINDOW`, `VIBRATE`, `USE_BIOMETRIC` and `USE_FINGERPRINT` (and `CAMERA` from M1). Decide for each one if it stays (M1 T18). `check:apk` has no allow-list for permissions.
+- The Linux proof and the `fdroid build` must run again at the release tag (four ABIs).
+
 ## Next step
 
-T3 part 2 again in the local container (Q17), on a commit that contains the M1 T2 encryption package. Then T6 (gate check and report). M1 continues in `odd/tasks/m1-capture-to-pdf.md`.
+M0 is complete. Work continues in `odd/tasks/m1-capture-to-pdf.md`.
