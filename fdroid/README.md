@@ -17,10 +17,19 @@ Proved on 2026-12-09 on macOS on Apple silicon (arm64), Gradle 9.4.1, NDK 27.1.1
 - Two release builds from a clean state (no `android` folder, no native `build` or `.cxx` folders, no Gradle build cache, no configuration cache) give the same APK file, byte for byte. Each package has the four default ABIs (`armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64`), 1,335 entries and 137 MB. The Expo template signs the release package with the debug key. The signature is the same because the key and the content are the same.
 - `bun run check:apk` finds 0 proprietary classes, libraries and model files in the release package. In a debug package it finds 3,648 (3,089 Google Play Services classes, 269 Data Transport, 203 ML Kit, 83 Firebase, `libbarhopper_v3.so` and 3 ML Kit model files), all from the development launcher.
 
+Proved on 2026-12-11 in a Debian 13 container (linux/amd64), for the `arm64-v8a` ABI only, on the source before the camera work:
+
+- Two clean release builds with a different path, user, host name, CPU count and time zone give the same APK file, byte for byte. This needs the compiler flags that `apps/mobile/plugins/with-reproducible-android.js` adds (path mapping for native code, and no build ID for the Reanimated library).
+- A real `fdroid build` with this recipe succeeds. Its unsigned APK, with the signature of the developer build copied onto it, is byte-equal to the developer build.
+- `bun run check:apk` finds 0 proprietary classes in the Linux package and in the F-Droid package. `fdroid lint` gives no error and `fdroid rewritemeta` makes no change.
+- The scanner deletes a `build.gradle` file that names a local Maven repository when `scandelete: node_modules` is set. The four `scanignore` entries for `build.gradle` files prevent this.
+
 ## What is not proved
 
-- A build on the F-Droid build server (Debian, x86_64). NDK output is different on macOS and on Linux, so the APK from this computer is not the APK that F-Droid makes. The Linux container build is a later step.
-- The F-Droid scanner and `fdroid build` with this metadata. The `scanignore` and `scandelete` entries follow other Expo apps in fdroiddata; they are not tested.
+- A pair of Linux builds with the four ABIs. A real F-Droid build makes the four ABIs.
+- The source after the camera work (`react-native-vision-camera`, `react-native-nitro-image`, `react-native-vision-camera-worklets`, and the two prebuilt CameraX libraries). The recipe can need more `scanignore` entries. Do the two builds and `fdroid build` again at the release tag.
+- That a macOS build is equal to a Linux build. NDK output is different on macOS and on Linux.
+- The scanner gives one warning for `react-native-worklets/plugin-oxc/worklets-oxc-plugin.linux-x64.node` (a build tool that is not in the package). A reviewer can ask about it.
 - The F-Droid policy names Node.js, not Bun. If F-Droid refuses Bun, the recipe needs an npm lock file.
 - `commit: v0.1.0` is a placeholder. No release tag exists.
 - The four ABIs give a large package. The decision for one APK for each ABI comes with the first release.
