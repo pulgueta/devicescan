@@ -3,7 +3,12 @@ import { describe, expect, test } from "bun:test";
 import type { Quad } from "@/imaging/application/ports";
 import type { DocumentEvent } from "@/library/domain/document-event";
 
-import { importErrorReason, importPhoto, importPickedPhoto } from "./import-photo";
+import {
+  importCameraPhoto,
+  importErrorReason,
+  importPhoto,
+  importPickedPhoto,
+} from "./import-photo";
 import type { ImportPhotoDeps } from "./import-photo";
 
 const bytesOf = (text: string) => new TextEncoder().encode(text);
@@ -124,7 +129,7 @@ describe("importPhoto", () => {
   test("makes the page in one pipeline call that finds the outline, then the thumbnail, stores the files, then writes the rows", async () => {
     const { deps, calls } = fakes();
 
-    await importPhoto(deps, "photo-0.jpg");
+    await importPhoto(deps, "photo-0.jpg", "import");
 
     // id1 is the document, id2 the page, id3 the work files, id4 and id5 the page files. The
     // photo is decoded one time: the call with no corners finds the outline and makes the page.
@@ -141,7 +146,7 @@ describe("importPhoto", () => {
   test("stores the page, the original photo and the thumbnail, each encrypted by the page files", async () => {
     const { deps, stored } = fakes();
 
-    await importPhoto(deps, "photo-0.jpg");
+    await importPhoto(deps, "photo-0.jpg", "import");
 
     expect([...stored].map(([name, bytes]) => [name, textOf(bytes)])).toEqual([
       ["page-id4", "page"],
@@ -153,7 +158,7 @@ describe("importPhoto", () => {
   test("writes the document, its page and its first events in one call", async () => {
     const { deps, created } = fakes();
 
-    const documentId = await importPhoto(deps, "photo-0.jpg");
+    const documentId = await importPhoto(deps, "photo-0.jpg", "import");
 
     expect(documentId).toBe("id1");
     const events: DocumentEvent[] = [
@@ -187,7 +192,7 @@ describe("importPhoto", () => {
   test("keeps the full photo and records it when the detector finds no outline", async () => {
     const { deps, calls, created } = fakes(null);
 
-    await importPhoto(deps, "photo-0.jpg");
+    await importPhoto(deps, "photo-0.jpg", "import");
 
     expect(calls[0]).toBe("process photo-0.jpg null id3-page.jpg");
     const [, pages, events] = created[0] ?? [];
@@ -204,7 +209,7 @@ describe("importPhoto", () => {
   test("leaves no plain file in the work folder", async () => {
     const { deps, work } = fakes();
 
-    await importPhoto(deps, "photo-0.jpg");
+    await importPhoto(deps, "photo-0.jpg", "import");
 
     expect([...work.keys()]).toEqual([]);
   });
@@ -214,7 +219,7 @@ describe("importPhoto", () => {
       const { deps, calls, work, stored, created, failAt } = fakes();
       failAt.add(step);
 
-      expect(await failure(importPhoto(deps, "photo-0.jpg"))).toBe(
+      expect(await failure(importPhoto(deps, "photo-0.jpg", "import"))).toBe(
         `Error: The step ${step} failed.`,
       );
 
@@ -229,7 +234,7 @@ describe("importPhoto", () => {
     const { deps, calls, work, stored, created, failAt } = fakes();
     failAt.add("write page-id4.thumbnail");
 
-    expect(await failure(importPhoto(deps, "photo-0.jpg"))).toBe(
+    expect(await failure(importPhoto(deps, "photo-0.jpg", "import"))).toBe(
       `Error: The step write page-id4.thumbnail failed.`,
     );
 
@@ -243,7 +248,9 @@ describe("importPhoto", () => {
     const { deps, calls, work, stored, failAt } = fakes();
     failAt.add("create");
 
-    expect(await failure(importPhoto(deps, "photo-0.jpg"))).toBe(`Error: The step create failed.`);
+    expect(await failure(importPhoto(deps, "photo-0.jpg", "import"))).toBe(
+      `Error: The step create failed.`,
+    );
 
     expect(calls.slice(-3)).toEqual([
       "remove page-id4",
@@ -264,7 +271,9 @@ describe("importPhoto", () => {
       throw new Error("The remove failed.");
     };
 
-    expect(await failure(importPhoto(deps, "photo-0.jpg"))).toBe(`Error: The step create failed.`);
+    expect(await failure(importPhoto(deps, "photo-0.jpg", "import"))).toBe(
+      `Error: The step create failed.`,
+    );
   });
 });
 
@@ -371,5 +380,108 @@ describe("importPickedPhoto", () => {
     });
 
     expect(result).toEqual({ outcome: "failed", reason: "other", message: "The picker failed." });
+  });
+});
+
+/** A fake camera that gives the photo `photo-0.jpg` of the work folder, or fails. */
+const removeCameraFilesFails = async () => {
+  throw new Error("The clean-up failed.");
+};
+
+/** The deps of `importCameraPhoto`: the camera and the clean-up of its temporary files. */
+function withCamera(deps: ImportPhotoDeps, calls: string[], fails = false) {
+  return {
+    ...deps,
+    camera: {
+      takePhoto: async () => {
+        calls.push("take");
+        if (fails) throw new Error("The camera failed.");
+        return "photo-0.jpg";
+      },
+    },
+    removeCameraFiles: async () => {
+      calls.push("remove camera files");
+    },
+  };
+}
+
+describe("importCameraPhoto", () => {
+  test("records the camera as the source of the page", async () => {
+    const { deps, calls, created } = fakes();
+
+    const result = await importCameraPhoto(withCamera(deps, calls));
+
+    expect(result).toEqual({ outcome: "imported", documentId: "id1" });
+    const events = created[0]?.[2];
+    expect(events).toEqual([
+      { kind: "captured", documentId: "id1", occurredAt: at(2), pageCount: 1, source: "camera" },
+      { kind: "processed", documentId: "id1", occurredAt: at(3), shadowsRemoved: false },
+      { kind: "encrypted", documentId: "id1", occurredAt: at(4) },
+    ]);
+  });
+
+  test("makes the page from the photo of the camera, in the same steps as an import", async () => {
+    const { deps, calls } = fakes();
+
+    await importCameraPhoto(withCamera(deps, calls));
+
+    expect(calls).toEqual([
+      "take",
+      "process photo-0.jpg null id3-page.jpg",
+      "resize id3-page.jpg id3-thumbnail.jpg 400",
+      "write page-id4",
+      "write original-id5",
+      "write page-id4.thumbnail",
+      "create",
+    ]);
+  });
+
+  test("tells the caller after the photo and before the page", async () => {
+    const { deps, calls } = fakes();
+
+    await importCameraPhoto(withCamera(deps, calls), () => calls.push("taken"));
+
+    expect(calls.slice(0, 3)).toEqual(["take", "taken", "process photo-0.jpg null id3-page.jpg"]);
+  });
+
+  test("gives the camera failure and makes no page when the camera fails", async () => {
+    const { deps, calls, stored, created } = fakes();
+    let taken = false;
+
+    const result = await importCameraPhoto(withCamera(deps, calls, true), () => {
+      taken = true;
+    });
+
+    expect(result).toEqual({ outcome: "failed", reason: "camera", message: "The camera failed." });
+    expect(taken).toBe(false);
+    // Android: the camera can write the photo file and then fail. The clean-up removes it.
+    expect(calls).toEqual(["take", "remove camera files"]);
+    expect([...stored.keys()]).toEqual([]);
+    expect(created).toEqual([]);
+  });
+
+  for (const step of ["process", "resize", "write original-id5", "create"]) {
+    test(`removes the photo and the page files of this call when the step ${step} fails`, async () => {
+      const { deps, calls, work, stored, failAt } = fakes();
+      failAt.add(step);
+
+      const result = await importCameraPhoto(withCamera(deps, calls));
+
+      expect(result).toMatchObject({ outcome: "failed", reason: "other" });
+      expect([...work.keys()]).toEqual([]);
+      expect([...stored.keys()]).toEqual([]);
+      expect(calls.at(-1)).toBe("remove camera files");
+    });
+  }
+
+  test("gives the camera failure when the clean-up of the camera files also fails", async () => {
+    const { deps, calls } = fakes();
+
+    const result = await importCameraPhoto({
+      ...withCamera(deps, calls, true),
+      removeCameraFiles: removeCameraFilesFails,
+    });
+
+    expect(result).toEqual({ outcome: "failed", reason: "camera", message: "The camera failed." });
   });
 });

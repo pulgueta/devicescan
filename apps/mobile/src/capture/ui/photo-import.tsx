@@ -1,18 +1,22 @@
 import { useRouter } from "expo-router";
 import { Alert } from "heroui-native/alert";
 import { Spinner } from "heroui-native/spinner";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { AccessibilityInfo, View } from "react-native";
 
-import { importPhotoFromLibrary } from "@/composition-root";
+import { importPhotoFromLibrary, takePhotoWithCamera } from "@/composition-root";
 import { LIBRARY_NOT_OPEN } from "@/library/ui/library-messages";
 
-import type { ImportFailure } from "../application/import-photo";
+import type { ImportFailure, ImportResult } from "../application/import-photo";
+import { pageJobs } from "../application/page-jobs";
+import type { PhotoCamera } from "../application/ports";
 
 type ImportState =
   | { step: "idle" }
   /** The photo picker is open. */
   | { step: "picking" }
+  /** The camera takes the photo. */
+  | { step: "taking" }
   | { step: "working" }
   | { step: "failed"; reason: ImportFailure };
 
@@ -23,6 +27,7 @@ const failureText: Record<ImportFailure, string> = {
   unsupported: "The app cannot open this type of photo. Choose a different photo.",
   "too-large": "This photo is too large to open. Choose a smaller photo.",
   library: LIBRARY_NOT_OPEN,
+  camera: "The camera did not take the photo. Try again.",
   other: "The app could not make a page from it. Try again.",
 };
 
@@ -32,61 +37,60 @@ function announce(text: string) {
 }
 
 /**
- * Imports one photo from the photo library, then opens the new document. When the person leaves the
- * screen during an import, the import completes and the document is in the Library, but the app
- * does not open it.
+ * Makes a new page from one photo, from the photo library (`importPhoto`) or from the camera
+ * (`takePicture`), then opens the new document. One job runs at a time: a second tap while a job
+ * runs does nothing. When the person leaves the screen during a job, the job completes and the
+ * document is in the Library, but the app does not open it.
  */
 export function usePhotoImport() {
   const router = useRouter();
   const [state, setState] = useState<ImportState>({ step: "idle" });
-  // A second tap while an import runs does nothing. A ref, because the state changes only after
-  // the next render.
-  const isRunning = useRef(false);
-  const isMounted = useRef(true);
+  // The rules "one job at a time" and "open the document only while the screen is mounted".
+  const [jobs] = useState(pageJobs);
 
   useEffect(() => {
-    isMounted.current = true;
-    return () => {
-      isMounted.current = false;
-    };
-  }, []);
+    jobs.mount();
+    return () => jobs.unmount();
+  }, [jobs]);
 
-  const start = async () => {
-    if (isRunning.current) return;
-    isRunning.current = true;
-    try {
-      await run();
-    } finally {
-      isRunning.current = false;
-    }
+  const start = (
+    first: "picking" | "taking",
+    job: (onPhoto: () => void) => Promise<ImportResult>,
+  ) =>
+    jobs.start(
+      () => {
+        setState({ step: first });
+        return job(() => {
+          if (!jobs.isMounted()) return;
+          setState({ step: "working" });
+          announce(WORKING);
+        });
+      },
+      (result) => {
+        if (result.outcome === "imported") {
+          announce(SAVED);
+          router.replace({ pathname: "/document/[id]", params: { id: result.documentId } });
+        } else if (result.outcome === "cancelled") {
+          // The person closed the picker. No message.
+          setState({ step: "idle" });
+        } else {
+          if (__DEV__) console.warn(`PAGE_JOB ${first} failed: ${result.message}`);
+          setState({ step: "failed", reason: result.reason });
+          announce(`${FAILED}. ${failureText[result.reason]}`);
+        }
+      },
+    );
+
+  return {
+    state,
+    isBusy: state.step === "picking" || state.step === "taking" || state.step === "working",
+    importPhoto: () => start("picking", importPhotoFromLibrary),
+    takePicture: (camera: PhotoCamera) =>
+      start("taking", (onTaken) => takePhotoWithCamera(camera, onTaken)),
   };
-
-  const run = async () => {
-    setState({ step: "picking" });
-    const result = await importPhotoFromLibrary(() => {
-      if (!isMounted.current) return;
-      setState({ step: "working" });
-      announce(WORKING);
-    });
-    if (!isMounted.current) return;
-
-    if (result.outcome === "imported") {
-      announce(SAVED);
-      router.replace({ pathname: "/document/[id]", params: { id: result.documentId } });
-    } else if (result.outcome === "cancelled") {
-      // The person closed the picker. No message.
-      setState({ step: "idle" });
-    } else {
-      if (__DEV__) console.warn(`IMPORT_PHOTO failed: ${result.message}`);
-      setState({ step: "failed", reason: result.reason });
-      announce(`${FAILED}. ${failureText[result.reason]}`);
-    }
-  };
-
-  return { state, isBusy: state.step === "picking" || state.step === "working", start };
 }
 
-/** The progress and the result of an import. */
+/** The progress and the result of a job. */
 export function ImportStatus({ state }: { state: ImportState }) {
   return (
     <View accessibilityLiveRegion="polite" className="px-4">

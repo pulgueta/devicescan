@@ -53,10 +53,23 @@ class FakeDirectory {
   delete() {
     for (const path of disk.keys()) if (path.startsWith(`${this.uri}/`)) disk.delete(path);
   }
+  get parentDirectory() {
+    // The folders "cache" and "document" are in the folder "app".
+    const end = this.uri.lastIndexOf("/");
+    return new FakeDirectory(end === -1 ? "app" : this.uri.slice(0, end));
+  }
+  /** The files and the folders directly in the folder, as in expo-file-system. */
   list() {
-    return [...disk.keys()]
-      .filter((path) => path.startsWith(`${this.uri}/`))
-      .map((path) => ({ name: path.slice(this.uri.length + 1) }));
+    const names = new Set(
+      [...disk.keys()]
+        .filter((path) => path.startsWith(`${this.uri}/`))
+        .map((path) => path.slice(this.uri.length + 1).split("/")[0] ?? ""),
+    );
+    return [...names].map((name) =>
+      disk.has(`${this.uri}/${name}`)
+        ? new FakeFile(this.uri, name)
+        : new FakeDirectory(this.uri, name),
+    );
   }
 }
 
@@ -64,6 +77,9 @@ class FakeFile {
   readonly uri: string;
   constructor(...parts: unknown[]) {
     this.uri = pathOf(parts);
+  }
+  get name() {
+    return this.uri.slice(this.uri.lastIndexOf("/") + 1);
   }
   get exists() {
     return disk.has(this.uri);
@@ -160,10 +176,19 @@ void mock.module("../modules/backup-exclusion", () => ({
   }),
 }));
 
-// Files that a crash left: a temporary page file, a plain work file and a copy of the picker.
+// The camera view and its hooks are native. The composition root only passes them on.
+void mock.module("./capture/infrastructure/document-camera", () => ({
+  DocumentCameraView: notInBun,
+  useDocumentCamera: notInBun,
+  useCameraAccess: notInBun,
+}));
+
+// Files that a crash left: a temporary page file, a plain work file, a copy of the picker and a
+// photo of the camera (iOS: in the folder "tmp" of the app).
 disk.set("document/pages/.page-x.0011223344556677.tmp", bytesOf("left"));
 disk.set("cache/work/left-page.jpg", bytesOf("left"));
 disk.set("cache/ImagePicker/left-photo.jpg", bytesOf("left"));
+disk.set("app/tmp/0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9.jpeg", bytesOf("left"));
 
 const {
   getDocument,
@@ -173,6 +198,7 @@ const {
   importPhotoFromLibrary,
   listRows,
   startApp,
+  takePhotoWithCamera,
 } = await import("./composition-root");
 const { nitroImagePipeline } = await import("./imaging/infrastructure/nitro-image-pipeline");
 
@@ -266,6 +292,62 @@ describe("the app with the encrypted database", () => {
 
     expect(nativeCorners.at(-1)).toBe(corners);
     expect(run.detect).toBeNull();
+  });
+
+  test("makes a new document from a photo of the camera, with the step Captured", async () => {
+    const camera = {
+      takePhoto: async () => {
+        disk.set("cache/work/camera-photo", bytesOf("photo"));
+        return "camera-photo";
+      },
+    };
+    const before = new Set(disk.keys());
+
+    const result = await takePhotoWithCamera(camera);
+    if (result.outcome !== "imported") throw new Error(`The capture failed: ${result.outcome}.`);
+
+    const detail = await getDocument(result.documentId);
+    expect(detail?.steps.map((step) => step.title)).toEqual([
+      "Captured",
+      "Cleaned on this phone",
+      "Encrypted on this phone",
+    ]);
+    // Only three new encrypted page files. No plain file stays.
+    const added = [...disk.keys()].filter((path) => !before.has(path));
+    expect(added.filter((path) => !path.startsWith("document/pages/"))).toEqual([]);
+    expect(added).toHaveLength(3);
+  });
+
+  test("gives the camera failure when the camera does not take the photo", async () => {
+    const camera = {
+      takePhoto: async () => {
+        throw new Error("The camera stopped.");
+      },
+    };
+
+    expect(await takePhotoWithCamera(camera)).toEqual({
+      outcome: "failed",
+      reason: "camera",
+      message: "The camera stopped.",
+    });
+  });
+
+  test("removes the temporary photo file of the camera when the capture fails after it wrote the file", async () => {
+    // The camera writes the photo file before the capture ends, and the capture can fail after
+    // that. Then the app does not get the path of the file. (This test runs as iOS: the folder "tmp"
+    // of the app.)
+    const left = "app/tmp/1A2B3C4D-5E6F-7081-9203-A4B5C6D7E8F9.jpeg";
+    const camera = {
+      takePhoto: async () => {
+        disk.set(left, bytesOf("photo"));
+        throw new Error("The capture failed after the write.");
+      },
+    };
+
+    const result = await takePhotoWithCamera(camera);
+
+    expect(result).toMatchObject({ outcome: "failed", reason: "camera" });
+    expect([...disk.keys()].filter((path) => path.startsWith("app/tmp/"))).toEqual([]);
   });
 
   test("removes the copy of the picker when the move into the work folder fails", async () => {

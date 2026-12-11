@@ -1,7 +1,10 @@
 import { randomUUID } from "expo-crypto";
 
-import { importPickedPhoto } from "@/capture/application/import-photo";
-import type { ImportResult } from "@/capture/application/import-photo";
+import { importCameraPhoto, importPickedPhoto } from "@/capture/application/import-photo";
+import type { ImportPhotoDeps, ImportResult } from "@/capture/application/import-photo";
+import type { PhotoCamera } from "@/capture/application/ports";
+import { cameraTemporaryFiles } from "@/capture/infrastructure/camera-temporary-files";
+import { useDocumentCamera } from "@/capture/infrastructure/document-camera";
 import { systemPhotoPicker } from "@/capture/infrastructure/photo-picker";
 import { getScanDestinationLine } from "@/export/application/destination-line";
 import { sampleRouteRepository } from "@/export/infrastructure/sample-routes";
@@ -73,14 +76,15 @@ let cleanUp: Promise<void> | undefined;
 
 /**
  * Removes the files that a crash can leave: the temporary page files, the plain files in the work
- * folder and the plain copies of the photo picker. It runs one time, before the first write of the
- * app.
+ * folder, the plain copies of the photo picker and the temporary photos of the camera. It runs one
+ * time, before the first write of the app.
  */
 function cleanUpOnce() {
   cleanUp ??= (async () => {
     await pageFiles.removeTemporaryFiles();
     await workFolder.empty();
     await imagePickerFolder.empty();
+    await cameraTemporaryFiles.empty(process.env.EXPO_OS);
   })();
   return cleanUp;
 }
@@ -143,9 +147,56 @@ export function getPageImage(name: string) {
  * `onPicked` runs after the pick, before the import.
  */
 export async function importPhotoFromLibrary(onPicked?: () => void): Promise<ImportResult> {
-  let documents;
+  const deps = await importDeps();
+  if ("outcome" in deps) return deps;
+  return importPickedPhoto(
+    {
+      ...deps,
+      picker: systemPhotoPicker({
+        moveIn: (uri, name) => workFolder.moveIn(uri, name),
+        newId: randomUUID,
+      }),
+    },
+    onPicked,
+  );
+}
+
+/**
+ * Takes one photo with the camera of the scan screen (`useScanCamera`), and makes a new document from
+ * it. `onTaken` runs after the photo, before the page is made. When the capture or the import fails,
+ * the temporary photo files of the camera are removed.
+ */
+export async function takePhotoWithCamera(
+  camera: PhotoCamera,
+  onTaken?: () => void,
+): Promise<ImportResult> {
+  const deps = await importDeps();
+  if ("outcome" in deps) return deps;
+  return importCameraPhoto(
+    {
+      ...deps,
+      camera,
+      removeCameraFiles: () => cameraTemporaryFiles.empty(process.env.EXPO_OS),
+    },
+    onTaken,
+  );
+}
+
+/** The ports of an import, or the `library` failure when the library did not open. */
+async function importDeps(): Promise<
+  ImportPhotoDeps | Extract<ImportResult, { outcome: "failed" }>
+> {
   try {
-    ({ documents } = await libraryOnce());
+    const { documents } = await libraryOnce();
+    return {
+      pipeline: nitroImagePipeline,
+      workFiles: workFolder,
+      pageFiles,
+      documents,
+      newId: randomUUID,
+      now,
+      utcOffsetAt,
+    };
   } catch (error) {
     return {
       outcome: "failed",
@@ -153,23 +204,19 @@ export async function importPhotoFromLibrary(onPicked?: () => void): Promise<Imp
       message: error instanceof Error ? error.message : String(error),
     };
   }
-  return importPickedPhoto(
-    {
-      pipeline: nitroImagePipeline,
-      workFiles: workFolder,
-      pageFiles,
-      documents,
-      picker: systemPhotoPicker({
-        moveIn: (uri, name) => workFolder.moveIn(uri, name),
-        newId: randomUUID,
-      }),
-      newId: randomUUID,
-      now,
-      utcOffsetAt,
-    },
-    onPicked,
-  );
 }
+
+const moveCameraPhoto = (path: string, name: string) => workFolder.moveInPath(path, name);
+
+/**
+ * The main back camera of the scan screen and its photo output. `camera` is the port for
+ * `takePhotoWithCamera`. Call it only after the person gave the camera permission.
+ */
+export function useScanCamera() {
+  return useDocumentCamera({ moveIn: moveCameraPhoto, newId: randomUUID });
+}
+
+export { DocumentCameraView, useCameraAccess } from "@/capture/infrastructure/document-camera";
 
 export function getScanDestination() {
   return getScanDestinationLine(sampleRouteRepository);

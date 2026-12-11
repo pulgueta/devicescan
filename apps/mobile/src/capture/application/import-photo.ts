@@ -3,9 +3,10 @@ import { formatScanTitle } from "@/library/application/format";
 import type { UtcOffsetAt } from "@/library/application/format";
 import { newPageFileNames } from "@/library/application/page-file-names";
 import type { DocumentStore, PageFiles } from "@/library/application/ports";
+import type { CaptureSource } from "@/library/domain/document-event";
 import { NEW_PAGE_SETTINGS } from "@/library/domain/page";
 
-import type { PhotoPicker } from "./ports";
+import type { PhotoCamera, PhotoPicker } from "./ports";
 
 export type ImportPhotoDeps = {
   pipeline: Pick<ImagePipeline, "process" | "resize">;
@@ -18,8 +19,11 @@ export type ImportPhotoDeps = {
   utcOffsetAt: UtcOffsetAt;
 };
 
-/** Why an import failed, for the text that the person sees. `library`: the library did not open. */
-export type ImportFailure = "unsupported" | "too-large" | "library" | "other";
+/**
+ * Why an import failed, for the text that the person sees. `library`: the library did not open.
+ * `camera`: the camera did not take the photo.
+ */
+export type ImportFailure = "unsupported" | "too-large" | "library" | "camera" | "other";
 
 export type ImportResult =
   | { outcome: "imported"; documentId: string }
@@ -49,7 +53,8 @@ async function removeEach(names: readonly string[], remove: (name: string) => Pr
 }
 
 /**
- * Makes a document with one page from a photo in the work folder: the page in the outline that the
+ * Makes a document with one page from a photo in the work folder (from the camera or from an
+ * import, as `source` tells): the page in the outline that the
  * detector found (or the full photo, with the record that no outline was found), a thumbnail,
  * three encrypted page files (the page, the original photo and the thumbnail), then the rows and
  * the first events in one database transaction. Gives the id of the new document.
@@ -58,7 +63,11 @@ async function removeEach(names: readonly string[], remove: (name: string) => Pr
  * removed and the error goes to the caller. The plain files of this call in the work folder (the
  * photo, the page and the thumbnail) are always removed.
  */
-export async function importPhoto(deps: ImportPhotoDeps, photoName: string): Promise<string> {
+export async function importPhoto(
+  deps: ImportPhotoDeps,
+  photoName: string,
+  source: CaptureSource,
+): Promise<string> {
   const { pipeline, workFiles, pageFiles, documents, newId, now, utcOffsetAt } = deps;
   const capturedAt = now();
   const documentId = newId();
@@ -110,7 +119,7 @@ export async function importPhoto(deps: ImportPhotoDeps, photoName: string): Pro
         },
       ],
       [
-        { kind: "captured", documentId, occurredAt: capturedAt, pageCount: 1, source: "import" },
+        { kind: "captured", documentId, occurredAt: capturedAt, pageCount: 1, source },
         // No shadow removal (F29) and no text recognition (M2) exist yet. Thus the event has no
         // word count.
         { kind: "processed", documentId, occurredAt: processedAt, shadowsRemoved: false },
@@ -150,12 +159,58 @@ export async function importPickedPhoto(
     const photoName = await deps.picker.pickPhoto();
     if (photoName === null) return { outcome: "cancelled" };
     onPicked();
-    return { outcome: "imported", documentId: await importPhoto(deps, photoName) };
+    return { outcome: "imported", documentId: await importPhoto(deps, photoName, "import") };
   } catch (error) {
-    return {
-      outcome: "failed",
-      reason: importErrorReason(error),
-      message: error instanceof Error ? error.message : String(error),
-    };
+    return failed(importErrorReason(error), error);
   }
+}
+
+/**
+ * Takes one photo with the camera, then makes a document from it in the same steps as an import
+ * (`importPhoto`). Calls `onTaken` after the photo, before the page is made, so that the screen can
+ * show the progress.
+ *
+ * When a step fails, `removeCameraFiles` removes the temporary photo files of the camera before the
+ * result: on Android the camera writes the photo file before the capture ends, and the capture can
+ * fail after that, with no path for the app. The caller runs one capture at a time (`pageJobs`),
+ * thus no capture writes a file during the clean-up.
+ */
+export async function importCameraPhoto(
+  deps: ImportPhotoDeps & { camera: PhotoCamera; removeCameraFiles: () => Promise<void> },
+  onTaken: () => void = () => undefined,
+): Promise<ImportResult> {
+  let photoName: string;
+  try {
+    photoName = await deps.camera.takePhoto();
+  } catch (error) {
+    await removeCameraFiles(deps);
+    return failed("camera", error);
+  }
+  onTaken();
+  try {
+    return { outcome: "imported", documentId: await importPhoto(deps, photoName, "camera") };
+  } catch (error) {
+    await removeCameraFiles(deps);
+    return failed(importErrorReason(error), error);
+  }
+}
+
+/**
+ * The clean-up after a failed capture. When it fails, the result stays the failure of the capture:
+ * the clean-up at the next app start removes the files.
+ */
+async function removeCameraFiles(deps: { removeCameraFiles: () => Promise<void> }) {
+  try {
+    await deps.removeCameraFiles();
+  } catch {
+    // The clean-up at the next app start removes the files.
+  }
+}
+
+function failed(reason: ImportFailure, error: unknown): ImportResult {
+  return {
+    outcome: "failed",
+    reason,
+    message: error instanceof Error ? error.message : String(error),
+  };
 }

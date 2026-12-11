@@ -10,8 +10,13 @@ const file = (name: string) => new File(directory(), name);
  * while a job runs. Refer to `WorkFiles`.
  */
 export const workFolder: WorkFiles & {
-  /** Moves a file of the app (for example the copy of the photo picker) into the work folder. */
+  /**
+   * Moves a file of the app (for example the copy of the photo picker) into the work folder. When
+   * the move fails, it removes the file.
+   */
   moveIn(uri: string, name: string): Promise<void>;
+  /** As `moveIn`, for a file system path (for example a photo of the camera), not a file URI. */
+  moveInPath(path: string, name: string): Promise<void>;
   /** Removes the work folder and all files in it. Call it at the app start, before a job starts. */
   empty(): Promise<void>;
 } = {
@@ -22,23 +27,26 @@ export const workFolder: WorkFiles & {
     const target = file(name);
     if (target.exists) target.delete();
   },
-  moveIn: async (uri, name) => {
-    const source = new File(uri);
-    try {
-      directory().create({ intermediates: true, idempotent: true });
-      // A move in the cache folder is a rename, thus no second plain copy is made.
-      source.moveSync(file(name));
-    } catch (error) {
-      // The source is a plain copy of a photo. It must not stay when the move fails.
-      if (source.exists) source.delete();
-      throw error;
-    }
-  },
+  moveIn: async (uri, name) => moveInto(new File(uri), name),
+  // expo-file-system makes the file URI from the path and encodes the special characters.
+  moveInPath: async (path, name) => moveInto(new File("file:///", path), name),
   empty: async () => {
     const folder = directory();
     if (folder.exists) folder.delete();
   },
 };
+
+async function moveInto(source: File, name: string) {
+  try {
+    directory().create({ intermediates: true, idempotent: true });
+    // A move in the same volume is a rename, thus no second plain copy is made.
+    source.moveSync(file(name));
+  } catch (error) {
+    // The source is a plain copy of a photo. It must not stay when the move fails.
+    if (source.exists) source.delete();
+    throw error;
+  }
+}
 
 /**
  * The folder `ImagePicker` in the cache folder of the app. expo-image-picker writes a plain copy of
