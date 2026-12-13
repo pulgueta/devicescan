@@ -75,7 +75,7 @@ The parent asks one question at a time. The numbers continue from M0.
 | Q16 | What does the closing line of the routing slip say after a share-sheet export? (The app does not know where a share goes.) | T12 | Say what the app can prove. Step: "Shared through the share sheet". Closing line: "The app gave this scan to the share sheet. It does not know where the scan went after that." Answered 2026-12-09. |
 | Q18 | Which value does auto-capture start with in a new installation? | T7b | On. The scan screen has a switch and the app keeps the setting. Answered 2026-12-11. |
 | Q19 | What does the camera do after it takes a page? (The spec names a "batch/single mode" control but does not say how it works.) | T8 | Batch at the start. The camera stays open after each page and shows the pages in a strip. "Done" opens the review screen. A switch changes to single mode (one page, then the review screen). The app keeps the setting. Answered 2026-12-12. |
-| Q20 | What does the app do when it finds no page outline in a photo (F02: "keeps the full photo and shows the manual crop")? | T9b | Open. |
+| Q20 | What does the app do when it finds no page outline in a photo (F02: "keeps the full photo and shows the manual crop")? | T9b | The mode decides. Single mode: the crop editor opens at once. Batch mode: the camera continues, the page gets a mark in the strip, and the review shows "The app did not find the page edges. Set the crop." with a "Crop" button. Save stays available. Answered 2026-12-13. |
 | Q21 | What is "the magnifier as an adjustable value" for a screen reader (F05)? | T9c | Open. |
 
 ## Tasks
@@ -541,4 +541,4 @@ Forecast: approximately 1,750 authored lines (T9a 650, T9b 750, T9c 350). Delive
 
 ## Next step
 
-T9a (writer): `prepareCrop` and the pure crop rules. T9b waits for the answer to Q20. T9c waits for the answer to Q21.
+T9a (writer): `prepareCrop` and the pure crop rules. T9b follows T9a (Q20 is answered). T9c waits for the answer to Q21.
