@@ -11,12 +11,15 @@ import { moveItem } from "../domain/page-order";
 /**
  * A page of the batch, for the strip and the review screen. `hasOriginal` is false after the person
  * deletes the originals: the app then cannot make the page again (for example to rotate it).
+ * `noOutlineFound` is true when the detector found no page in the photo and the person did not set
+ * the crop yet (Q20).
  */
 export type BatchPage = {
   id: string;
   imageFile: string;
   thumbnailFile: string;
   hasOriginal: boolean;
+  noOutlineFound: boolean;
 };
 
 /** The open batch: the draft document and its pages in their order. */
@@ -46,6 +49,7 @@ export async function openBatch(deps: {
       imageFile: page.imageFile,
       thumbnailFile: thumbnailFileOf(page.imageFile),
       hasOriginal: page.originalFile !== null,
+      noOutlineFound: page.noOutlineFound === true,
     })),
   };
 }

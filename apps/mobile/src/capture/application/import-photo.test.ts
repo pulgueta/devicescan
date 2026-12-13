@@ -167,7 +167,13 @@ const at = (minute: number) => new Date(Date.UTC(2026, 11, 9, 13, minute));
 const firstBatch = {
   documentId: "id5",
   pages: [
-    { id: "id1", imageFile: "page-id3", thumbnailFile: "page-id3.thumbnail", hasOriginal: true },
+    {
+      id: "id1",
+      imageFile: "page-id3",
+      thumbnailFile: "page-id3.thumbnail",
+      hasOriginal: true,
+      noOutlineFound: false,
+    },
   ],
 };
 
@@ -244,6 +250,7 @@ describe("addPageToBatch", () => {
           imageFile: "page-id8",
           thumbnailFile: "page-id8.thumbnail",
           hasOriginal: true,
+          noOutlineFound: false,
         },
       ],
     });
@@ -252,12 +259,14 @@ describe("addPageToBatch", () => {
   test("keeps the full photo and records it when the detector finds no outline", async () => {
     const { deps, calls, created } = fakes(null);
 
-    await addPageToBatch(deps, "photo-0.jpg", "import");
+    const batch = await addPageToBatch(deps, "photo-0.jpg", "import");
 
     expect(calls[0]).toBe("process photo-0.jpg null id2-page.jpg");
     expect(created[0]?.[1]).toEqual(
       expect.objectContaining({ cropQuad: fullFrame, noOutlineFound: true }),
     );
+    // The scan screen opens the crop editor in single mode for this page (Q20).
+    expect(batch.pages[0]?.noOutlineFound).toBe(true);
   });
 
   test("leaves no plain file in the work folder", async () => {

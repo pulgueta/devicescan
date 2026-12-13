@@ -128,8 +128,20 @@ describe("openBatch", () => {
     expect(await openBatch(fakes(draftOf(["camera", "import"])).deps)).toEqual({
       documentId: "draft",
       pages: [
-        { id: "p1", imageFile: "page-p1", thumbnailFile: "page-p1.thumbnail", hasOriginal: true },
-        { id: "p2", imageFile: "page-p2", thumbnailFile: "page-p2.thumbnail", hasOriginal: true },
+        {
+          id: "p1",
+          imageFile: "page-p1",
+          thumbnailFile: "page-p1.thumbnail",
+          hasOriginal: true,
+          noOutlineFound: false,
+        },
+        {
+          id: "p2",
+          imageFile: "page-p2",
+          thumbnailFile: "page-p2.thumbnail",
+          hasOriginal: true,
+          noOutlineFound: false,
+        },
       ],
     });
   });
@@ -141,6 +153,17 @@ describe("openBatch", () => {
       true,
       false,
     ]);
+  });
+
+  test("tells which pages have no outline that the detector found", async () => {
+    const draft = draftOf(["camera", "camera"]);
+    const [first, second] = draft.pages;
+    if (!first || !second) throw new Error("The draft has two pages.");
+    const marked: Draft = { ...draft, pages: [first, { ...second, noOutlineFound: true }] };
+
+    expect((await openBatch(fakes(marked).deps))?.pages.map((item) => item.noOutlineFound)).toEqual(
+      [false, true],
+    );
   });
 });
 

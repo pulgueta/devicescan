@@ -30,6 +30,13 @@ export type ReviewView = {
   canMoveRight: boolean;
   /** A rotation makes the page again from its original photo. */
   canRotate: boolean;
+  /** A crop also makes the page again from its original photo. */
+  canCrop: boolean;
+  /**
+   * The page has no outline that the detector found, and a crop is possible: the review asks for a
+   * crop (Q20). The mark of the thumbnail does not use this value.
+   */
+  needsCrop: boolean;
   /** Save needs one page or more. */
   canSave: boolean;
 };
@@ -37,6 +44,27 @@ export type ReviewView = {
 /** For example "Page 2 of 5". `index` is from 0. */
 export function pageLabel(index: number, count: number) {
   return `Page ${index + 1} of ${count}`;
+}
+
+/**
+ * The screen reader label of a thumbnail in the strip. It also tells when the app did not find the
+ * page edges, because the thumbnail shows that with a mark.
+ */
+export function tileLabel(page: BatchPage, index: number, count: number) {
+  const label = pageLabel(index, count);
+  return page.noOutlineFound ? `${label}. The app did not find the page edges.` : label;
+}
+
+/** Where a new page comes from: the camera in batch mode or in single mode, or a retake. */
+export type PageFlow = "batch" | "single" | "retake";
+
+/**
+ * True when the crop editor opens at once on the review after the new page (Q20): the detector
+ * found no page in the photo, and the flow ends in the review (single mode, or a retake). In batch
+ * mode the camera continues, and only the mark and the message of the review show.
+ */
+export function opensCropAtOnce(flow: PageFlow, page: BatchPage | undefined) {
+  return flow !== "batch" && page?.noOutlineFound === true;
 }
 
 /** The label of the page in `pages`, for example "Page 2 of 5". `undefined` when it is not there. */
@@ -60,6 +88,8 @@ export function reviewView(pages: readonly BatchPage[], state: ReviewState): Rev
     canMoveLeft: page !== undefined && index > 0,
     canMoveRight: page !== undefined && index < visible.length - 1,
     canRotate: page?.hasOriginal === true,
+    canCrop: page?.hasOriginal === true,
+    needsCrop: page?.noOutlineFound === true && page.hasOriginal,
     canSave: visible.length > 0,
   };
 }

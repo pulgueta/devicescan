@@ -5,16 +5,19 @@ import {
   REVIEW_AT_START,
   dropPage,
   hidePage,
+  opensCropAtOnce,
   pageLabelOf,
   reviewView,
+  tileLabel,
   undoHide,
 } from "./review-state";
 
-const page = (id: string, hasOriginal = true): BatchPage => ({
+const page = (id: string, hasOriginal = true, noOutlineFound = false): BatchPage => ({
   id,
   imageFile: `page-${id}`,
   thumbnailFile: `page-${id}.thumbnail`,
   hasOriginal,
+  noOutlineFound,
 });
 const pages = [page("p1"), page("p2"), page("p3")];
 const ids = (list: readonly BatchPage[]) => list.map((item) => item.id);
@@ -59,6 +62,29 @@ describe("reviewView", () => {
     expect(reviewView([page("p1", false)], REVIEW_AT_START).canRotate).toBe(false);
   });
 
+  test("permits a crop only for a page with its original photo", () => {
+    expect(reviewView([page("p1")], REVIEW_AT_START).canCrop).toBe(true);
+    expect(reviewView([page("p1", false)], REVIEW_AT_START).canCrop).toBe(false);
+  });
+
+  test("asks for a crop only when the selected page has no outline that the detector found", () => {
+    const marked = [page("p1"), page("p2", true, true)];
+
+    expect(reviewView(marked, { selectedId: "p2", hiddenId: null }).needsCrop).toBe(true);
+    expect(reviewView(marked, { selectedId: "p1", hiddenId: null }).needsCrop).toBe(false);
+  });
+
+  test("does not ask for a crop that is not possible: the page has no original photo", () => {
+    const view = reviewView([page("p1", false, true)], REVIEW_AT_START);
+
+    expect(view.canCrop).toBe(false);
+    expect(view.needsCrop).toBe(false);
+    // The thumbnail keeps its mark and its label.
+    expect(tileLabel(page("p1", false, true), 0, 1)).toBe(
+      "Page 1 of 1. The app did not find the page edges.",
+    );
+  });
+
   test("does not show the hidden page, and counts only the pages that show", () => {
     const view = reviewView(pages, { selectedId: "p3", hiddenId: "p2" });
 
@@ -73,7 +99,10 @@ describe("reviewView", () => {
     expect(hidden.page).toBeUndefined();
     expect(hidden.visible).toEqual([]);
     expect(hidden.canSave).toBe(false);
-    expect(hidden.canMoveLeft || hidden.canMoveRight || hidden.canRotate).toBe(false);
+    expect(hidden.canMoveLeft || hidden.canMoveRight || hidden.canRotate || hidden.canCrop).toBe(
+      false,
+    );
+    expect(hidden.needsCrop).toBe(false);
     expect(reviewView([], REVIEW_AT_START).canSave).toBe(false);
   });
 });
@@ -187,5 +216,36 @@ describe("dropPage", () => {
       "p3",
       "p4",
     ]);
+  });
+});
+
+describe("tileLabel", () => {
+  test("gives the place of the page", () => {
+    expect(tileLabel(page("p2"), 1, 3)).toBe("Page 2 of 3");
+  });
+
+  test("tells that the app did not find the page edges", () => {
+    expect(tileLabel(page("p3", true, true), 2, 3)).toBe(
+      "Page 3 of 3. The app did not find the page edges.",
+    );
+  });
+});
+
+describe("opensCropAtOnce", () => {
+  const marked = page("p1", true, true);
+
+  test("opens the crop editor at once in single mode and after a retake, for a page with no outline (Q20)", () => {
+    expect(opensCropAtOnce("single", marked)).toBe(true);
+    expect(opensCropAtOnce("retake", marked)).toBe(true);
+  });
+
+  test("lets the camera continue in batch mode", () => {
+    expect(opensCropAtOnce("batch", marked)).toBe(false);
+  });
+
+  test("does not open it for a page with an outline, or with no page", () => {
+    expect(opensCropAtOnce("single", page("p1"))).toBe(false);
+    expect(opensCropAtOnce("retake", page("p1"))).toBe(false);
+    expect(opensCropAtOnce("single", undefined)).toBe(false);
   });
 });

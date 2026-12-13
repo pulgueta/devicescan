@@ -1,5 +1,4 @@
 import { randomUUID } from "expo-crypto";
-import { Directory, File, Paths } from "expo-file-system";
 
 import { readAutoCapture, writeAutoCapture } from "@/capture/application/auto-capture-setting";
 import {
@@ -12,6 +11,8 @@ import {
 import { batchQueue } from "@/capture/application/batch-queue";
 import { readCaptureMode, writeCaptureMode } from "@/capture/application/capture-mode-setting";
 import type { CaptureMode } from "@/capture/application/capture-mode-setting";
+import { cropBatchPage, openCrop } from "@/capture/application/crop-page";
+import type { CropCorners, Size } from "@/capture/application/crop-page";
 import { importCameraPhoto, importPickedPhoto } from "@/capture/application/import-photo";
 import type { ImportPhotoDeps, ImportResult } from "@/capture/application/import-photo";
 import type { OutlineCheckResult } from "@/capture/application/outline-rate";
@@ -163,22 +164,10 @@ export function getPageImage(name: string) {
   return pageImages.get(name);
 }
 
-// The use cases that change the open batch (a page job, a retake, a rotation, a delete, a move,
-// Save and Discard) run one after the other: each reads the draft and then writes. A Save or a
+// The use cases that change the open batch (a page job, a retake, a rotation, a crop, a delete, a
+// move, Save and Discard) run one after the other: each reads the draft and then writes. A Save or a
 // Discard that starts while a page job runs waits for that job, and thus includes its page.
 const inBatchOrder = batchQueue();
-
-// The rotation decrypts the original photo of a page into the work folder, because the pipeline
-// reads a file. `workFolder` has no write. This write uses the same folder ("work" in the cache
-// folder), thus the clean-up at the app start also removes its files.
-const workFilesWithWrite = {
-  ...workFolder,
-  write: async (name: string, bytes: Uint8Array) => {
-    const folder = new Directory(Paths.cache, "work");
-    folder.create({ intermediates: true, idempotent: true });
-    await new File(folder, name).write(bytes);
-  },
-};
 
 /**
  * Gives the open batch of the scan screen (a draft document), or `null` when none is open. The read
@@ -218,13 +207,58 @@ export function rotatePage(documentId: string, pageId: string) {
     await rotateBatchPage(
       {
         pipeline: nitroImagePipeline,
-        workFiles: workFilesWithWrite,
+        workFiles: workFolder,
         pageFiles,
         drafts: documents,
         newId: randomUUID,
       },
       documentId,
       pageId,
+    );
+  });
+}
+
+/**
+ * Gives what the crop editor needs for a page of the open batch: the display copy of its original
+ * photo as a data URI (no plain file stays on the disk), the crop aids and the stored crop.
+ */
+export function openPageCrop(documentId: string, pageId: string) {
+  return inBatchOrder(async () => {
+    const { documents } = await libraryOnce();
+    return openCrop(
+      {
+        pipeline: nitroImagePipeline,
+        workFiles: workFolder,
+        pageFiles,
+        drafts: documents,
+        newId: randomUUID,
+        toDataUri: jpegDataUri,
+      },
+      documentId,
+      pageId,
+    );
+  });
+}
+
+/**
+ * Sets the crop of a page of the open batch (pixels of the source photo of `source` size): the page
+ * is made again from its encrypted original photo.
+ */
+export function cropPage(documentId: string, pageId: string, quad: CropCorners, source: Size) {
+  return inBatchOrder(async () => {
+    const { documents } = await libraryOnce();
+    await cropBatchPage(
+      {
+        pipeline: nitroImagePipeline,
+        workFiles: workFolder,
+        pageFiles,
+        drafts: documents,
+        newId: randomUUID,
+      },
+      documentId,
+      pageId,
+      quad,
+      source,
     );
   });
 }

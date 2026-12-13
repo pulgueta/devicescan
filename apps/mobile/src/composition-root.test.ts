@@ -153,24 +153,27 @@ void mock.module("image-pipeline", () => ({
       disk.set(output, bytesOf("thumbnail"));
       return { width: 400, height: 300, totalMs: 1 };
     },
-    prepareCrop: async (input: string, _display: string, displayEdge: number) => ({
-      sourceWidth: 4032,
-      sourceHeight: 3024,
-      displayWidth: displayEdge,
-      displayHeight: (displayEdge * 3) / 4,
-      segments: [{ start: { x: 0, y: 10 }, end: { x: 4032, y: 10 } }],
-      // Nitro gives no outline property when the detector found no outline.
-      ...(input === "page.jpg"
-        ? {
-            outline: {
-              topLeft: { x: 1, y: 2 },
-              topRight: { x: 30, y: 2 },
-              bottomRight: { x: 30, y: 40 },
-              bottomLeft: { x: 1, y: 40 },
-            },
-          }
-        : {}),
-    }),
+    prepareCrop: async (input: string, display: string, displayEdge: number) => {
+      disk.set(display, bytesOf("display copy"));
+      return {
+        sourceWidth: 4032,
+        sourceHeight: 3024,
+        displayWidth: displayEdge,
+        displayHeight: (displayEdge * 3) / 4,
+        segments: [{ start: { x: 0, y: 10 }, end: { x: 4032, y: 10 } }],
+        // Nitro gives no outline property when the detector found no outline.
+        ...(input === "page.jpg"
+          ? {
+              outline: {
+                topLeft: { x: 1, y: 2 },
+                topRight: { x: 30, y: 2 },
+                bottomRight: { x: 30, y: 40 },
+                bottomLeft: { x: 1, y: 40 },
+              },
+            }
+          : {}),
+      };
+    },
   }),
 }));
 const picked = { canceled: false, assets: [{ uri: "cache/ImagePicker/photo.jpg" }] };
@@ -211,6 +214,7 @@ disk.set("cache/ImagePicker/left-photo.jpg", bytesOf("left"));
 disk.set("app/tmp/0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9.jpeg", bytesOf("left"));
 
 const {
+  cropPage,
   deletePage,
   discardCurrentBatch,
   getAutoCaptureSetting,
@@ -223,6 +227,7 @@ const {
   importPhotoFromLibrary,
   listRows,
   movePage,
+  openPageCrop,
   rotatePage,
   saveCurrentBatch,
   setAutoCaptureSetting,
@@ -348,10 +353,12 @@ describe("the app with the encrypted database", () => {
       segments: [{ start: { x: 0, y: 10 }, end: { x: 4032, y: 10 } }],
       outline: null,
     });
+    disk.delete("display.jpg");
   });
 
   test("gives the outline of the native detector in the crop aid", async () => {
     const aid = await nitroImagePipeline.prepareCrop("page.jpg", "display.jpg", 2048);
+    disk.delete("display.jpg");
 
     expect(aid.outline).toEqual({
       topLeft: { x: 1, y: 2 },
@@ -547,6 +554,55 @@ describe("the review actions with the encrypted database (T8b)", () => {
         bottomLeft: { x: 4032, y: 3024 },
       },
     ]);
+    expect(await capturedPayloads(documentId)).toEqual([{ pageCount: 1, source: "camera" }]);
+    // The new page file and thumbnail, the original, and no plain file.
+    expect([...disk.keys()].filter((path) => !before.has(path)).toSorted()).toEqual(
+      filesOf(rows).toSorted(),
+    );
+  });
+
+  test("opens the crop of a page with no plain file left, then saves the batch with the page of a crop that runs when Save starts (T9b)", async () => {
+    const before = new Set(disk.keys());
+    const { documentId, pageIds } = await batchOf(1);
+    const [first = ""] = pageIds;
+    const [old] = await pageRows(documentId);
+
+    const start = await openPageCrop(documentId, first);
+    // The camera fake finds no outline: the crop is the full photo.
+    expect(start).toMatchObject({
+      pictureUri: `data:image/jpeg;base64,${base64("display copy")}`,
+      source: { width: 4032, height: 3024 },
+      quad: {
+        topLeft: { x: 0, y: 0 },
+        topRight: { x: 4032, y: 0 },
+        bottomRight: { x: 4032, y: 3024 },
+        bottomLeft: { x: 0, y: 3024 },
+      },
+      rotation: 0,
+      noOutlineFound: true,
+    });
+
+    nativeCorners.length = 0;
+    const quad = {
+      topLeft: { x: 100, y: 120 },
+      topRight: { x: 3900, y: 100 },
+      bottomRight: { x: 3950, y: 2900 },
+      bottomLeft: { x: 80, y: 2950 },
+    };
+    const crop = cropPage(documentId, first, quad, start.source);
+    const save = saveCurrentBatch(documentId);
+    await Promise.all([crop, save]);
+
+    const rows = await pageRows(documentId);
+    expect(rows).toMatchObject([{ id: first, rotation: 0, original_file: old?.original_file }]);
+    expect(rows[0]?.image_file).not.toBe(old?.image_file);
+    expect(nativeCorners).toEqual([quad]);
+    const stored = await db.getFirstAsync<{ crop_quad: string }>(
+      "SELECT crop_quad FROM pages WHERE id = ?",
+      [first],
+    );
+    // The new crop, and no record that no outline was found.
+    expect(JSON.parse(stored?.crop_quad ?? "null")).toEqual(quad);
     expect(await capturedPayloads(documentId)).toEqual([{ pageCount: 1, source: "camera" }]);
     // The new page file and thumbnail, the original, and no plain file.
     expect([...disk.keys()].filter((path) => !before.has(path)).toSorted()).toEqual(
