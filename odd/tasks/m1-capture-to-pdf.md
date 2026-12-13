@@ -80,6 +80,8 @@ The parent asks one question at a time. The numbers continue from M0.
 | Q22 | What does the Auto filter do? (F03 lists Auto, Colour, Greyscale, Black and white, Original, but does not define Auto. Each new page starts with Auto.) | T10 | Auto measures each page. A page with colour gets Colour (the look of the app before T10: white paper, stronger contrast, colours kept). A page with only dark text gets Greyscale, which gives a smaller file. Auto never selects Black and white, because that filter can remove a light stamp, a pencil line or a photo. Answered 2026-12-13. |
 | Q23 | What does the intensity slider (0 to 100 %) do for Colour, Greyscale and Auto? | T10 | 100 % is the look before T10; the slider goes from the photo with no change (0 %) to that look (100 %). New pages start at 100 %; stored pages (`auto`, 1) stay correct with no data change. The same rule applies to Whiteboard and Faded text. Answered 2026-12-13. |
 | Q24 | What does the slider do for Black and white? | T10 | It sets the threshold: low keeps only the darkest marks black, high keeps lighter marks also. A new choice starts in the middle. The result is always pure black and white. Answered 2026-12-13. |
+| Q25 | Does a retake keep the filter and intensity of the old page? | T10 | Yes. The new photo keeps the filter and the intensity; the crop and the turn reset, because they belong to the old photo. Answered 2026-12-13. |
+| Q26 | Does a filter change in the review screen apply to one page or to all pages? | T10.3 | All pages: the filter and the intensity apply to all pages of the open batch. Answered 2026-12-13. |
 
 ## Tasks
 
@@ -702,6 +704,23 @@ Evidence (Pi):
 - UBSan (g++): 112 pass. ASan: not available on this machine.
 - `accuracy`: 43.6 %, 54 no outline, 3 wrong (unchanged). `bun run test`: 667 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. `expo export` Android and iOS: exit 0, no change to tracked files.
 
+Commits: `3cc6158` (feature), `f631819` (evidence). Assessment: medium, `review_due` false (`under_budget`).
+
+### T10.2 done (application)
+
+Route: delegated (one Codex writer, 19 files). The parent read `render-page.ts`, `filter-page.ts`, the crop and rotate use cases and the import settings.
+
+- `capture/application/render-page.ts`: `pageWithOriginal` and `renderBatchPage` (decrypt the original, `process` with the rotated crop and the page filter and intensity, thumbnail, encrypted writes with new names, `replaceDraftPage`, clean-up; the old files go after the commit). Rotate and crop use it and give the stored filter and intensity to the pipeline. Crop still removes `noOutlineFound`.
+- `capture/application/filter-page.ts`: `filterBatchPage` refuses an unknown filter and an intensity that is not a finite number from 0 to 1 before file work; it does nothing when the settings do not change. Composition root: `filterPage` in `inBatchOrder`. No event (draft pages).
+- The port: `process(..., filter, intensity)`; `ImageFilter` from `IMAGE_FILTERS` in `imaging/application/ports.ts`; `PipelineRun` has `filterMs` and `autoChoice`. Union check: `IMAGE_FILTERS satisfies readonly PageFilter[]` in one direction, the typed `includes(filter)` in the other. The pipeline check passes `"colour"`, 1.
+- New pages: `NEW_PAGE_SETTINGS` (Auto, 1) go to the pipeline. Visible change: Auto can give Greyscale (Q22). A retake keeps the filter and the intensity (Q25). `BatchPage` has `filter` and `filterIntensity`. The SQLite adapter already wrote both columns (no storage change).
+
+Evidence (Pi):
+
+- RED: 171 pass, 15 fail, 1 module error (rotate, crop and retake gave no settings; the adapter forced Colour at 1; no filter use case).
+- GREEN: 194 focused tests pass. The TypeScript 10-edit test: each pipeline call read the original photo bytes; the last call had the final crop, 270 degrees, Faded text, 0.2; the stored page agrees; no event.
+- `bun run test`: 681 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. `expo export` Android and iOS: exit 0, no change to tracked files.
+
 Points to check later (T10.3 device check and the test set): the Faded text background can become light grey because paper pixels under the local paper estimate are no longer white (levels up to 1.0); the Auto limits; the Whiteboard limit 200.
 
 ## Work location (since 2026-12-13)
@@ -747,4 +766,4 @@ Machine facts for later tasks:
 
 ## Next step
 
-T10.2 (application: one shared "render again from the original" function, `filterBatchPage`, the stored filter for rotate and crop), then T10.3 (UI and device check). Later owner questions: a filter for one page or all pages (T10.3); does a retake keep the filter (T10.2).
+T10.3: "Filter" in the review action row, `TagGroup` for the 7 filters, `Slider` (hidden for Original) with increment and decrement actions for the screen reader, a preview render at about 1280 px for the 500 ms limit, the full render on release in the batch queue, the use case for all pages of the batch; native build and device check on the MacBook. A retake keeps the filter (Q25). A filter change applies to all pages of the open batch (Q26); T10.3 adds the use case for all pages on top of `filterBatchPage`. Open point for T10.3, ask only when it blocks: does a page added after a filter change get the filter of the batch.
