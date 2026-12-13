@@ -24,6 +24,8 @@ export function nextRotation(rotation: Rotation): Rotation {
  * clockwise, thus the perspective step accepts the corners.
  */
 export function rotatedQuad<Point>(quad: Corners<Point>, rotation: Rotation): Corners<Point> {
+  // The crop editor also runs this on the UI thread (Reanimated); elsewhere the directive does nothing.
+  "worklet";
   let turned = quad;
   for (let turn = 0; turn < rotation; turn += 90) {
     turned = {
@@ -34,4 +36,10 @@ export function rotatedQuad<Point>(quad: Corners<Point>, rotation: Rotation): Co
     };
   }
   return turned;
+}
+
+/** Gives the turn that undoes `rotation`: `rotatedQuad` with it gives back the first corners. */
+export function inverseRotation(rotation: Rotation): Rotation {
+  "worklet";
+  return rotation === 0 ? 0 : rotation === 90 ? 270 : rotation === 180 ? 180 : 90;
 }

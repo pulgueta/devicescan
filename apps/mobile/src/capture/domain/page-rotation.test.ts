@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { nextRotation, rotatedQuad } from "./page-rotation";
+import { inverseRotation, nextRotation, rotatedQuad } from "./page-rotation";
 
 /** The corners of a page in a photo, with a name for each corner. */
 const quad = {
@@ -57,5 +57,17 @@ describe("rotatedQuad", () => {
     let turned = quad;
     for (let step = 0; step < 4; step++) turned = rotatedQuad(turned, 90);
     expect(turned).toEqual(quad);
+  });
+});
+
+describe("inverseRotation", () => {
+  test("gives the turn that rotatedQuad undoes with", () => {
+    expect(inverseRotation(0)).toBe(0);
+    expect(inverseRotation(90)).toBe(270);
+    expect(inverseRotation(180)).toBe(180);
+    expect(inverseRotation(270)).toBe(90);
+    for (const rotation of [0, 90, 180, 270] as const) {
+      expect(rotatedQuad(rotatedQuad(quad, rotation), inverseRotation(rotation))).toEqual(quad);
+    }
   });
 });
