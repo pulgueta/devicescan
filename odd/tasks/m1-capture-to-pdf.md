@@ -75,6 +75,8 @@ The parent asks one question at a time. The numbers continue from M0.
 | Q16 | What does the closing line of the routing slip say after a share-sheet export? (The app does not know where a share goes.) | T12 | Say what the app can prove. Step: "Shared through the share sheet". Closing line: "The app gave this scan to the share sheet. It does not know where the scan went after that." Answered 2026-12-09. |
 | Q18 | Which value does auto-capture start with in a new installation? | T7b | On. The scan screen has a switch and the app keeps the setting. Answered 2026-12-11. |
 | Q19 | What does the camera do after it takes a page? (The spec names a "batch/single mode" control but does not say how it works.) | T8 | Batch at the start. The camera stays open after each page and shows the pages in a strip. "Done" opens the review screen. A switch changes to single mode (one page, then the review screen). The app keeps the setting. Answered 2026-12-12. |
+| Q20 | What does the app do when it finds no page outline in a photo (F02: "keeps the full photo and shows the manual crop")? | T9b | Open. |
+| Q21 | What is "the magnifier as an adjustable value" for a screen reader (F05)? | T9c | Open. |
 
 ## Tasks
 
@@ -90,8 +92,11 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T8a Batch: a draft document for the open batch (migration 2), the thumbnail strip on the camera, a review screen with Save, the batch and single mode switch (Q19), the offer of an interrupted batch in the Library, the auto-capture rule after a return to the camera. Depends on T7, Q19. Route: one writer. Test first: the batch use cases, the SQLite draft rules. Device check.
 - [x] T8b Review actions: retake, rotate, delete with undo, move buttons and screen reader actions for the order. Depends on T8a. Route: one writer. Test first: the batch reducer, the rotation of the crop corners. Device check.
 - [x] T8c Long-press and drag to reorder in the strip. Depends on T8b. Route: one writer. Test first: the index after a drag. Device check on the two systems.
-- [ ] T9 Manual crop with magnifier, snap, and an adjustable value for the screen reader (F05). Depends on T8. Route: one writer. Test first: snap mathematics. Device check with VoiceOver and TalkBack.
+- [ ] T9a Crop data and rules: the native `prepareCrop` method (display copy, source size, line segments of the detector), the pure rules for a corner move, an edge move, the snap and the screen to source mapping with rotation (F05). Depends on T8. Route: one writer (delegated; more than 2 non-trivial files). Test first: C++ segments, snap mathematics, convex rule, mapping.
+- [ ] T9b Crop editor for a page of the batch: the screen with 8 handles, "Crop" in the review, Apply (the page is made again from the original), the path for a page with no outline (F02, Q20). Depends on T9a, Q20. Route: one writer (delegated). Test first: the crop use case, the review state. Device check on the two systems.
+- [ ] T9c Magnifier and screen reader values for the crop editor (F05, Q21). Depends on T9b, Q21. Route: one writer (delegated). Test first: the value text, the steps, the edge announcement. Device check with VoiceOver and TalkBack.
 - [ ] T10 Filters (F03, F36) with intensity for each page; render again from the original (F35). Depends on T4, T8. Route: one writer. Test first: the 10-edit quality test. Device check (500 ms).
+- [ ] T10b Crop and filter for a page of a saved document (F35): a storage port that replaces a page of a saved document, a page selection on the document screen, the "Crop" and "Filter" buttons of the document screen. Depends on T9b, T10. Route: one writer. Test first: the storage rule, the use cases. Device check.
 - [ ] T11 PDF writer and export (F08): sizes, quality, target size, JPEG and PNG. Depends on T4. Route: one writer. Test first. Device check (10 pages in 5 s).
 - [ ] T12 Share and save (F09): share sheet, folder picker, last folder kept, temporary folder cleanup; the `exported` event only on success; a fixed `routes` row for the share sheet in a new migration. Depends on T11, Q16. Route: one writer. Test first: the event rule. Device check (a document provider).
 - [ ] T13 Quality warning (F06): blur and glare measures, warning text. Depends on T4, T8. Route: one writer. Test first. Device check.
@@ -513,6 +518,27 @@ Known limits and points for the M1 gate (T18):
 - The device tool shows only one thumbnail of the review strip in its compact snapshot on Android; the raw tree has all of them.
 - `TILE_WIDTH`, `TILE_HEIGHT` and `GAP` in `batch-strip.tsx` copy the size classes of the tile. They must change together.
 
+### T9 Design of the manual crop (plan of 2026-12-13, read-only planner)
+
+Facts from the code at commit d2c835c:
+
+- No screen opens a crop editor. The "Crop" button of the document screen has no handler, and that screen shows only page 1. No user interface reads `noOutlineFound`; `BatchPage` does not carry it.
+- A crop change is not an event (decision 4 of the event log proposal). Only `DraftStore.replaceDraftPage` can replace a page. No port replaces a page of a saved document.
+- `crop_quad` is in pixels of the upright source photo. The `pages` row does not hold the size of the source photo (`width` and `height` are the size of the processed page).
+- The Hough lines and the side fit of the classic detector are private in `detect.cpp`; only the final outline comes out.
+
+Decisions of the parent (scope order, not product decisions):
+
+- T9 changes pages of the batch (draft) only, from the review screen. The crop of a page of a saved document is task T10b, because it needs a new storage port and a page selection that the filters also need (F35). The editor screen and the use case must not depend on "draft" or "saved".
+- One new native method, `prepareCrop(inputPath, displayPath, displayEdge)`, gives a display copy (long edge 2048 pixels), the source size and the line segments in source pixels from one decode. The editor shows the copy as a data URI; no plain file stays on the disk.
+- The editor shows the photo turned by `rotation`. Handle `k` on the screen changes `rotatedQuad(quad, rotation)[k]`. The mapping is in pure functions with tests.
+- Snap: a corner goes to a crossing of two segments within 16 pt, else onto a segment within 10 pt; an edge goes onto a segment within 6 degrees and 12 pt. The snap is a function of the raw finger position, thus a finger that moves away releases it. Steps of the screen reader do not snap.
+- Rules for a move: all corners stay in the photo, the shape stays convex and clockwise, a side is 2 % of the short edge or more. If a move breaks a rule, the last correct position stays.
+- Apply copies the rotate path: decrypt the original, `process` with `rotatedQuad(quad, rotation)`, new thumbnail, `replaceDraftPage` with the new corners and no `noOutlineFound`, in `inBatchOrder`, no event. A failure keeps the old page.
+- One pan gesture on the photo selects the nearest handle within 32 pt. The magnifier (T9c) is a round view with the same picture at 2 times, on the side away from the finger. No new dependency.
+
+Forecast: approximately 1,750 authored lines (T9a 650, T9b 750, T9c 350). Delivery strategy `exception-ok` stays.
+
 ## Next step
 
-T9 (writer): manual crop with magnifier, snap, and an adjustable value for the screen reader (F05). No owner question is open for M1 (Q12 to Q16, Q18 and Q19 are answered; Q17 is in the M0 document).
+T9a (writer): `prepareCrop` and the pure crop rules. T9b waits for the answer to Q20. T9c waits for the answer to Q21.
