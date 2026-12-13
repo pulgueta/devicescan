@@ -114,11 +114,14 @@ describe("migrate", () => {
     await migrate(db);
     await db.execAsync(SAMPLE_ROWS);
 
-    // The SQLite procedure for a change that ALTER TABLE cannot do: copy, drop, rename.
+    // The SQLite procedure for a change that ALTER TABLE cannot do: copy, drop, rename. The rename
+    // checks the full schema (SQLite 3.26 and later, also SQLCipher on the phone), thus a trigger
+    // that names `documents` must be dropped first and made again after the rename.
     expect(
       await migrate(db, [
         ...MIGRATIONS,
         `
+        DROP TRIGGER document_events_no_delete;
         CREATE TABLE documents_new (
           id TEXT PRIMARY KEY,
           title TEXT NOT NULL,
@@ -129,6 +132,11 @@ describe("migrate", () => {
         INSERT INTO documents_new SELECT id, title, doc_type, created_at, route_id FROM documents;
         DROP TABLE documents;
         ALTER TABLE documents_new RENAME TO documents;
+        CREATE TRIGGER document_events_no_delete BEFORE DELETE ON document_events
+        WHEN EXISTS (SELECT 1 FROM documents WHERE id = OLD.document_id)
+        BEGIN
+          SELECT RAISE(ABORT, 'The event log is append-only.');
+        END;
         `,
       ]),
     ).toBe(3);
@@ -138,6 +146,10 @@ describe("migrate", () => {
       { kind: "captured" },
     ]);
     expect(await db.getFirstAsync("PRAGMA foreign_keys", [])).toEqual({ foreign_keys: 1 });
+    const deleteError = await db
+      .execAsync("DELETE FROM document_events")
+      .catch((caught: unknown) => caught);
+    expect(String(deleteError)).toContain("The event log is append-only.");
   });
 
   test("rolls back a migration that leaves a broken reference", async () => {

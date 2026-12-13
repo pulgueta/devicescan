@@ -100,8 +100,10 @@ async function schemaVersion(db: SqlStatements): Promise<number> {
  * have, each in its own transaction. Fails when the database is from a newer version of the app.
  *
  * Foreign keys are off while the migrations run, so that a migration can make a table again (copy,
- * drop, rename) without a cascade delete. Before its version changes, a migration must leave no
- * broken reference. Foreign keys are on again at the end, also when a migration fails.
+ * drop, rename) without a cascade delete. The rename checks the full schema, thus such a migration
+ * must drop each trigger that names the table and make it again after the rename (for example
+ * `document_events_no_delete` for `documents`). Before its version changes, a migration must leave
+ * no broken reference. Foreign keys are on again at the end, also when a migration fails.
  */
 export async function migrate(
   db: SqlDatabase,
