@@ -14,26 +14,33 @@ import { scheduleOnRN } from "react-native-worklets";
 import { ThemedSymbol } from "@/shared/ui/themed-symbol";
 
 import {
+  STEP_REFUSED,
   TOUCH_RADIUS,
   applyHasWork,
   dragHandle,
   fullQuad,
+  handleValueText,
   nearestHandle,
   quadToSource,
   quadToView,
   sameQuad,
   segmentsToView,
   shownRect,
+  stepHandle,
 } from "../application/crop-page";
 import type {
   CropCorners,
   CropStart,
+  HandleStep,
+  Point,
   Rect,
   Rotation,
   Segment,
   Size,
 } from "../application/crop-page";
 import { QUEUED_ANNOUNCEMENT } from "../application/guidance-speech";
+import { CropHandleControls } from "./crop-handle-controls";
+import { CropMagnifier } from "./crop-magnifier";
 import { CropOverlay } from "./crop-overlay";
 
 const NO_OUTLINE = "The app did not find the page edges. Set the crop.";
@@ -125,8 +132,10 @@ function ControlButton({
  * The pan gesture on the picture selects the nearest handle within 32 points at the touch, and the
  * handle follows the finger from the first movement; a corner or an edge
  * snaps to the detected straight edges, and a drag that breaks a crop rule keeps the last correct
- * position (`dragHandle`). The quad is a shared value in points relative to the shown photo; Apply
- * maps it to pixels of the source photo.
+ * position (`dragHandle`). During a drag the magnifier shows the handle at 2 times. For the screen
+ * reader each handle is an adjustable control: a step moves it by 1 % of the photo with no snap
+ * (`stepHandle`). The quad is a shared value in points relative to the shown photo; Apply maps it
+ * to pixels of the source photo.
  *
  * `open` gives what the editor needs; `apply` makes the page again with the new crop (pixels of the
  * source photo of `source` size). While Apply runs, nothing can remove the screen (for example the
@@ -161,6 +170,11 @@ export function CropScreen({
   const active = useSharedValue(-1);
   const dragStart = useSharedValue<CropCorners>(fullQuad({ width: 0, height: 0 }));
   const snapped = useSharedValue(false);
+  // The touch point in the picture area, for the side of the magnifier.
+  const finger = useSharedValue<Point>({ x: 0, y: 0 });
+  // A copy of `quad` for the controls of the screen reader. It changes at the end of a drag, after a
+  // step and after a button, not on each frame.
+  const [handleQuad, setHandleQuad] = useState<CropCorners | null>(null);
 
   useEffect(() => {
     let isCurrent = true;
@@ -182,6 +196,19 @@ export function CropScreen({
   const rect = start && box ? photoRect(start, box) : null;
   const width = rect?.width ?? 0;
   const height = rect?.height ?? 0;
+  // The lines that the app found, in points of the shown photo.
+  const viewSegments = useMemo(
+    () =>
+      start
+        ? segmentsToView(start.segments, start.source, start.rotation, {
+            x: 0,
+            y: 0,
+            width,
+            height,
+          })
+        : [],
+    [start, width, height],
+  );
 
   // Before the first paint of a size: the crop in points of the shown photo. When the size changes
   // (for example a message shows), the crop keeps its place on the photo.
@@ -191,10 +218,12 @@ export function CropScreen({
     const before = shown.current;
     const corners =
       before === null ? start.quad : quadToSource(quad.get(), start.source, start.rotation, before);
-    quad.set(quadToView(corners, start.source, start.rotation, photo));
-    segments.set(segmentsToView(start.segments, start.source, start.rotation, photo));
+    const next = quadToView(corners, start.source, start.rotation, photo);
+    quad.set(next);
+    setHandleQuad(next);
+    segments.set(viewSegments);
     shown.current = photo;
-  }, [start, width, height, quad, segments]);
+  }, [start, width, height, quad, segments, viewSegments]);
 
   const config = useMemo(() => {
     const left = rect?.x ?? 0;
@@ -206,12 +235,14 @@ export function CropScreen({
       minDistance: 0,
       onBegin: (event: { x: number; y: number }) => {
         "worklet";
+        finger.set({ x: event.x, y: event.y });
         const touch = { x: event.x - left, y: event.y - top };
         active.set(nearestHandle(quad.get(), touch, TOUCH_RADIUS));
         dragStart.set(quad.get());
       },
-      onUpdate: (event: { translationX: number; translationY: number }) => {
+      onUpdate: (event: { x: number; y: number; translationX: number; translationY: number }) => {
         "worklet";
+        finger.set({ x: event.x, y: event.y });
         const handle = active.get();
         // No handle near the touch: the gesture does nothing.
         if (handle < 0) return;
@@ -234,10 +265,24 @@ export function CropScreen({
         const handle = active.get();
         active.set(-1);
         snapped.set(false);
-        if (handle >= 0 && !sameQuad(quad.get(), dragStart.get())) scheduleOnRN(setIsChanged, true);
+        if (handle < 0) return;
+        scheduleOnRN(setHandleQuad, quad.get());
+        if (!sameQuad(quad.get(), dragStart.get())) scheduleOnRN(setIsChanged, true);
       },
     };
-  }, [rect?.x, rect?.y, width, height, isApplying, active, dragStart, quad, segments, snapped]);
+  }, [
+    rect?.x,
+    rect?.y,
+    width,
+    height,
+    isApplying,
+    active,
+    dragStart,
+    quad,
+    segments,
+    snapped,
+    finger,
+  ]);
   const pan = usePanGesture(config);
 
   const onLayout = (event: LayoutChangeEvent) => {
@@ -245,14 +290,34 @@ export function CropScreen({
     setBox({ width: layout.width, height: layout.height });
   };
 
-  const onReset = () => {
-    quad.set(fullQuad({ width, height }));
+  const setCrop = (next: CropCorners) => {
+    quad.set(next);
+    setHandleQuad(next);
     setIsChanged(true);
   };
 
+  const onReset = () => setCrop(fullQuad({ width, height }));
+
   const onUseOutline = (outline: CropCorners, page: CropStart) => {
-    quad.set(quadToView(outline, page.source, page.rotation, { x: 0, y: 0, width, height }));
-    setIsChanged(true);
+    setCrop(quadToView(outline, page.source, page.rotation, { x: 0, y: 0, width, height }));
+  };
+
+  // A step of the screen reader on a handle. A refused step changes nothing and says so.
+  const onStep = (handle: number, step: HandleStep) => {
+    const size = { width, height };
+    const next = stepHandle(quad.get(), handle, step, size);
+    if (!next.moved) {
+      AccessibilityInfo.announceForAccessibility(STEP_REFUSED);
+      return;
+    }
+    setCrop(next.quad);
+    // VoiceOver reads the value when the step starts, before the new value comes from JavaScript.
+    // TalkBack reads the new content description of the control.
+    if (process.env.EXPO_OS === "ios") {
+      AccessibilityInfo.announceForAccessibility(
+        handleValueText(next.quad, handle, size, viewSegments),
+      );
+    }
   };
 
   const onApply = async (page: CropStart) => {
@@ -329,17 +394,32 @@ export function CropScreen({
       ) : null}
 
       <GestureDetector gesture={pan}>
-        <View
-          accessible
-          role="img"
-          accessibilityLabel="The photo of the page with the crop lines."
-          className="flex-1"
-          onLayout={onLayout}
-        >
-          {rect ? (
+        <View className="flex-1" onLayout={onLayout}>
+          {/* The description of the photo is a separate element before the handle controls, thus it
+          does not hide them. It fills the picture area: iOS reads it before the handles. */}
+          <View
+            accessible
+            role="img"
+            accessibilityLabel="The photo of the page with the crop lines."
+            className="absolute inset-0"
+          />
+          {rect && box ? (
             <>
               <TurnedPicture uri={start.pictureUri} rect={rect} rotation={start.rotation} />
               <CropOverlay quad={quad} active={active} snapped={snapped} rect={rect} />
+              {handleQuad ? (
+                <CropHandleControls
+                  quad={handleQuad}
+                  rect={rect}
+                  segments={viewSegments}
+                  isDisabled={isApplying}
+                  onStep={onStep}
+                />
+              ) : null}
+              <CropMagnifier box={box} rect={rect} quad={quad} active={active} finger={finger}>
+                <TurnedPicture uri={start.pictureUri} rect={rect} rotation={start.rotation} />
+                <CropOverlay quad={quad} active={active} snapped={snapped} rect={rect} />
+              </CropMagnifier>
             </>
           ) : null}
         </View>

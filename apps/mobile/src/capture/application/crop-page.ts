@@ -19,7 +19,18 @@ export {
   sameQuad,
   TOUCH_RADIUS,
 } from "../domain/crop-handles";
+export { MAGNIFIER_DIAMETER, magnifierShift, magnifierSide } from "../domain/crop-magnifier";
 export type { Segment } from "../domain/crop-snap";
+export {
+  CORNER_MOVES,
+  HANDLE_ORDER,
+  STEP_REFUSED,
+  handleHint,
+  handleLabel,
+  handleValueText,
+} from "../domain/crop-speech";
+export { HANDLE_STEPS, stepHandle } from "../domain/crop-step";
+export type { HandleStep } from "../domain/crop-step";
 export { quadToSource, quadToView, segmentsToView, shownRect } from "../domain/crop-view";
 export type { Rect } from "../domain/crop-view";
 export { polygonPoints } from "../domain/frame-outline";
