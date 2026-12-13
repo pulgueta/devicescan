@@ -93,7 +93,7 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T8b Review actions: retake, rotate, delete with undo, move buttons and screen reader actions for the order. Depends on T8a. Route: one writer. Test first: the batch reducer, the rotation of the crop corners. Device check.
 - [x] T8c Long-press and drag to reorder in the strip. Depends on T8b. Route: one writer. Test first: the index after a drag. Device check on the two systems.
 - [x] T9a Crop data and rules: the native `prepareCrop` method (display copy, source size, line segments of the detector), the pure rules for a corner move, an edge move, the snap and the screen to source mapping with rotation (F05). Depends on T8. Route: one writer (delegated; more than 2 non-trivial files). Test first: C++ segments, snap mathematics, convex rule, mapping.
-- [ ] T9b Crop editor for a page of the batch: the screen with 8 handles, "Crop" in the review, Apply (the page is made again from the original), the path for a page with no outline (F02, Q20). Depends on T9a, Q20. Route: one writer (delegated). Test first: the crop use case, the review state. Device check on the two systems.
+- [x] T9b Crop editor for a page of the batch: the screen with 8 handles, "Crop" in the review, Apply (the page is made again from the original), the path for a page with no outline (F02, Q20). Depends on T9a, Q20. Route: one writer (delegated). Test first: the crop use case, the review state. Device check on the two systems.
 - [ ] T9c Magnifier and screen reader values for the crop editor (F05, Q21). Depends on T9b, Q21. Route: one writer (delegated). Test first: the value text, the steps, the edge announcement. Device check with VoiceOver and TalkBack.
 - [ ] T10 Filters (F03, F36) with intensity for each page; render again from the original (F35). Depends on T4, T8. Route: one writer. Test first: the 10-edit quality test. Device check (500 ms).
 - [ ] T10b Crop and filter for a page of a saved document (F35): a storage port that replaces a page of a saved document, a page selection on the document screen, the "Crop" and "Filter" buttons of the document screen. Depends on T9b, T10. Route: one writer. Test first: the storage rule, the use cases. Device check.
@@ -564,6 +564,48 @@ Device check (2026-12-13, synthetic 12-megapixel photo, 5 runs):
 
 Display copy 2048 x 1536 on the two devices. Not proved: the time on a slow Android phone; segments on real photos with text (T9b device check).
 
+### T9b Crop editor for a page of the batch (done 2026-12-13)
+
+Route: delegated writer, independent review (risk tier high: new files), one delegated correction pass, then one inline correction by the parent (button rows). Commits: `d41e9da` (work folder), `03ec8ac` (handle rules), `3b2af31` (use case), `9e029cb` (screen), `8579551` (architecture).
+
+Result:
+
+- Use cases in `capture/application/crop-page.ts`: `openCrop` (decrypts the original into the work folder, calls `prepareCrop`, gives the stored `crop_quad`, the segments, and `outline` only when it is a valid quad) and `cropBatchPage` (makes the page again from the original with the new quad and keeps the rotation). The two run in the batch queue (`inBatchOrder`). The module does not depend on "draft" or "saved" in its screen part; T10b adds the saved-page path.
+- Pure rules in `capture/domain/crop-handles.ts`: `dragHandle`, `nearestHandle` (32 pt), `handlePoint`, `sameQuad`.
+- Screen `/scan/crop` (`crop-screen.tsx`, `crop-overlay.tsx`, `crop-batch.tsx`): the photo with 8 handles (4 corners, 4 edges), one pan gesture, snap to the lines that the app found, "Reset" (full photo), "Use page edges" (only when the app found an outline), "Cancel", "Apply".
+- No outline (Q20): the page has `noOutlineFound`. Single mode and retake open the editor at once. Batch mode continues; the thumbnail has a mark "!" in the camera strip and in the review strip, the label is "Page 2 of 2. The app did not find the page edges.", and the review shows "The app did not find the page edges. Set the crop." Apply clears the mark, also with no change to the quad. Save stays available.
+- Review action row: "Retake", "Rotate", "Crop", "Delete".
+
+Review: one blocking defect (B1). The Android back button during Apply closed the editor; the late `router.back()` then closed the review also. Corrected: `usePreventRemove(isApplying)`, and `router.back()` runs only when the screen has the focus. The correction pass also changed these points: Apply with no change on a page with no outline now does work and clears the mark; `needsCrop` is true only when the page has an original; the label "Use page edges" replaces "Use detected outline"; the pan starts with no minimum distance; a snap that gives a quad that is not valid falls back to the raw finger point. Mutation result before the correction: 34 of 37 killed.
+
+Parent decisions:
+
+- Retake of a page that gets no outline opens the editor at once (the same rule as single mode).
+- Button rows have two buttons with equal widths in a row (`ROW_BUTTON` in `crop-screen.tsx`). The measured rows of the correction pass cut labels in a word on iOS ("Ret/ake"); the parent replaced them. `ROW_BUTTON` is exported from `crop-screen.tsx` and used by `review-screen.tsx`; a `shared/ui` module is the better place when a third screen needs it.
+
+Checks (parent, at the commits): `bun run test` 629 + 14 + 41 pass, 0 fail; typecheck, lint, `format:check` exit 0. `expo export` for the two systems exit 0 (writer, before the inline row correction; not run again after it).
+
+Device check (2026-12-13):
+
+| Check | iOS Simulator (imported photos) | Android Emulator (camera) |
+| --- | --- | --- |
+| Editor opens with the quad on the page | pass | pass |
+| Corner drag, edge drag, snap to the page corner | pass | pass |
+| Apply makes the page again | pass | pass |
+| Page turned 90, 180, 270 degrees: picture and overlay align | pass | not done |
+| "Reset", "Use page edges", "Cancel" | pass | not done |
+| No outline: batch mode mark and message, single mode and retake open the editor | not done (no camera) | pass |
+| Apply with no change clears the mark | not done | pass |
+| System back button in the editor goes to the review only | not applicable | pass |
+| Action row 2 x 2 with full labels | pass | pass |
+
+Not proved:
+
+- B1 on a device: the device tool cannot press back in the short time of Apply. The proof is the code review and the API check of the writer.
+- Snap limit: on a line that the app found, a move smaller than the snap limit (10 to 16 pt) goes back to the line. Thus a crop slightly inside a found edge is not possible. This needs a test with a real finger; the options are smaller limits or a snap switch.
+- Apply time on a slow Android phone; memory use of the 2048 px display copy; a small phone screen; a page with no original.
+- Screen readers (T9c).
+
 ## Next step
 
-T9b (writer): the crop editor for a page of the batch, "Crop" in the review, Apply, the path for a page with no outline (Q20). Then T9c (Q21). No owner question is open for T9.
+T9c (writer): the magnifier and the 8 adjustable handles (Q21). Then T10 (filters). No owner question is open for T9.
