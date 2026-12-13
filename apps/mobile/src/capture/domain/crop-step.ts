@@ -3,6 +3,7 @@
 // snap (T9). The units are points of the screen, relative to the top-left corner of the shown photo:
 // thus "left", "up" and "out" are in the shown (turned) orientation.
 
+import { handlePoint } from "./crop-handles";
 import { cornerAt, minimumSide, moveCorner, moveEdge } from "./crop-quad";
 import type { Quad, Size } from "./crop-quad";
 
@@ -76,7 +77,19 @@ export function stepHandle(
   } else if (sign !== 0) {
     const edge = handle - 4;
     // Edge 0 is the top and edge 2 the bottom: they face the height.
-    next = moveEdge(quad, edge, sign * (edge % 2 === 0 ? dy : dx), size, minSide);
+    const distance = edge % 2 === 0 ? dy : dx;
+    next = moveEdge(quad, edge, sign * distance, size, minSide);
+    // At the photo border the corners can slide along the edge. Count only the movement of
+    // the middle of the edge along the normal in the direction of the step.
+    const a = cornerAt(quad, edge);
+    const b = cornerAt(quad, edge + 1);
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    const nx = (b.y - a.y) / length;
+    const ny = (a.x - b.x) / length;
+    const from = handlePoint(quad, handle);
+    const to = handlePoint(next, handle);
+    const across = (to.x - from.x) * nx + (to.y - from.y) * ny;
+    if (sign * across < distance / 2) return { quad, moved: false };
   }
   for (let k = 0; k < 4; k++) {
     const p = cornerAt(quad, k);

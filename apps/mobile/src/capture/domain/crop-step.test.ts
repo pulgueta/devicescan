@@ -16,6 +16,10 @@ const square: Quad = {
   bottomLeft: { x: 100, y: 160 },
 };
 
+function withTopEdgeAt(y: number): Quad {
+  return { ...square, topLeft: { x: 100, y }, topRight: { x: 300, y } };
+}
+
 describe("stepHandle for a corner", () => {
   test("an increment moves each corner out by 1 % of the width and 1 % of the height", () => {
     expect(STEP_FRACTION).toBe(0.01);
@@ -88,6 +92,16 @@ describe("stepHandle for an edge", () => {
     expect(stepHandle(square, 7, "decrement", size).quad.topLeft).toEqual({ x: 104, y: 40 });
   });
 
+  test("an edge must move at least half a step along its normal", () => {
+    // A step is 2 points. The top edge can move only as far as the photo border.
+    const near = withTopEdgeAt(0.5);
+    expect(stepHandle(near, 4, "increment", size)).toEqual({ quad: near, moved: false });
+    expect(stepHandle(withTopEdgeAt(1), 4, "increment", size)).toEqual({
+      quad: withTopEdgeAt(0),
+      moved: true,
+    });
+  });
+
   test("a direction step changes nothing: an edge has only the swipe up and down", () => {
     expect(stepHandle(square, 4, "moveLeft", size)).toEqual({ quad: square, moved: false });
   });
@@ -100,6 +114,17 @@ describe("stepHandle refuses a step that breaks a crop rule", () => {
     expect(stepHandle(full, 2, "moveRight", size)).toEqual({ quad: full, moved: false });
     expect(stepHandle(full, 4, "increment", size)).toEqual({ quad: full, moved: false });
     expect(stepHandle(full, 7, "increment", size)).toEqual({ quad: full, moved: false });
+  });
+
+  test("an increment at the top of the photo does not make a trapezoid narrower", () => {
+    // The photo is 400 by 200 points. The top edge is at the top of the photo.
+    const trapezoid: Quad = {
+      topLeft: { x: 50, y: 0 },
+      topRight: { x: 350, y: 0 },
+      bottomRight: { x: 390, y: 200 },
+      bottomLeft: { x: 10, y: 200 },
+    };
+    expect(stepHandle(trapezoid, 4, "increment", size)).toEqual({ quad: trapezoid, moved: false });
   });
 
   test("at the minimum side", () => {
