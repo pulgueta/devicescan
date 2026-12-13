@@ -11,6 +11,11 @@ const file = (name: string) => new File(directory(), name);
  */
 export const workFolder: WorkFiles & {
   /**
+   * Writes a plain file (for example the decrypted original photo of a page, because the pipeline
+   * reads a file). The clean-up at the app start also removes it.
+   */
+  write(name: string, bytes: Uint8Array): Promise<void>;
+  /**
    * Moves a file of the app (for example the copy of the photo picker) into the work folder. When
    * the move fails, it removes the file.
    */
@@ -23,6 +28,10 @@ export const workFolder: WorkFiles & {
   // Native code opens a plain path, not a file URI.
   path: (name) => decodeURI(file(name).uri.replace(/^file:\/\//, "")),
   read: (name) => file(name).bytes(),
+  write: async (name, bytes) => {
+    directory().create({ intermediates: true, idempotent: true });
+    await file(name).write(bytes);
+  },
   remove: async (name) => {
     const target = file(name);
     if (target.exists) target.delete();
