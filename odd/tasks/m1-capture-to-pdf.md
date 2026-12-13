@@ -78,6 +78,8 @@ The parent asks one question at a time. The numbers continue from M0.
 | Q20 | What does the app do when it finds no page outline in a photo (F02: "keeps the full photo and shows the manual crop")? | T9b | The mode decides. Single mode: the crop editor opens at once. Batch mode: the camera continues, the page gets a mark in the strip, and the review shows "The app did not find the page edges. Set the crop." with a "Crop" button. Save stays available. Answered 2026-12-13. |
 | Q21 | What is "the magnifier as an adjustable value" for a screen reader (F05)? | T9c | Each of the 8 handles is an adjustable control. A swipe up or down moves it by 1 % of the photo. The spoken value gives the position and the edge state, for example "12 % from the left, 9 % from the top. On a detected edge." Answered 2026-12-13. |
 | Q22 | What does the Auto filter do? (F03 lists Auto, Colour, Greyscale, Black and white, Original, but does not define Auto. Each new page starts with Auto.) | T10 | Auto measures each page. A page with colour gets Colour (the look of the app before T10: white paper, stronger contrast, colours kept). A page with only dark text gets Greyscale, which gives a smaller file. Auto never selects Black and white, because that filter can remove a light stamp, a pencil line or a photo. Answered 2026-12-13. |
+| Q23 | What does the intensity slider (0 to 100 %) do for Colour, Greyscale and Auto? | T10 | 100 % is the look before T10; the slider goes from the photo with no change (0 %) to that look (100 %). New pages start at 100 %; stored pages (`auto`, 1) stay correct with no data change. The same rule applies to Whiteboard and Faded text. Answered 2026-12-13. |
+| Q24 | What does the slider do for Black and white? | T10 | It sets the threshold: low keeps only the darkest marks black, high keeps lighter marks also. A new choice starts in the middle. The result is always pure black and white. Answered 2026-12-13. |
 
 ## Tasks
 
@@ -95,7 +97,7 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T8c Long-press and drag to reorder in the strip. Depends on T8b. Route: one writer. Test first: the index after a drag. Device check on the two systems.
 - [x] T9a Crop data and rules: the native `prepareCrop` method (display copy, source size, line segments of the detector), the pure rules for a corner move, an edge move, the snap and the screen to source mapping with rotation (F05). Depends on T8. Route: one writer (delegated; more than 2 non-trivial files). Test first: C++ segments, snap mathematics, convex rule, mapping.
 - [x] T9b Crop editor for a page of the batch: the screen with 8 handles, "Crop" in the review, Apply (the page is made again from the original), the path for a page with no outline (F02, Q20). Depends on T9a, Q20. Route: one writer (delegated). Test first: the crop use case, the review state. Device check on the two systems.
-- [ ] T9c Magnifier and screen reader values for the crop editor (F05, Q21). Depends on T9b, Q21. Route: one writer (delegated). Test first: the value text, the steps, the edge announcement. Device check with VoiceOver and TalkBack.
+- [x] T9c Magnifier and screen reader values for the crop editor (F05, Q21). Depends on T9b, Q21. Route: one writer (delegated). Test first: the value text, the steps, the edge announcement. Device check with VoiceOver and TalkBack.
 - [ ] T10 Filters (F03, F36) with intensity for each page; render again from the original (F35). Depends on T4, T8. Route: one writer. Test first: the 10-edit quality test. Device check (500 ms).
 - [ ] T10b Crop and filter for a page of a saved document (F35): a storage port that replaces a page of a saved document, a page selection on the document screen, the "Crop" and "Filter" buttons of the document screen. Depends on T9b, T10. Route: one writer. Test first: the storage rule, the use cases. Device check.
 - [ ] T11 PDF writer and export (F08): sizes, quality, target size, JPEG and PNG. Depends on T4. Route: one writer. Test first. Device check (10 pages in 5 s).
@@ -607,9 +609,9 @@ Not proved:
 - Apply time on a slow Android phone; memory use of the 2048 px display copy; a small phone screen; a page with no original.
 - Screen readers (T9c).
 
-### T9c Magnifier and screen reader handles (in work, 2026-12-13)
+### T9c Magnifier and screen reader handles (done 2026-12-13)
 
-State: the writer result is committed. One correction pass and the device check are open. The task line stays open.
+State: done. The writer result and the correction pass are committed; the device check is recorded below.
 
 Route: delegated writer, independent review (risk tier high: new files). Commits of the writer result: `feat(capture): add the step, speech and magnifier rules for the crop`, `feat(capture): add the magnifier and the adjustable handles to the crop editor`, `docs(architecture): describe the magnifier and the crop steps`.
 
@@ -635,10 +637,53 @@ Review: one blocking defect and 7 points. 26 of 31 mutations killed. Decisions o
 | 6 | The hints repeat what the screen reader says for an adjustable control. | Correct. Corner hint: "More directions are in the actions." Edge: no hint. |
 | 7 | The magnifier keeps a second decoded copy of the picture in memory. | Accept. Measure the memory on a physical phone (T18). |
 
-Open:
+Correction pass (on the Raspberry Pi): one delegated writer (Codex; Claude children on the Pi have no shell), parent review of the diff. Commits: `2722f21` (`fix(capture): refuse an edge step that does not move the edge`), `123f08e` (`fix(capture): announce each crop step and shorten the handle hints`), `58427eb` (`docs(architecture): describe the crop step announcements`). Risk assessment from 90aa45d: medium, `review_due: false` (`under_budget`, 249 lines).
 
-- The correction pass (one writer, on the Raspberry Pi).
-- Device check: the magnifier on the two systems (side change, 2 times, centered on the handle, a page turned 90, 180 and 270 degrees, hidden at release); the accessibility tree of the 8 controls (label, value, actions); TalkBack if the emulator has it. VoiceOver needs a physical iPhone (T18).
+- B1: `stepHandle` refuses an edge step when the middle of the edge moves along the normal by less than half of the step. RED: the trapezoid test gave `moved: true` (top corners 50 and 350 became 50.4 and 349.6). A second test holds the half-step limit (exactly half is accepted).
+- Point 1: each step announces the new value on the two systems (one announcement for each step). Reason: TalkBack could not be checked.
+- Point 2: a ref `lastQuad` holds the last quad that the screen set (start, drag end, step, Reset, "Use page edges"); each step reads it. No UI test runner: checked by the parent review of all five paths.
+- Point 3: the 3 test cases (a corner at a crossing, corners 1 and 3, round and not floor). They passed at once; four code mutations made them fail.
+- Point 6: corner hint "More directions are in the actions."; edges have no hint. RED: 2 of 15 failed with the old hints.
+- Checks (writer, after the last change): `bun run test` 667 + 14 + 41 pass, 0 fail; typecheck, lint, `format:check` exit 0; `expo export` for the two systems exit 0.
+
+Device check (2026-12-13, MacBook child, Metro on the Pi at 58427eb, debug app with the native code of 8251ecf):
+
+| Check | iOS Simulator (iPhone 18 Pro) | Android Emulator (Pixel 10 Pro) |
+| --- | --- | --- |
+| Magnifier, page with no turn: shows only during a drag, round, 2 times, centered on the handle, top corner away from the finger, hidden after release | pass (finger at the bottom right: top left; finger near the top left: top right) | pass; it changes to the top right only when the handle is near the top-left corner of the picture (6 % / 5 %); at 28 % / 27 % it stays top left and does not cover the handle |
+| Magnifier on pages turned 90, 180, 270 degrees | pass | pass |
+| Accessibility tree of the 8 handles | labels, values and " On a page edge." correct; corner actions "Move left/right/up/down"; the tool shows no hint and the role "other" | role SeekBar (adjustable); label and value correct; the tool shows no hint and no actions |
+| Run an accessibility action | not possible (the tool cannot) | not possible (the tool cannot) |
+| Apply makes the page again; Cancel changes nothing | pass | pass |
+| TalkBack on the emulator | not applicable | installed, off; the tool cannot drive it |
+
+Not proved (points for the M1 gate, T18):
+
+- The hint text, the actions, the spoken value after a step and the refused-step announcement with VoiceOver and TalkBack. On Android TalkBack can also read the changed value by itself: check for a double announcement.
+- Android Emulator: during a slow drag the yellow outline stayed at an old position for more than 5 s while the handles moved; it caught up after the release (screenshot `and-p1-mag-TL-drag-b-outline-lag.png` in the MacBook child's scratch folder). iOS did not do this. Cause not known (debug build on an emulator, or the second picture of the magnifier). Check on a physical Android phone; if it lags there, it is a defect.
+- The reading order of the handles differs: iOS goes round clockwise, Android row by row (point 5).
+
+Device procedure facts: the Android Emulator cannot reach the Pi on the LAN (`NoRouteToHostException`; the Mac can). The check used `adb reverse tcp:8081` and a temporary TCP relay on the Mac from `127.0.0.1:8081` to `192.168.1.42:8081`, then `__expo_url=http://localhost:8081`; the relay was stopped after the check. The emulator camera opened with "Batch mode" off took a photo at once; the batches were discarded and "Batch mode" is on again.
+
+### T10 design (plan of 2026-12-13, read-only planner, parent corrections)
+
+Facts from the code at 58427eb:
+
+- `processPhoto` always runs `enhance` (`packages/image-pipeline/cpp/core/process.cpp`); the Nitro `process` has no filter input. `enhance` divides each RGB channel by a local paper estimate (blocks of 64 px) and applies a contrast table: that is the "Colour" look of Q22.
+- `PageFilter` (`library/domain/page.ts`) already has `auto`, `colour`, `greyscale`, `black-and-white`, `original`, `whiteboard`, `faded-text`. New pages get `auto`, 1. The columns `filter` and `filter_intensity` exist (no migration).
+- Rotate and crop Apply make the page again from the encrypted original (the processed page is never an input), thus 10 edits give the same pixels as 1 edit today. They keep the stored filter but do not give it to the pipeline. A retake resets the filter to `auto`, 1.
+- No time is recorded for a render again. The estimate for a full render plus thumbnail and encrypted writes on the Android Emulator is above 500 ms, thus F03 and F36 need a small preview render.
+- HeroUI Native 1.1.2 has `TagGroup` (single selection, already in the Library) and `Slider` (`onChange`, `onChangeEnd`; the thumb has no increment or decrement action, thus the app must add them).
+
+Parent correction of the plan: F36 is in M1 (spec: "Whiteboard removes glare and makes marker colours strong. Faded text increases the contrast of weak print. A slider sets the intensity of each filter."). Thus T10 has 7 filters: Auto, Colour, Greyscale, Black and white, Original, Whiteboard, Faded text.
+
+Split (each about 400 lines, planning guide only):
+
+- T10a, C++: `cpp/core/filter.{hpp,cpp}`, a filter name and an intensity for `processPhoto` and the Nitro `process` (`bun run specs`, generated code in git), `autoChoice` in the result. Intensity t (Q23, Q24): Colour = mix of the cropped page B and `enhance(B)` by t; Greyscale = luma of that mix; Auto = Colour or Greyscale by the measure; Whiteboard and Faded text = mix of B and their full effect by t; Black and white = threshold on luma of `enhance(B)`, set by t; Original = B (no intensity). Auto measure on `enhance(B)` at 512 px with a 3 % margin: Colour when 0.1 % or more of the pixels have chroma 40 or more (thresholds to measure on the test set). Host tests first, among them the 10-edit test: 10 renders from the original with mixed settings, then the final settings, give the same bytes as one render; a control chain that reads its own output must show a loss (PSNR below 40 dB). UBSan instead of ASan on the Pi.
+- T10b, application: one shared "render again from the original" function for rotate, crop and filter; `filterBatchPage`; rotate and crop give the stored filter to the pipeline (test); `BatchPage` gets `filter` and `filterIntensity`; the TypeScript 10-edit test with a fake pipeline.
+- T10c, UI: "Filter" in the review action row, `TagGroup` for the 7 filters, `Slider` (hidden for Original), a preview render at about 1280 px from memory for the 500 ms limit, the full render on release in the batch queue; the slider gets increment and decrement actions for the screen reader. Native build and device check (500 ms) on the MacBook.
+
+Open owner questions for later sub-tasks (asked when they block): a filter for one page or for all pages (T10c); does a retake keep the filter (T10b).
 
 ## Work location (since 2026-12-13)
 
@@ -683,4 +728,4 @@ Machine facts for later tasks:
 
 ## Next step
 
-T9c: the correction pass from the table above, then the device check. Then T10 (filters; Q22 is answered). No owner question is open.
+T10a (C++ filters, test first), then T10b and T10c as in "T10 design". Q22 to Q24 are answered. Later owner questions: a filter for one page or all pages (T10c); does a retake keep the filter (T10b).
