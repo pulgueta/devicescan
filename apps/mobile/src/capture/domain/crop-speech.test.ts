@@ -36,11 +36,16 @@ describe("the handle texts", () => {
     ]);
   });
 
-  test("gives a corner hint and an edge hint", () => {
-    expect(handleHint(0)).toBe(
-      "Swipe up or down to move this corner out or in. More directions are in the actions.",
-    );
-    expect(handleHint(4)).toBe("Swipe up or down to move this edge out or in.");
+  test("gives a hint about the actions for each corner", () => {
+    for (const corner of [0, 1, 2, 3]) {
+      expect(handleHint(corner)).toBe("More directions are in the actions.");
+    }
+  });
+
+  test("gives no hint for an edge", () => {
+    for (const edge of [4, 5, 6, 7]) {
+      expect(handleHint(edge)).toBeUndefined();
+    }
   });
 
   test("gives the corner actions and the text for a refused step", () => {
@@ -60,6 +65,11 @@ describe("handleValueText", () => {
     expect(handleValueText(square, 2, size, [])).toBe("75 % from the left, 80 % from the top.");
   });
 
+  test("gives both distances for the top-right and bottom-left corners", () => {
+    expect(handleValueText(square, 1, size, [])).toBe("75 % from the left, 20 % from the top.");
+    expect(handleValueText(square, 3, size, [])).toBe("25 % from the left, 80 % from the top.");
+  });
+
   test("gives the middle of an edge: top and bottom from the top, left and right from the left", () => {
     expect([4, 5, 6, 7].map((handle) => handleValueText(square, handle, size, []))).toEqual([
       "20 % from the top.",
@@ -75,11 +85,23 @@ describe("handleValueText", () => {
     expect(handleValueText(quad, 0, size, [])).toBe("12 % from the left, 13 % from the top.");
   });
 
+  test("rounds 12.5 % from the left up to 13 %", () => {
+    const quad = { ...square, topLeft: { x: 50, y: 40 } };
+    expect(handleValueText(quad, 0, size, [])).toBe("13 % from the left, 20 % from the top.");
+  });
+
   test("gives 0 % and 100 % at the borders of the photo", () => {
     const full = fullQuad(size);
     expect(handleValueText(full, 0, size, [])).toBe("0 % from the left, 0 % from the top.");
     expect(handleValueText(full, 2, size, [])).toBe("100 % from the left, 100 % from the top.");
     expect(handleValueText(full, 6, size, [])).toBe("100 % from the top.");
+  });
+
+  test("adds the edge state when two lines cross at a corner", () => {
+    const segments = [...at(40), { start: { x: 100, y: 0 }, end: { x: 100, y: 200 } }];
+    expect(handleValueText(square, 0, size, segments)).toBe(
+      "25 % from the left, 20 % from the top. On a page edge.",
+    );
   });
 
   test("adds the edge state when the handle is on a line that the app found", () => {

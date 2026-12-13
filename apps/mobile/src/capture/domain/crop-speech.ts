@@ -1,5 +1,5 @@
 // The texts of the screen reader for the 8 handles of the crop editor (Q21): each handle is an
-// adjustable control with a label, a value and a hint. The units are points of the screen, relative
+// adjustable control with a label and a value. The units are points of the screen, relative
 // to the top-left corner of the shown photo: thus the texts are in the shown (turned) orientation.
 
 import { handlePoint } from "./crop-handles";
@@ -46,11 +46,9 @@ export function handleLabel(handle: number): string {
   return LABELS[handle] ?? "";
 }
 
-/** Gives the hint of handle `handle` (0 to 7). */
-export function handleHint(handle: number): string {
-  return handle < 4
-    ? "Swipe up or down to move this corner out or in. More directions are in the actions."
-    : "Swipe up or down to move this edge out or in.";
+/** Only a corner has a hint about the other directions. */
+export function handleHint(handle: number): string | undefined {
+  return handle < 4 ? "More directions are in the actions." : undefined;
 }
 
 /**

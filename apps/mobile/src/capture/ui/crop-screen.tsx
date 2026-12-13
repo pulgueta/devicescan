@@ -3,7 +3,7 @@ import { Alert } from "heroui-native/alert";
 import { Button } from "heroui-native/button";
 import { Spinner } from "heroui-native/spinner";
 import { Typography } from "heroui-native/text";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 import { AccessibilityInfo, Image, View } from "react-native";
 import type { LayoutChangeEvent } from "react-native";
@@ -175,6 +175,12 @@ export function CropScreen({
   // A copy of `quad` for the controls of the screen reader. It changes at the end of a drag, after a
   // step and after a button, not on each frame.
   const [handleQuad, setHandleQuad] = useState<CropCorners | null>(null);
+  // A second step can come before the UI thread gets the first change to the shared value.
+  const lastQuad = useRef<CropCorners | null>(null);
+  const updateHandles = useCallback((next: CropCorners) => {
+    lastQuad.current = next;
+    setHandleQuad(next);
+  }, []);
 
   useEffect(() => {
     let isCurrent = true;
@@ -220,10 +226,10 @@ export function CropScreen({
       before === null ? start.quad : quadToSource(quad.get(), start.source, start.rotation, before);
     const next = quadToView(corners, start.source, start.rotation, photo);
     quad.set(next);
-    setHandleQuad(next);
+    updateHandles(next);
     segments.set(viewSegments);
     shown.current = photo;
-  }, [start, width, height, quad, segments, viewSegments]);
+  }, [start, width, height, quad, segments, viewSegments, updateHandles]);
 
   const config = useMemo(() => {
     const left = rect?.x ?? 0;
@@ -266,7 +272,7 @@ export function CropScreen({
         active.set(-1);
         snapped.set(false);
         if (handle < 0) return;
-        scheduleOnRN(setHandleQuad, quad.get());
+        scheduleOnRN(updateHandles, quad.get());
         if (!sameQuad(quad.get(), dragStart.get())) scheduleOnRN(setIsChanged, true);
       },
     };
@@ -282,6 +288,7 @@ export function CropScreen({
     segments,
     snapped,
     finger,
+    updateHandles,
   ]);
   const pan = usePanGesture(config);
 
@@ -292,7 +299,7 @@ export function CropScreen({
 
   const setCrop = (next: CropCorners) => {
     quad.set(next);
-    setHandleQuad(next);
+    updateHandles(next);
     setIsChanged(true);
   };
 
@@ -304,20 +311,18 @@ export function CropScreen({
 
   // A step of the screen reader on a handle. A refused step changes nothing and says so.
   const onStep = (handle: number, step: HandleStep) => {
+    const current = lastQuad.current;
+    if (current === null) return;
     const size = { width, height };
-    const next = stepHandle(quad.get(), handle, step, size);
+    const next = stepHandle(current, handle, step, size);
     if (!next.moved) {
       AccessibilityInfo.announceForAccessibility(STEP_REFUSED);
       return;
     }
     setCrop(next.quad);
-    // VoiceOver reads the value when the step starts, before the new value comes from JavaScript.
-    // TalkBack reads the new content description of the control.
-    if (process.env.EXPO_OS === "ios") {
-      AccessibilityInfo.announceForAccessibility(
-        handleValueText(next.quad, handle, size, viewSegments),
-      );
-    }
+    AccessibilityInfo.announceForAccessibility(
+      handleValueText(next.quad, handle, size, viewSegments),
+    );
   };
 
   const onApply = async (page: CropStart) => {
