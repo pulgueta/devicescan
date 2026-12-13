@@ -71,9 +71,9 @@ async function speakWithScreenReader(text: string, options: AnnouncementOptions)
  * reader speaks it with the rate rule (`guidanceSpeaker`). `isHolding` is true on the UI thread while
  * the guidance is "Hold still" (the outline then has a thicker edge).
  *
- * Each time the screen gets the focus, the controller starts again: armed with an empty batch, not
- * armed (`AUTO_CAPTURE_AFTER_RETURN`) with one page or more. It does not fire while the batch is not
- * read.
+ * Each time the screen gets the focus, the controller starts again: armed or not armed
+ * (`AUTO_CAPTURE_AFTER_RETURN`), as `startsArmed` gives (`autoCaptureStartsArmed`). It does not fire
+ * while the batch is not read.
  */
 export function useAutoCapture({
   outline,
@@ -92,7 +92,7 @@ export function useAutoCapture({
   isOn: boolean;
   isBusy: boolean;
   isFocused: boolean;
-  /** True when the batch is empty. `undefined` while the batch is not read. */
+  /** From `autoCaptureStartsArmed`. `undefined` while the batch is not read. */
   startsArmed: boolean | undefined;
   onCapture: () => void;
 }): { guidance: Guidance | null; isHolding: SharedValue<boolean> } {
@@ -106,9 +106,9 @@ export function useAutoCapture({
   }, [isBusy, isBusyValue]);
 
   const state = useSharedValue(NO_AUTO_CAPTURE);
-  // A start when the screen gets the focus, and when the batch changes from empty to one page or
-  // more. After a page job the controller is already not armed for the page in view, thus a start
-  // after the first page gives the same result.
+  // A start when the screen gets the focus, and when `startsArmed` changes (a new camera: the batch
+  // changes from empty to one page or more). After a page job the controller is already not armed
+  // for the page in view, thus a start after the first page gives the same result.
   useEffect(() => {
     if (!isFocused || startsArmed === undefined) return;
     state.set(startsArmed ? NO_AUTO_CAPTURE : AUTO_CAPTURE_AFTER_RETURN);

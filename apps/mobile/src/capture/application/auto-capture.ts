@@ -98,14 +98,37 @@ export const NO_AUTO_CAPTURE: AutoCaptureState = {
 /**
  * The start when the scan screen gets the focus with one page or more in the batch: not armed. The
  * page in view can be a page of the batch. The first outline is the reference, and the re-arm rule
- * applies to it (the page is gone for `REARM_ABSENT_MS` or moves more than `REARM_MOVE`). With an
- * empty batch, the start is `NO_AUTO_CAPTURE` (armed).
+ * applies to it (the page is gone for `REARM_ABSENT_MS` or moves more than `REARM_MOVE`). Also the
+ * start after a return from the review with an empty batch (`autoCaptureStartsArmed`).
  */
 export const AUTO_CAPTURE_AFTER_RETURN: AutoCaptureState = {
   ...NO_AUTO_CAPTURE,
   isArmed: false,
   needsReference: true,
 };
+
+/**
+ * True when auto-capture starts armed as the scan screen gets the focus (`NO_AUTO_CAPTURE`), false
+ * when it starts not armed (`AUTO_CAPTURE_AFTER_RETURN`). A retake starts armed: the person shows the
+ * page again. A return from the review starts not armed, with pages in the batch or with none: the
+ * page in view can be a page of the batch, or the page that the person just deleted. A camera that
+ * opens new starts armed only with an empty batch. `undefined` while the batch is not read.
+ */
+export function autoCaptureStartsArmed({
+  isRetake,
+  pageCount,
+  hasReturned,
+}: {
+  isRetake: boolean;
+  /** `undefined` while the batch is not read. */
+  pageCount: number | undefined;
+  /** True after the screen lost the focus and got it again. */
+  hasReturned: boolean;
+}): boolean | undefined {
+  if (isRetake) return true;
+  if (pageCount === undefined) return undefined;
+  return !hasReturned && pageCount === 0;
+}
 
 export type AutoCaptureStep = {
   state: AutoCaptureState;

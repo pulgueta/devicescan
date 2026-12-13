@@ -193,6 +193,7 @@ disk.set("cache/ImagePicker/left-photo.jpg", bytesOf("left"));
 disk.set("app/tmp/0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9.jpeg", bytesOf("left"));
 
 const {
+  deletePage,
   discardCurrentBatch,
   getAutoCaptureSetting,
   getBatch,
@@ -203,6 +204,8 @@ const {
   getThumbnail,
   importPhotoFromLibrary,
   listRows,
+  movePage,
+  rotatePage,
   saveCurrentBatch,
   setAutoCaptureSetting,
   setCaptureModeSetting,
@@ -453,6 +456,136 @@ describe("the app with the encrypted database", () => {
     expect(new Set(disk.keys())).toEqual(before);
   });
 });
+
+describe("the review actions with the encrypted database (T8b)", () => {
+  test("saves the batch without the page of a delete that runs when Save starts, and the rows and the files agree", async () => {
+    const before = new Set(disk.keys());
+    const { documentId, pageIds } = await batchOf(2);
+    const held = heldCamera();
+
+    const job = takePhotoWithCamera(held.camera);
+    const [first = ""] = pageIds;
+    const remove = deletePage(documentId, first);
+    const save = saveCurrentBatch(documentId);
+    held.release();
+    await Promise.all([job, remove, save]);
+
+    expect(await getBatch()).toBeNull();
+    const rows = await pageRows(documentId);
+    expect(rows.map((row) => row.position)).toEqual([0, 1]);
+    expect(rows.map((row) => row.id)).not.toContain(first);
+    expect(await capturedPayloads(documentId)).toEqual([{ pageCount: 2, source: "camera" }]);
+    expect((await listRows(all)).find((row) => row.id === documentId)?.detail).toStartWith(
+      "2 pages",
+    );
+    // The three encrypted files of each page that stays, and no other file.
+    expect([...disk.keys()].filter((path) => !before.has(path)).toSorted()).toEqual(
+      filesOf(rows).toSorted(),
+    );
+  });
+
+  test("saves the batch with the turned page of a rotate that runs when Save starts", async () => {
+    const before = new Set(disk.keys());
+    const { documentId, pageIds } = await batchOf(1);
+    const [old] = await pageRows(documentId);
+    nativeCorners.length = 0;
+
+    const [first = ""] = pageIds;
+    const rotate = rotatePage(documentId, first);
+    const save = saveCurrentBatch(documentId);
+    await Promise.all([rotate, save]);
+
+    const rows = await pageRows(documentId);
+    expect(rows).toMatchObject([{ id: first, rotation: 90, original_file: old?.original_file }]);
+    expect(rows[0]?.image_file).not.toBe(old?.image_file);
+    // The camera fake finds no outline: the corners are the full photo, turned a quarter.
+    expect(nativeCorners).toEqual([
+      {
+        topLeft: { x: 0, y: 3024 },
+        topRight: { x: 0, y: 0 },
+        bottomRight: { x: 4032, y: 0 },
+        bottomLeft: { x: 4032, y: 3024 },
+      },
+    ]);
+    expect(await capturedPayloads(documentId)).toEqual([{ pageCount: 1, source: "camera" }]);
+    // The new page file and thumbnail, the original, and no plain file.
+    expect([...disk.keys()].filter((path) => !before.has(path)).toSorted()).toEqual(
+      filesOf(rows).toSorted(),
+    );
+  });
+
+  test("retakes a page with the camera: the row keeps its place, its rotation is 0, and the old files go", async () => {
+    const before = new Set(disk.keys());
+    const { documentId, pageIds } = await batchOf(2);
+    const [first = "", second = ""] = pageIds;
+    await rotatePage(documentId, second);
+    const [, secondRow] = await pageRows(documentId);
+    expect(secondRow?.rotation).toBe(90);
+
+    const result = await takePhotoWithCamera(photoCamera, undefined, second);
+
+    expect(result).toMatchObject({ outcome: "added" });
+    const rows = await pageRows(documentId);
+    expect(rows.map((row) => [row.id, row.position])).toEqual([
+      [first, 0],
+      [second, 1],
+    ]);
+    expect(rows[1]?.image_file).not.toBe(secondRow?.image_file);
+    expect(rows[1]?.rotation).toBe(0);
+    expect([...disk.keys()].filter((path) => !before.has(path)).toSorted()).toEqual(
+      filesOf(rows).toSorted(),
+    );
+    await discardCurrentBatch(documentId);
+  });
+
+  test("moves a page, and deletes the last page with the batch", async () => {
+    const before = new Set(disk.keys());
+    const { documentId, pageIds } = await batchOf(2);
+    const [first = "", second = ""] = pageIds;
+
+    await movePage(documentId, second, -1);
+    expect((await pageRows(documentId)).map((row) => row.id)).toEqual([second, first]);
+    await deletePage(documentId, first);
+    await deletePage(documentId, second);
+
+    expect(await getBatch()).toBeNull();
+    expect(new Set(disk.keys())).toEqual(before);
+  });
+});
+
+/** A batch of `count` pages from the camera. Gives the document id and the page ids. */
+async function batchOf(count: number) {
+  let result: Awaited<ReturnType<typeof takePhotoWithCamera>> | undefined;
+  for (let index = 0; index < count; index++) {
+    // oxlint-disable-next-line no-await-in-loop -- One page at a time, as the camera makes them.
+    result = await takePhotoWithCamera(photoCamera);
+  }
+  if (result?.outcome !== "added") throw new Error("The capture failed.");
+  return { documentId: result.batch.documentId, pageIds: result.batch.pages.map((p) => p.id) };
+}
+
+/** The page rows of a document in their order, from the database. */
+function pageRows(documentId: string) {
+  return db.getAllAsync<{
+    id: string;
+    position: number;
+    image_file: string;
+    original_file: string | null;
+    rotation: number;
+  }>(
+    "SELECT id, position, image_file, original_file, rotation FROM pages WHERE document_id = ? ORDER BY position",
+    [documentId],
+  );
+}
+
+/** The paths of the encrypted page files of the rows: the page, the original and the thumbnail. */
+function filesOf(rows: { image_file: string; original_file: string | null }[]) {
+  return rows.flatMap((row) => [
+    `document/pages/${row.image_file}`,
+    `document/pages/${row.image_file}.thumbnail`,
+    ...(row.original_file ? [`document/pages/${row.original_file}`] : []),
+  ]);
+}
 
 /** A camera that gives its photo only after `release`: a page job that is in work. */
 function heldCamera() {

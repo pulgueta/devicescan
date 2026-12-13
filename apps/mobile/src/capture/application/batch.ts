@@ -1,14 +1,23 @@
 import { thumbnailFileOf } from "@/library/application/page-file-names";
-import type { DraftStore, PageFiles } from "@/library/application/ports";
+import type { DraftPageFiles, DraftStore, PageFiles } from "@/library/application/ports";
 
 import { batchSource } from "../domain/batch-source";
+import { moveItem } from "../domain/page-order";
 
 // The open batch of the scan screen (Q19). It is a draft document: each page is stored (the
 // encrypted files and a row) as soon as it is made (`addPageToBatch` in `import-photo.ts`). Thus an
 // interrupted batch keeps its pages. Save makes the draft a document with its first events.
 
-/** A page of the batch, for the strip and the review screen. */
-export type BatchPage = { id: string; imageFile: string; thumbnailFile: string };
+/**
+ * A page of the batch, for the strip and the review screen. `hasOriginal` is false after the person
+ * deletes the originals: the app then cannot make the page again (for example to rotate it).
+ */
+export type BatchPage = {
+  id: string;
+  imageFile: string;
+  thumbnailFile: string;
+  hasOriginal: boolean;
+};
 
 /** The open batch: the draft document and its pages in their order. */
 export type Batch = { documentId: string; pages: BatchPage[] };
@@ -36,6 +45,7 @@ export async function openBatch(deps: {
       id: page.id,
       imageFile: page.imageFile,
       thumbnailFile: thumbnailFileOf(page.imageFile),
+      hasOriginal: page.originalFile !== null,
     })),
   };
 }
@@ -79,11 +89,59 @@ export async function discardBatch(
   documentId: string,
 ): Promise<void> {
   const removed = await deps.drafts.discardDraft(documentId);
-  await removeEach(
-    removed
-      .flatMap((page) => [page.imageFile, page.originalFile, thumbnailFileOf(page.imageFile)])
+  await removeEach(removed.flatMap(storedFiles), (name) => deps.pageFiles.remove(name));
+}
+
+/** The three encrypted files of a stored page: the page, the original photo and the thumbnail. */
+export function storedFiles(page: DraftPageFiles): string[] {
+  return (
+    [page.imageFile, page.originalFile, thumbnailFileOf(page.imageFile)]
       // A page has no original after the person deletes the originals.
-      .filter((name) => name !== null),
-    (name) => deps.pageFiles.remove(name),
+      .filter((name) => name !== null)
   );
+}
+
+/** The stored files of the old row of a page that the new row does not use. */
+export function filesNotIn(old: DraftPageFiles, page: DraftPageFiles): string[] {
+  const kept = new Set(storedFiles(page));
+  return storedFiles(old).filter((name) => !kept.has(name));
+}
+
+/**
+ * Deletes a page of the open batch: first its row (the other pages get new numbers, and the last
+ * page takes the draft with it), then the page files of the row that the store deleted. Deletes
+ * nothing when the page is not in the open batch. When the row is not deleted, no file is removed.
+ * No event is written.
+ */
+export async function deleteBatchPage(
+  deps: {
+    drafts: Pick<DraftStore, "deleteDraftPage">;
+    pageFiles: Pick<PageFiles, "remove">;
+  },
+  documentId: string,
+  pageId: string,
+): Promise<void> {
+  const removed = await deps.drafts.deleteDraftPage(documentId, pageId);
+  if (removed === null) return;
+  await removeEach(storedFiles(removed), (name) => deps.pageFiles.remove(name));
+}
+
+/**
+ * Moves a page of the open batch `offset` places (-1 to the left, 1 to the right). Fails, and
+ * changes nothing, when the page is not in the open batch or cannot move to that place. No event is
+ * written.
+ */
+export async function moveBatchPage(
+  deps: { drafts: Pick<DraftStore, "findDraft" | "reorderDraftPages"> },
+  documentId: string,
+  pageId: string,
+  offset: number,
+): Promise<void> {
+  const draft = await deps.drafts.findDraft();
+  const pageIds = draft?.id === documentId ? draft.pages.map((page) => page.id) : [];
+  const from = pageIds.indexOf(pageId);
+  if (from === -1) throw new Error(`The page ${pageId} is not in the open batch.`);
+  const order = moveItem(pageIds, from, from + offset);
+  if (order === null) throw new Error(`The page ${pageId} cannot move to that place.`);
+  await deps.drafts.reorderDraftPages(documentId, order);
 }

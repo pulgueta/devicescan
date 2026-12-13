@@ -2,12 +2,12 @@ import type { ImagePipeline, Quad, WorkFiles } from "@/imaging/application/ports
 import { formatScanTitle } from "@/library/application/format";
 import type { UtcOffsetAt } from "@/library/application/format";
 import { newPageFileNames } from "@/library/application/page-file-names";
-import type { DraftStore, PageFiles } from "@/library/application/ports";
+import type { DraftPageFiles, DraftStore, PageFiles } from "@/library/application/ports";
 import type { CaptureSource } from "@/library/domain/document-event";
 import { NEW_PAGE_SETTINGS } from "@/library/domain/page";
 import type { Page } from "@/library/domain/page";
 
-import { openBatch, removeEach } from "./batch";
+import { filesNotIn, openBatch, removeEach } from "./batch";
 import type { Batch } from "./batch";
 import type { PhotoCamera, PhotoPicker } from "./ports";
 
@@ -29,7 +29,7 @@ export type ImportPhotoDeps = {
 export type ImportFailure = "unsupported" | "too-large" | "library" | "camera" | "other";
 
 export type ImportResult =
-  /** The page is in the open batch. `batch` is the batch after the page. */
+  /** The page is in the open batch (new, or in the place of the retaken page). `batch` is the batch after it. */
   | { outcome: "added"; batch: Batch }
   | { outcome: "cancelled" }
   /** `message` is the text of the error, for the development log. The person does not see it. */
@@ -49,26 +49,22 @@ function fullFrame(width: number, height: number): Quad {
 }
 
 /**
- * Adds one page to the open batch from a photo in the work folder (from the camera or from an
- * import, as `source` tells): the page in the outline that the detector found (or the full photo,
- * with the record that no outline was found), a thumbnail, three encrypted page files (the page,
- * the original photo and the thumbnail), then one database row. The first page of a batch makes
- * the draft document and its page row in one transaction; a next page goes after the last page.
- * No event is written: Save writes them (`saveBatch`). Gives the batch after the page.
+ * Makes a page from a photo in the work folder: the page in the outline that the detector found (or
+ * the full photo, with the record that no outline was found), a thumbnail, and three encrypted page
+ * files with new names (the page, the original photo and the thumbnail). Then `store` writes the
+ * page to the database.
  *
  * The files come first, then the database. When a step fails, the page files of this call are
- * removed and the error goes to the caller: the earlier pages of the batch stay. The plain files of
- * this call in the work folder (the photo, the page and the thumbnail) are always removed.
+ * removed and the error goes to the caller. The plain files of this call in the work folder (the
+ * photo, the page and the thumbnail) are always removed.
  */
-export async function addPageToBatch(
-  deps: ImportPhotoDeps,
+async function storeNewPage(
+  deps: Pick<ImportPhotoDeps, "pipeline" | "workFiles" | "pageFiles" | "newId">,
   photoName: string,
-  source: CaptureSource,
-): Promise<Batch> {
-  const { pipeline, workFiles, pageFiles, drafts, newId, now, utcOffsetAt } = deps;
-  // The time of a new draft: the start of its first page.
-  const capturedAt = now();
-  const pageId = newId();
+  pageId: string,
+  store: (page: Page) => Promise<void>,
+): Promise<void> {
+  const { pipeline, workFiles, pageFiles, newId } = deps;
   const job = newId();
   const pageWork = `${job}-page.jpg`;
   const thumbnailWork = `${job}-thumbnail.jpg`;
@@ -94,7 +90,7 @@ export async function addPageToBatch(
       written.push(name);
     }
 
-    const newPage: Page = {
+    await store({
       id: pageId,
       imageFile: names.imageFile,
       originalFile: names.originalFile,
@@ -103,7 +99,40 @@ export async function addPageToBatch(
       ...(corners === null ? { noOutlineFound: true as const } : {}),
       width: page.width,
       height: page.height,
-    };
+    });
+  } catch (error) {
+    await removeEach(written, (name) => pageFiles.remove(name));
+    throw error;
+  } finally {
+    await removeEach([photoName, pageWork, thumbnailWork], (name) => workFiles.remove(name));
+  }
+}
+
+/** Gives the open batch after a change that committed. */
+async function batchAfterChange(deps: Pick<ImportPhotoDeps, "drafts">): Promise<Batch> {
+  // After the commit: a failure of this read does not remove the files of the stored page.
+  const batch = await openBatch(deps);
+  if (batch === null) throw new Error("The batch is not in the library.");
+  return batch;
+}
+
+/**
+ * Adds one page to the open batch from a photo in the work folder (from the camera or from an
+ * import, as `source` tells), in the steps of `storeNewPage`, then one database row. The first page
+ * of a batch makes the draft document and its page row in one transaction; a next page goes after
+ * the last page. No event is written: Save writes them (`saveBatch`). Gives the batch after the
+ * page. When a step fails, the earlier pages of the batch stay.
+ */
+export async function addPageToBatch(
+  deps: ImportPhotoDeps,
+  photoName: string,
+  source: CaptureSource,
+): Promise<Batch> {
+  const { drafts, newId, now, utcOffsetAt } = deps;
+  // The time of a new draft: the start of its first page.
+  const capturedAt = now();
+
+  await storeNewPage(deps, photoName, newId(), async (page) => {
     // The caller runs the use cases that change the batch one after the other (`batchQueue`), thus
     // no other use case changes the draft between the read and the write. The unique index of the
     // drafts refuses a second draft in each case.
@@ -116,22 +145,54 @@ export async function addPageToBatch(
           docType: "other",
           createdAt: capturedAt,
         },
-        newPage,
+        page,
         source,
       );
     } else {
-      await drafts.addDraftPage(draft.id, newPage, source);
+      await drafts.addDraftPage(draft.id, page, source);
     }
-  } catch (error) {
-    await removeEach(written, (name) => pageFiles.remove(name));
-    throw error;
-  } finally {
-    await removeEach([photoName, pageWork, thumbnailWork], (name) => workFiles.remove(name));
-  }
-  // After the commit: a failure of this read does not remove the files of the stored page.
-  const batch = await openBatch(deps);
-  if (batch === null) throw new Error("The batch is not in the library.");
-  return batch;
+  });
+  return batchAfterChange(deps);
+}
+
+/**
+ * Replaces a page of the open batch with a new photo in the work folder (a retake), in the steps of
+ * `storeNewPage`: new page files with new names, then one transaction changes the row. The page
+ * keeps its id and its place; the crop is the new outline and the rotation is 0. The old page files
+ * are removed only after the commit. When a step fails, the old page and its files stay. No event
+ * is written. Gives the batch after the change.
+ */
+export async function retakeBatchPage(
+  deps: ImportPhotoDeps,
+  photoName: string,
+  source: CaptureSource,
+  pageId: string,
+): Promise<Batch> {
+  const { drafts, pageFiles } = deps;
+  const replaced: { old: DraftPageFiles; page: Page }[] = [];
+
+  await storeNewPage(deps, photoName, pageId, async (page) => {
+    const draft = await drafts.findDraft();
+    if (draft === null) throw new Error("No batch is open.");
+    replaced.push({ old: await drafts.replaceDraftPage(draft.id, page, source), page });
+  });
+  // After the commit: only the old files that the new row does not use.
+  const [change] = replaced;
+  if (change)
+    await removeEach(filesNotIn(change.old, change.page), (name) => pageFiles.remove(name));
+  return batchAfterChange(deps);
+}
+
+/** Adds the photo as a new page, or replaces the page `retakeOf` with it. */
+function addOrRetake(
+  deps: ImportPhotoDeps,
+  photoName: string,
+  source: CaptureSource,
+  retakeOf: string | undefined,
+) {
+  return retakeOf === undefined
+    ? addPageToBatch(deps, photoName, source)
+    : retakeBatchPage(deps, photoName, source, retakeOf);
 }
 
 /**
@@ -147,18 +208,20 @@ export function importErrorReason(error: unknown): ImportFailure {
 }
 
 /**
- * Lets the person pick one photo, then adds it to the open batch (`addPageToBatch`). Calls
- * `onPicked` after the pick, before the page is made, so that the screen can show the progress.
+ * Lets the person pick one photo, then adds it to the open batch (`addPageToBatch`), or replaces
+ * the page `retakeOf` with it (`retakeBatchPage`). Calls `onPicked` after the pick, before the page
+ * is made, so that the screen can show the progress.
  */
 export async function importPickedPhoto(
   deps: ImportPhotoDeps & { picker: PhotoPicker },
   onPicked: () => void = () => undefined,
+  retakeOf?: string,
 ): Promise<ImportResult> {
   try {
     const photoName = await deps.picker.pickPhoto();
     if (photoName === null) return { outcome: "cancelled" };
     onPicked();
-    return { outcome: "added", batch: await addPageToBatch(deps, photoName, "import") };
+    return { outcome: "added", batch: await addOrRetake(deps, photoName, "import", retakeOf) };
   } catch (error) {
     return failed(importErrorReason(error), error);
   }
@@ -166,8 +229,8 @@ export async function importPickedPhoto(
 
 /**
  * Takes one photo with the camera, then adds it to the open batch in the same steps as an import
- * (`addPageToBatch`). Calls `onTaken` after the photo, before the page is made, so that the screen can
- * show the progress.
+ * (`addPageToBatch`), or replaces the page `retakeOf` with it (`retakeBatchPage`). Calls `onTaken`
+ * after the photo, before the page is made, so that the screen can show the progress.
  *
  * When a step fails, `removeCameraFiles` removes the temporary photo files of the camera before the
  * result: on Android the camera writes the photo file before the capture ends, and the capture can
@@ -177,6 +240,7 @@ export async function importPickedPhoto(
 export async function importCameraPhoto(
   deps: ImportPhotoDeps & { camera: PhotoCamera; removeCameraFiles: () => Promise<void> },
   onTaken: () => void = () => undefined,
+  retakeOf?: string,
 ): Promise<ImportResult> {
   let photoName: string;
   try {
@@ -187,7 +251,7 @@ export async function importCameraPhoto(
   }
   onTaken();
   try {
-    return { outcome: "added", batch: await addPageToBatch(deps, photoName, "camera") };
+    return { outcome: "added", batch: await addOrRetake(deps, photoName, "camera", retakeOf) };
   } catch (error) {
     await removeCameraFiles(deps);
     return failed(importErrorReason(error), error);

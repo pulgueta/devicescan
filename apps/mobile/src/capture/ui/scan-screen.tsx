@@ -8,7 +8,11 @@ import { AppState, View } from "react-native";
 import type { LayoutChangeEvent } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 
-import { canTakeAutoPhoto, guidanceText } from "@/capture/application/auto-capture";
+import {
+  autoCaptureStartsArmed,
+  canTakeAutoPhoto,
+  guidanceText,
+} from "@/capture/application/auto-capture";
 import type { Batch } from "@/capture/application/batch";
 import { CAPTURE_MODE_AT_START } from "@/capture/application/capture-mode-setting";
 import type { CaptureMode } from "@/capture/application/capture-mode-setting";
@@ -49,6 +53,11 @@ type BatchControls = {
   onToggleMode: () => void;
   /** Opens the review screen at the page. */
   onOpenReview: (pageId: string) => void;
+  /**
+   * Retake mode: the next page replaces a page of the batch, and the screen shows "Retake page 2 of
+   * 5". The strip, "Done" and the mode switch do not show. `undefined` in the normal mode.
+   */
+  retake: { label: string } | undefined;
 };
 
 /** The text in place of the camera image, for each state that has no image. */
@@ -100,8 +109,12 @@ function useIsForeground() {
  * Each page goes into the open batch (Q19), also the pages of an earlier, interrupted batch. In
  * batch mode the camera stays open and the strip shows the pages; "Done" opens the review screen.
  * In single mode the review screen opens after each page. Close keeps the batch.
+ *
+ * With `retakeOf` (the retake route, pushed on the review screen), the next page from the shutter,
+ * auto-capture or "Import a photo" replaces that page, and the screen goes back to the review.
+ * Auto-capture starts armed. "Back to review" goes back with no change.
  */
-export function ScanScreen() {
+export function ScanScreen({ retakeOf }: { retakeOf?: string }) {
   const router = useRouter();
   const access = useCameraAccess();
   const [batch, setBatch] = useBatch();
@@ -109,10 +122,17 @@ export function ScanScreen() {
   const openReview = (pageId: string) =>
     router.push({ pathname: "/scan/review", params: { pageId } });
   const job = usePhotoImport((next) => {
+    // The review reads the batch again when it gets the focus.
+    if (retakeOf !== undefined) {
+      router.back();
+      return;
+    }
     setBatch(next);
     const added = next.pages[next.pages.length - 1];
     if ((captureMode.mode ?? CAPTURE_MODE_AT_START) === "single" && added) openReview(added.id);
-  });
+  }, retakeOf);
+  const pages = batch?.pages ?? [];
+  const retakeIndex = pages.findIndex((page) => page.id === retakeOf);
   const hasAsked = useRef(false);
   const { permission, request } = access;
   const controls: BatchControls = {
@@ -120,6 +140,15 @@ export function ScanScreen() {
     mode: captureMode.mode,
     onToggleMode: captureMode.toggle,
     onOpenReview: openReview,
+    retake:
+      retakeOf === undefined
+        ? undefined
+        : {
+            label:
+              retakeIndex === -1
+                ? "Retake page"
+                : `Retake page ${retakeIndex + 1} of ${pages.length}`,
+          },
   };
 
   useEffect(() => {
@@ -159,6 +188,12 @@ function ScanWithCamera({
   const [isTorchOn, setIsTorchOn] = useState(TORCH_AT_START);
   // The camera runs only while the scan screen is on the screen and the app is in the foreground.
   const isActive = isFocused && isForeground;
+  // `hasLeft` is true after the screen had the focus and lost it (the review was on it). The state
+  // changes during the render, as `wasActive` below.
+  const [focus, setFocus] = useState({ hasHadFocus: isFocused, hasLeft: false });
+  if (isFocused ? !focus.hasHadFocus : focus.hasHadFocus && !focus.hasLeft) {
+    setFocus({ hasHadFocus: true, hasLeft: !isFocused });
+  }
   const cameraState = scanCameraState({
     permission: "authorized",
     camera: lookup,
@@ -188,8 +223,11 @@ function ScanWithCamera({
     isOn: autoCapture.isOn === true,
     isBusy: job.isBusy,
     isFocused,
-    startsArmed:
-      controls.batch === undefined ? undefined : (controls.batch?.pages.length ?? 0) === 0,
+    startsArmed: autoCaptureStartsArmed({
+      isRetake: controls.retake !== undefined,
+      pageCount: controls.batch === undefined ? undefined : (controls.batch?.pages.length ?? 0),
+      hasReturned: focus.hasLeft,
+    }),
     onCapture: takeAutoPicture,
   });
   const onCameraLayout = (event: LayoutChangeEvent) => {
@@ -279,30 +317,46 @@ function ScanLayout({
 }) {
   const router = useRouter();
   const destination = useDestination();
-  const pages = controls.batch?.pages ?? [];
+  const { retake } = controls;
+  // In retake mode, no strip and no "Done": the review is under this screen.
+  const pages = retake ? [] : (controls.batch?.pages ?? []);
   const firstPage = pages[0];
 
   return (
     <View className="flex-1 bg-camera">
       {cameraView}
       <View className="flex-1 gap-4 pt-safe-offset-2 pb-safe-offset-4">
-        <View className="flex-row justify-between px-4">
+        <View className="flex-row items-center justify-between gap-3 px-4">
           <Button
             isIconOnly
             variant="ghost"
-            accessibilityLabel="Close"
+            accessibilityLabel={retake ? "Back to review" : "Close"}
+            accessibilityHint={retake ? "Keeps the page." : undefined}
             className="rounded-full bg-camera-control"
             isDisabled={job.isBusy}
             onPress={() => router.back()}
           >
             <ThemedSymbol
-              name={{ ios: "xmark", android: "close" }}
+              name={
+                retake
+                  ? { ios: "chevron.left", android: "arrow_back" }
+                  : { ios: "xmark", android: "close" }
+              }
               size={22}
               tintColorClassName="accent-on-camera"
             />
           </Button>
+          {retake ? (
+            <View className="flex-1 items-start">
+              <View className="rounded-full bg-camera-control px-4 py-2">
+                <Typography weight="bold" accessibilityRole="header" className="text-on-camera">
+                  {retake.label}
+                </Typography>
+              </View>
+            </View>
+          ) : null}
           <View className="flex-row gap-2">
-            {controls.mode !== undefined ? (
+            {controls.mode !== undefined && !retake ? (
               <Button
                 isIconOnly
                 variant="ghost"
@@ -408,12 +462,14 @@ function ScanLayout({
 
         <ImportStatus state={job.state} />
 
-        {/* Owner answer Q14: no mode selector in M1. The camera shows only Document capture. */}
+        {/* Owner answer Q14: no mode selector in M1. The camera shows only Document capture.
+            The button can lie on the camera image (with the strip): the solid camera colour keeps
+            its label clear on a white page, and the border shows its shape on the dark background. */}
         <View className="items-center px-4">
           <Button
             variant="ghost"
             accessibilityLabel="Import a photo"
-            className="bg-camera-control"
+            className="border border-camera-control bg-camera"
             isDisabled={job.isBusy}
             onPress={() => void job.importPhoto()}
           >

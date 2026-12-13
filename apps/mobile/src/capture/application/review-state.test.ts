@@ -1,0 +1,137 @@
+import { describe, expect, test } from "bun:test";
+
+import type { BatchPage } from "./batch";
+import { REVIEW_AT_START, hidePage, pageLabelOf, reviewView, undoHide } from "./review-state";
+
+const page = (id: string, hasOriginal = true): BatchPage => ({
+  id,
+  imageFile: `page-${id}`,
+  thumbnailFile: `page-${id}.thumbnail`,
+  hasOriginal,
+});
+const pages = [page("p1"), page("p2"), page("p3")];
+const ids = (list: readonly BatchPage[]) => list.map((item) => item.id);
+
+describe("reviewView", () => {
+  test("shows the first page when no page is selected", () => {
+    const view = reviewView(pages, REVIEW_AT_START);
+
+    expect(view.page?.id).toBe("p1");
+    expect(view.label).toBe("Page 1 of 3");
+    expect(ids(view.visible)).toEqual(["p1", "p2", "p3"]);
+  });
+
+  test("shows the selected page with its place", () => {
+    const view = reviewView(pages, { selectedId: "p2", hiddenId: null });
+
+    expect(view.page?.id).toBe("p2");
+    expect(view.index).toBe(1);
+    expect(view.label).toBe("Page 2 of 3");
+  });
+
+  test("shows the first page when the selected page is not in the batch", () => {
+    expect(reviewView(pages, { selectedId: "gone", hiddenId: null }).page?.id).toBe("p1");
+  });
+
+  test("permits a move only away from the ends", () => {
+    const first = reviewView(pages, { selectedId: "p1", hiddenId: null });
+    const middle = reviewView(pages, { selectedId: "p2", hiddenId: null });
+    const last = reviewView(pages, { selectedId: "p3", hiddenId: null });
+
+    expect([first.canMoveLeft, first.canMoveRight]).toEqual([false, true]);
+    expect([middle.canMoveLeft, middle.canMoveRight]).toEqual([true, true]);
+    expect([last.canMoveLeft, last.canMoveRight]).toEqual([true, false]);
+    expect(reviewView([page("p1")], REVIEW_AT_START)).toMatchObject({
+      canMoveLeft: false,
+      canMoveRight: false,
+    });
+  });
+
+  test("permits a rotation only for a page with its original photo", () => {
+    expect(reviewView([page("p1")], REVIEW_AT_START).canRotate).toBe(true);
+    expect(reviewView([page("p1", false)], REVIEW_AT_START).canRotate).toBe(false);
+  });
+
+  test("does not show the hidden page, and counts only the pages that show", () => {
+    const view = reviewView(pages, { selectedId: "p3", hiddenId: "p2" });
+
+    expect(ids(view.visible)).toEqual(["p1", "p3"]);
+    expect(view.label).toBe("Page 2 of 2");
+    expect(view.canSave).toBe(true);
+  });
+
+  test("has no page, and no Save, when the only page is hidden or the batch is empty", () => {
+    const hidden = reviewView([page("p1")], { selectedId: undefined, hiddenId: "p1" });
+
+    expect(hidden.page).toBeUndefined();
+    expect(hidden.visible).toEqual([]);
+    expect(hidden.canSave).toBe(false);
+    expect(hidden.canMoveLeft || hidden.canMoveRight || hidden.canRotate).toBe(false);
+    expect(reviewView([], REVIEW_AT_START).canSave).toBe(false);
+  });
+});
+
+describe("hidePage", () => {
+  test("hides the page and selects the page that takes its place", () => {
+    const state = hidePage(pages, { selectedId: "p2", hiddenId: null }, "p2");
+
+    expect(state).toEqual({ selectedId: "p3", hiddenId: "p2" });
+  });
+
+  test("selects the page before it when the last page is hidden", () => {
+    expect(hidePage(pages, { selectedId: "p3", hiddenId: null }, "p3")).toEqual({
+      selectedId: "p2",
+      hiddenId: "p3",
+    });
+  });
+
+  test("selects no page when the only page is hidden", () => {
+    expect(hidePage([page("p1")], REVIEW_AT_START, "p1")).toEqual({
+      selectedId: undefined,
+      hiddenId: "p1",
+    });
+  });
+
+  test("hides the first page when no page is selected", () => {
+    expect(hidePage(pages, REVIEW_AT_START, "p1")).toEqual({ selectedId: "p2", hiddenId: "p1" });
+  });
+
+  test("does not count a page that is already hidden as the next page", () => {
+    // The delete of p2 is committed, but the batch is not read again yet.
+    expect(hidePage(pages, { selectedId: "p1", hiddenId: "p2" }, "p1")).toEqual({
+      selectedId: "p3",
+      hiddenId: "p1",
+    });
+  });
+});
+
+describe("undoHide", () => {
+  test("shows the hidden page again and selects it", () => {
+    const hidden = hidePage(pages, { selectedId: "p2", hiddenId: null }, "p2");
+
+    expect(undoHide(hidden)).toEqual({ selectedId: "p2", hiddenId: null });
+    expect(ids(reviewView(pages, undoHide(hidden)).visible)).toEqual(["p1", "p2", "p3"]);
+  });
+
+  test("changes nothing when no page is hidden", () => {
+    expect(undoHide({ selectedId: "p1", hiddenId: null })).toEqual({
+      selectedId: "p1",
+      hiddenId: null,
+    });
+  });
+});
+
+describe("pageLabelOf", () => {
+  test("gives the place of the page in the pages of the last change", () => {
+    // Delete p1 (it waits), then delete p2: the delete of p1 is committed before the delete of p2.
+    // Undo of p2 then speaks its place in the batch without p1.
+    const afterFirstDelete = [page("p2"), page("p3")];
+
+    expect(pageLabelOf(afterFirstDelete, "p2")).toBe("Page 1 of 2");
+    expect(pageLabelOf(pages, "p3")).toBe("Page 3 of 3");
+  });
+
+  test("gives nothing for a page that is not in the pages", () => {
+    expect(pageLabelOf([page("p2"), page("p3")], "p1")).toBeUndefined();
+  });
+});

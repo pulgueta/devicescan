@@ -48,13 +48,21 @@ function announceCaptured() {
   );
 }
 
+/** The announcement after a page job: the new page, or the place of the retaken page. */
+function addedText(batch: Batch, retakeOf: string | undefined) {
+  if (retakeOf === undefined) return `Page ${batch.pages.length} added.`;
+  const index = batch.pages.findIndex((page) => page.id === retakeOf);
+  return `Page ${index + 1} replaced.`;
+}
+
 /**
  * Adds a page to the open batch from one photo, from the photo library (`importPhoto`) or from the
- * camera (`takePicture`), then gives the batch to `onAdded`. One job runs at a time: a second tap
- * while a job runs does nothing. When the person leaves the screen during a job, the job completes
- * and the page is in the batch, but the screen does not get the result.
+ * camera (`takePicture`), then gives the batch to `onAdded`. With `retakeOf`, the photo replaces
+ * that page. One job runs at a time: a second tap while a job runs does nothing. When the person
+ * leaves the screen during a job, the job completes and the page is in the batch, but the screen
+ * does not get the result.
  */
-export function usePhotoImport(onAdded: (batch: Batch) => void) {
+export function usePhotoImport(onAdded: (batch: Batch) => void, retakeOf?: string) {
   const [state, setState] = useState<ImportState>({ step: "idle" });
   // The rules "one job at a time" and "open the document only while the screen is mounted".
   const [jobs] = useState(pageJobs);
@@ -84,7 +92,7 @@ export function usePhotoImport(onAdded: (batch: Batch) => void) {
           // The two systems get it: the status after a page is empty, thus Android has no live
           // region text to read.
           AccessibilityInfo.announceForAccessibilityWithOptions(
-            `Page ${result.batch.pages.length} added.`,
+            addedText(result.batch, retakeOf),
             QUEUED_ANNOUNCEMENT,
           );
           onAdded(result.batch);
@@ -102,9 +110,9 @@ export function usePhotoImport(onAdded: (batch: Batch) => void) {
   return {
     state,
     isBusy: state.step === "picking" || state.step === "taking" || state.step === "working",
-    importPhoto: () => start("picking", importPhotoFromLibrary),
+    importPhoto: () => start("picking", (onPicked) => importPhotoFromLibrary(onPicked, retakeOf)),
     takePicture: (camera: PhotoCamera) =>
-      start("taking", (onTaken) => takePhotoWithCamera(camera, onTaken)),
+      start("taking", (onTaken) => takePhotoWithCamera(camera, onTaken, retakeOf)),
   };
 }
 

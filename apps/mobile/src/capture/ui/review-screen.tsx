@@ -1,21 +1,60 @@
-import { useRouter } from "expo-router";
+import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import { Alert } from "heroui-native/alert";
 import { Button } from "heroui-native/button";
 import { Spinner } from "heroui-native/spinner";
 import { Typography } from "heroui-native/text";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { AccessibilityInfo, Image, View } from "react-native";
 
-import { saveCurrentBatch } from "@/composition-root";
+import { deletePage, movePage, rotatePage, saveCurrentBatch } from "@/composition-root";
 import { usePageImage } from "@/library/ui/document-screen";
 import { ThemedSymbol } from "@/shared/ui/themed-symbol";
 
+import type { Batch, BatchPage } from "../application/batch";
 import { QUEUED_ANNOUNCEMENT } from "../application/guidance-speech";
+import {
+  hidePage,
+  pageLabel,
+  pageLabelOf,
+  reviewView,
+  undoHide,
+} from "../application/review-state";
+import type { ReviewState } from "../application/review-state";
 import { BatchStrip, useBatch } from "./batch-strip";
 
-const NOT_SAVED = "The pages were not saved";
-const NOT_SAVED_DETAIL = "The pages are still in the batch. Try again.";
+const NOT_SAVED = {
+  title: "The pages were not saved",
+  detail: "The pages are still in the batch.",
+};
+const NOT_ROTATED = { title: "The page was not rotated", detail: "The page did not change." };
+const NOT_MOVED = { title: "The page was not moved", detail: "The order did not change." };
+const NOT_DELETED = {
+  title: "The page was not deleted",
+  detail: "The page is still in the batch.",
+};
+const NOT_OPENED = { title: "The camera did not open", detail: "The batch did not change." };
+const TRY_AGAIN = "Try again.";
 const SAVED = "Document saved.";
+const DELETED = "Page deleted.";
+const ROTATED = "Page rotated.";
+// The undo message stays this long, or until the person acts while a screen reader is on.
+const UNDO_MS = 5000;
+
+type Failure = { title: string; detail: string };
+type Icon = ComponentProps<typeof ThemedSymbol>["name"];
+/** After a change: read the batch again, leave the screen, or nothing (no stored change). */
+type AfterChange = "reload" | "leave" | "none";
+/**
+ * The delete that waits for the undo message. `pages` are the pages that the delete change got, for
+ * the place of the page after an undo. `timer` ends the message; none while a screen reader is on.
+ */
+type PendingDelete = {
+  documentId: string;
+  pageId: string;
+  pages: readonly BatchPage[];
+  timer: ReturnType<typeof setTimeout> | undefined;
+};
 
 /** The selected page, large. The image is decrypted in memory, not on the disk. */
 function ReviewPage({ name, label }: { name: string; label: string }) {
@@ -44,112 +83,382 @@ function ReviewPage({ name, label }: { name: string; label: string }) {
   );
 }
 
+/** A round icon button of the top row. */
+function IconButton({
+  label,
+  hint,
+  icon,
+  isDisabled,
+  onPress,
+}: {
+  label: string;
+  hint?: string;
+  icon: Icon;
+  isDisabled: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Button
+      isIconOnly
+      variant="ghost"
+      accessibilityLabel={label}
+      accessibilityHint={hint}
+      className="rounded-full bg-camera-control"
+      isDisabled={isDisabled}
+      onPress={onPress}
+    >
+      <ThemedSymbol name={icon} size={22} tintColorClassName="accent-on-camera" />
+    </Button>
+  );
+}
+
+/** A button of the action row: an icon and a label. */
+function ActionButton({
+  label,
+  hint,
+  icon,
+  isDisabled,
+  isWorking = false,
+  onPress,
+}: {
+  label: string;
+  hint: string;
+  icon: Icon;
+  isDisabled: boolean;
+  isWorking?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      accessibilityHint={hint}
+      className="flex-1 bg-camera-control px-2"
+      isDisabled={isDisabled}
+      onPress={onPress}
+    >
+      {isWorking ? (
+        <Spinner size="sm" />
+      ) : (
+        <ThemedSymbol
+          name={icon}
+          size={20}
+          tintColorClassName="accent-on-camera"
+          accessible={false}
+          accessibilityElementsHidden
+          importantForAccessibility="no"
+        />
+      )}
+      <Button.Label className="text-on-camera">{label}</Button.Label>
+    </Button>
+  );
+}
+
+// Android reads the live region around the message. iOS needs an announcement.
+function announceFailure(failure: Failure) {
+  if (process.env.EXPO_OS === "ios") {
+    AccessibilityInfo.announceForAccessibility(`${failure.title}. ${failure.detail} ${TRY_AGAIN}`);
+  }
+}
+
+function announce(text: string) {
+  AccessibilityInfo.announceForAccessibilityWithOptions(text, QUEUED_ANNOUNCEMENT);
+}
+
 /**
- * The review screen of the open batch (T8a: the pages and Save). It opens at `pageId`, or at the
- * first page. Back goes to the camera, to add pages. Save makes the batch a document, and the
- * document screen replaces the scan screens.
+ * The review screen of the open batch: the selected page, its actions (Retake, Rotate, Delete,
+ * Move left and Move right), the strip and Save. It opens at `pageId`, or at the first page. Back
+ * goes to the camera, to add pages. Save makes the batch a document, and the document screen
+ * replaces the scan screens.
+ *
+ * One change runs at a time: while it runs, the controls that change the batch are disabled. A
+ * deleted page is hidden at once, with the message "Page deleted." and "Undo" in a row of the
+ * screen, below the page (a message on top of the screen would cover the controls). The delete is
+ * committed when the message goes, before the next change, or when the screen closes. When the app
+ * stops before that, the page is in the batch at the next start.
  */
 export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
   const router = useRouter();
-  const [batch] = useBatch();
-  const [selectedId, setSelectedId] = useState(pageId);
-  const [save, setSave] = useState<"idle" | "saving" | "failed">("idle");
-  // Two presses in one frame come before the render that disables Save. The ref stops the second.
-  const isSaving = useRef(false);
+  const navigation = useNavigation();
+  const [batch, , reload] = useBatch();
+  const [state, setState] = useState<ReviewState>({ selectedId: pageId, hiddenId: null });
+  const [isBusy, setIsBusy] = useState(false);
+  const [working, setWorking] = useState<"rotate" | "save" | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  // The page of the undo message, or null when the message does not show.
+  const [undoId, setUndoId] = useState<string | null>(null);
+  // Two presses in one frame come before the render that disables the controls. The ref stops the
+  // second.
+  const busy = useRef(false);
+  const pending = useRef<PendingDelete | null>(null);
 
   const pages = batch?.pages ?? [];
-  const index = Math.max(
-    0,
-    pages.findIndex((page) => page.id === selectedId),
-  );
-  const page = pages[index];
-  const label = `Page ${index + 1} of ${pages.length}`;
+  const view = reviewView(pages, state);
+  const { page } = view;
 
-  const onSave = async (documentId: string) => {
-    if (isSaving.current) return;
-    isSaving.current = true;
-    setSave("saving");
+  /**
+   * Commits the delete that waits, then reads the batch again. Gives the new pages, `undefined`
+   * when no delete waits, or `null` when the delete failed (the page then shows again).
+   */
+  const commitDelete = async (): Promise<readonly BatchPage[] | undefined | null> => {
+    const waiting = pending.current;
+    if (waiting === null) return undefined;
+    pending.current = null;
+    clearTimeout(waiting.timer);
+    setUndoId(null);
     try {
+      await deletePage(waiting.documentId, waiting.pageId);
+    } catch (error) {
+      if (__DEV__) console.warn(`DELETE_PAGE failed: ${String(error)}`);
+      setState((current) => (current.hiddenId === waiting.pageId ? undoHide(current) : current));
+      setFailure(NOT_DELETED);
+      announceFailure(NOT_DELETED);
+      return null;
+    }
+    return (await reload())?.pages ?? [];
+  };
+
+  /**
+   * Runs one change of the batch after the delete that waits. `change` gets the pages after that
+   * delete. Gives the batch that the screen read after the change, or `undefined`.
+   */
+  const runChange = async (
+    change: (current: readonly BatchPage[]) => Promise<AfterChange>,
+    failed: Failure,
+  ): Promise<Batch | null | undefined> => {
+    if (busy.current) return undefined;
+    busy.current = true;
+    setIsBusy(true);
+    setFailure(null);
+    let after: AfterChange = "reload";
+    try {
+      const committed = await commitDelete();
+      if (committed === null) {
+        after = "none";
+        return undefined;
+      }
+      after = await change(committed ?? pages);
+    } catch (error) {
+      if (__DEV__) console.warn(`REVIEW_CHANGE failed: ${String(error)}`);
+      setFailure(failed);
+      announceFailure(failed);
+    } finally {
+      busy.current = false;
+      setIsBusy(false);
+      setWorking(null);
+    }
+    return after === "reload" ? reload() : undefined;
+  };
+
+  // The person leaves the screen with a system back (the gesture or the Android back button): the
+  // delete that waits is committed when the screen loses the focus. The router sends the blur of
+  // this screen before the focus of the camera, thus the delete is in the queue before the camera
+  // reads the batch again (`getBatch` waits for it).
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        const waiting = pending.current;
+        if (waiting === null) return;
+        pending.current = null;
+        clearTimeout(waiting.timer);
+        setUndoId(null);
+        deletePage(waiting.documentId, waiting.pageId).catch((error: unknown) => {
+          // The page stays in the batch.
+          if (__DEV__) console.warn(`DELETE_PAGE failed: ${String(error)}`);
+        });
+      },
+      [],
+    ),
+  );
+
+  const onUndo = (deletedId: string) => {
+    const waiting = pending.current;
+    if (waiting?.pageId !== deletedId) return;
+    pending.current = null;
+    clearTimeout(waiting.timer);
+    setUndoId(null);
+    setState(undoHide);
+    // The pages of the delete change: an earlier delete can be committed after this render.
+    const label = pageLabelOf(waiting.pages, deletedId);
+    if (label !== undefined) announce(`${label}.`);
+  };
+
+  // The time of the message ended with no Undo.
+  const onUndoTimeEnded = async () => {
+    if (pending.current === null) return;
+    const next = await runChange(async () => "reload", NOT_DELETED);
+    // The last page went with the batch: there is nothing to review. When the person already left
+    // the screen (a system back during the delete), a back here would close the scan screens.
+    if (next === null && navigation.isFocused()) router.back();
+  };
+
+  const onDelete = (documentId: string, deletedId: string) =>
+    runChange(async (current) => {
+      setState((before) => hidePage(current, before, deletedId));
+      const hasScreenReader = await AccessibilityInfo.isScreenReaderEnabled().catch(() => false);
+      pending.current = {
+        documentId,
+        pageId: deletedId,
+        pages: current,
+        // With a screen reader the message stays: the person needs time to find "Undo".
+        timer: hasScreenReader ? undefined : setTimeout(() => void onUndoTimeEnded(), UNDO_MS),
+      };
+      setUndoId(deletedId);
+      announce(DELETED);
+      return "none";
+    }, NOT_DELETED);
+
+  const onRotate = (documentId: string, rotatedId: string) =>
+    runChange(async () => {
+      setWorking("rotate");
+      await rotatePage(documentId, rotatedId);
+      announce(ROTATED);
+      return "reload";
+    }, NOT_ROTATED);
+
+  const onMove = (documentId: string, movedId: string, offset: number) =>
+    runChange(async (current) => {
+      const visible = current.filter((item) => item.id !== state.hiddenId);
+      const index = visible.findIndex((item) => item.id === movedId);
+      await movePage(documentId, movedId, offset);
+      announce(`${pageLabel(index + offset, visible.length)}.`);
+      return "reload";
+    }, NOT_MOVED);
+
+  const onRetake = (retakenId: string) =>
+    runChange(async () => {
+      router.push({ pathname: "/scan/retake", params: { pageId: retakenId } });
+      return "none";
+    }, NOT_OPENED);
+
+  const onSave = (documentId: string) =>
+    runChange(async () => {
+      setWorking("save");
       await saveCurrentBatch(documentId);
-      AccessibilityInfo.announceForAccessibilityWithOptions(SAVED, QUEUED_ANNOUNCEMENT);
+      announce(SAVED);
       // The root stack replaces the scan route (the camera and this screen) with the document.
       router.replace({ pathname: "/document/[id]", params: { id: documentId } });
-    } catch (error) {
-      if (__DEV__) console.warn(`SAVE_BATCH failed: ${String(error)}`);
-      isSaving.current = false;
-      setSave("failed");
-      // Android reads the live region around the message.
-      if (process.env.EXPO_OS === "ios") {
-        AccessibilityInfo.announceForAccessibility(`${NOT_SAVED}. ${NOT_SAVED_DETAIL}`);
-      }
-    }
-  };
+      return "leave";
+    }, NOT_SAVED);
+
+  const onBack = () =>
+    runChange(async () => {
+      router.back();
+      return "leave";
+    }, NOT_OPENED);
+
+  let pageArea: ReactNode = null;
+  if (page) pageArea = <ReviewPage name={page.imageFile} label={view.label} />;
+  else if (batch !== undefined) {
+    pageArea = (
+      <Typography className="text-center text-on-camera">There are no pages to review.</Typography>
+    );
+  }
 
   return (
     <View className="flex-1 gap-4 bg-camera pt-safe-offset-2 pb-safe-offset-4">
       <View className="flex-row items-center gap-3 px-4">
-        <Button
-          isIconOnly
-          variant="ghost"
-          accessibilityLabel="Back to camera"
-          accessibilityHint="Add more pages."
-          className="rounded-full bg-camera-control"
-          isDisabled={save === "saving"}
-          onPress={() => router.back()}
-        >
-          <ThemedSymbol
-            name={{ ios: "chevron.left", android: "arrow_back" }}
-            size={22}
-            tintColorClassName="accent-on-camera"
+        <IconButton
+          label="Back to camera"
+          hint="Add more pages."
+          icon={{ ios: "chevron.left", android: "arrow_back" }}
+          isDisabled={isBusy}
+          onPress={() => void onBack()}
+        />
+        <Typography weight="bold" accessibilityRole="header" className="flex-1 text-on-camera">
+          {page ? view.label : ""}
+        </Typography>
+        {batch && page ? (
+          <>
+            <IconButton
+              label="Move left"
+              icon={{ ios: "arrow.left", android: "arrow_back" }}
+              isDisabled={isBusy || !view.canMoveLeft}
+              onPress={() => void onMove(batch.documentId, page.id, -1)}
+            />
+            <IconButton
+              label="Move right"
+              icon={{ ios: "arrow.right", android: "arrow_forward" }}
+              isDisabled={isBusy || !view.canMoveRight}
+              onPress={() => void onMove(batch.documentId, page.id, 1)}
+            />
+          </>
+        ) : null}
+      </View>
+
+      <View className="flex-1 justify-center px-4">{pageArea}</View>
+
+      {undoId === null ? null : (
+        <View className="mx-4 flex-row items-center gap-2 rounded-md bg-page py-1 ps-4 pe-1">
+          <Typography className="flex-1 text-camera">{DELETED}</Typography>
+          <Button variant="ghost" onPress={() => onUndo(undoId)}>
+            <Button.Label className="text-camera">Undo</Button.Label>
+          </Button>
+        </View>
+      )}
+
+      {batch && page ? (
+        <View className="flex-row gap-2 px-4">
+          <ActionButton
+            label="Retake"
+            hint="Opens the camera to take this page again."
+            icon={{ ios: "camera", android: "photo_camera" }}
+            isDisabled={isBusy}
+            onPress={() => void onRetake(page.id)}
           />
-        </Button>
-        {page ? (
-          <Typography weight="bold" accessibilityRole="header" className="flex-1 text-on-camera">
-            {label}
-          </Typography>
-        ) : null}
-      </View>
+          <ActionButton
+            label="Rotate"
+            hint={
+              view.canRotate
+                ? "Turns the page clockwise."
+                : "Not available. The original photo of this page is deleted."
+            }
+            icon={{ ios: "rotate.right", android: "rotate_right" }}
+            isDisabled={isBusy || !view.canRotate}
+            isWorking={working === "rotate"}
+            onPress={() => void onRotate(batch.documentId, page.id)}
+          />
+          <ActionButton
+            label="Delete"
+            hint="Removes this page. You can undo it."
+            icon={{ ios: "trash", android: "delete" }}
+            isDisabled={isBusy}
+            onPress={() => void onDelete(batch.documentId, page.id)}
+          />
+        </View>
+      ) : null}
 
-      <View className="flex-1 justify-center px-4">
-        {page ? (
-          <ReviewPage name={page.imageFile} label={label} />
-        ) : batch === null ? (
-          <Typography className="text-center text-on-camera">
-            There are no pages to review.
-          </Typography>
-        ) : null}
-      </View>
-
-      {pages.length > 0 ? (
+      {batch && view.visible.length > 0 ? (
         <BatchStrip
-          pages={pages}
+          pages={view.visible}
           selectedId={page?.id}
           hint="Shows this page."
-          onSelect={setSelectedId}
+          isDisabled={isBusy}
+          onSelect={(selectedId) => setState((current) => ({ ...current, selectedId }))}
+          onMove={(movedId, offset) => void onMove(batch.documentId, movedId, offset)}
         />
       ) : null}
 
       <View accessibilityLiveRegion="polite" className="px-4">
-        {save === "failed" ? (
+        {failure ? (
           <Alert status="danger">
             <Alert.Indicator />
             <Alert.Content>
-              <Alert.Title>{NOT_SAVED}</Alert.Title>
-              <Alert.Description>{NOT_SAVED_DETAIL}</Alert.Description>
+              <Alert.Title>{failure.title}</Alert.Title>
+              <Alert.Description>{`${failure.detail} ${TRY_AGAIN}`}</Alert.Description>
             </Alert.Content>
           </Alert>
         ) : null}
       </View>
 
-      {batch && pages.length > 0 ? (
+      {batch ? (
         <View className="px-4">
           <Button
             variant="ghost"
             className="bg-on-camera"
-            isDisabled={save === "saving"}
+            isDisabled={isBusy || !view.canSave}
             onPress={() => void onSave(batch.documentId)}
           >
-            {save === "saving" ? <Spinner size="sm" /> : null}
+            {working === "save" ? <Spinner size="sm" /> : null}
             <Button.Label className="text-camera">Save</Button.Label>
           </Button>
         </View>

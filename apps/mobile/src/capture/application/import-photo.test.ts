@@ -10,6 +10,7 @@ import {
   importCameraPhoto,
   importErrorReason,
   importPickedPhoto,
+  retakeBatchPage,
 } from "./import-photo";
 import type { ImportPhotoDeps } from "./import-photo";
 
@@ -126,6 +127,23 @@ function fakes(detected: Quad | null = outline) {
       discardDraft: async () => {
         throw new Error("A page job does not discard the batch.");
       },
+      replaceDraftPage: async (documentId, page, source) => {
+        calls.push(`replace ${page.id} in ${documentId}`);
+        fail("replace");
+        const old = draft?.id === documentId ? draft.pages.find((p) => p.id === page.id) : null;
+        if (!draft || !old) throw new Error(`The page ${page.id} is not in the open batch.`);
+        draft = {
+          ...draft,
+          pages: draft.pages.map((p) => (p.id === page.id ? { ...page, source } : p)),
+        };
+        return { imageFile: old.imageFile, originalFile: old.originalFile };
+      },
+      deleteDraftPage: async () => {
+        throw new Error("A page job does not delete a page.");
+      },
+      reorderDraftPages: async () => {
+        throw new Error("A page job does not change the order.");
+      },
     },
     newId: () => `id${++ids}`,
     // Each reading of the clock is one minute after the reading before it.
@@ -148,7 +166,9 @@ const at = (minute: number) => new Date(Date.UTC(2026, 11, 9, 13, minute));
 /** The batch with one page, as the first page of a batch gives it. */
 const firstBatch = {
   documentId: "id5",
-  pages: [{ id: "id1", imageFile: "page-id3", thumbnailFile: "page-id3.thumbnail" }],
+  pages: [
+    { id: "id1", imageFile: "page-id3", thumbnailFile: "page-id3.thumbnail", hasOriginal: true },
+  ],
 };
 
 describe("addPageToBatch", () => {
@@ -219,7 +239,12 @@ describe("addPageToBatch", () => {
       documentId: "id5",
       pages: [
         ...firstBatch.pages,
-        { id: "id6", imageFile: "page-id8", thumbnailFile: "page-id8.thumbnail" },
+        {
+          id: "id6",
+          imageFile: "page-id8",
+          thumbnailFile: "page-id8.thumbnail",
+          hasOriginal: true,
+        },
       ],
     });
   });
@@ -315,6 +340,138 @@ describe("addPageToBatch", () => {
     expect(await failure(addPageToBatch(deps, "photo-0.jpg", "import"))).toBe(
       `Error: The step create draft failed.`,
     );
+  });
+});
+
+/** A batch with two pages (id1 and id6), and a new photo `photo-2.jpg` in the work folder. */
+async function batchOfTwo() {
+  const all = fakes();
+  await addPageToBatch(all.deps, "photo-0.jpg", "camera");
+  await addPageToBatch(all.deps, "photo-1.jpg", "camera");
+  all.work.set("photo-2.jpg", bytesOf("new photo"));
+  all.calls.length = 0;
+  return all;
+}
+
+describe("retakeBatchPage", () => {
+  test("makes the new page, stores its files with new names, changes the row, then removes the old files", async () => {
+    const { deps, calls } = await batchOfTwo();
+
+    await retakeBatchPage(deps, "photo-2.jpg", "import", "id1");
+
+    // id10 is the work files, id11 and id12 the new page files.
+    expect(calls).toEqual([
+      "process photo-2.jpg null id10-page.jpg",
+      "resize id10-page.jpg id10-thumbnail.jpg 400",
+      "write page-id11",
+      "write original-id12",
+      "write page-id11.thumbnail",
+      "replace id1 in id5",
+      "remove page-id3",
+      "remove original-id4",
+      "remove page-id3.thumbnail",
+    ]);
+  });
+
+  test("keeps the page id and its place, and gives the batch with the new page", async () => {
+    const { deps, draft, stored } = await batchOfTwo();
+
+    const batch = await retakeBatchPage(deps, "photo-2.jpg", "import", "id1");
+
+    expect(batch.pages.map((item) => [item.id, item.imageFile])).toEqual([
+      ["id1", "page-id11"],
+      ["id6", "page-id8"],
+    ]);
+    expect(draft()?.pages[0]).toMatchObject({
+      id: "id1",
+      originalFile: "original-id12",
+      cropQuad: outline,
+      rotation: 0,
+      source: "import",
+    });
+    expect(textOf(stored.get("original-id12"))).toBe("new photo");
+    expect(stored.has("page-id3")).toBe(false);
+  });
+
+  test("starts with no turn and the full photo when the detector finds no outline", async () => {
+    const { deps, draft } = await batchOfTwo();
+    const process = deps.pipeline.process;
+    deps.pipeline.process = async (...args) => ({
+      ...(await process(...args)),
+      detect: { corners: null, confidence: 0.3, detectMs: 1 },
+    });
+
+    await retakeBatchPage(deps, "photo-2.jpg", "camera", "id6");
+
+    expect(draft()?.pages[1]).toMatchObject({ cropQuad: fullFrame, noOutlineFound: true });
+  });
+
+  test("keeps the old page and its files when the row does not change, and removes the new files", async () => {
+    const { deps, calls, stored, failAt, draft, work } = await batchOfTwo();
+    failAt.add("replace");
+
+    expect(await failure(retakeBatchPage(deps, "photo-2.jpg", "camera", "id1"))).toBe(
+      "Error: The step replace failed.",
+    );
+
+    expect(calls.slice(-3)).toEqual([
+      "remove page-id11",
+      "remove original-id12",
+      "remove page-id11.thumbnail",
+    ]);
+    expect([...stored.keys()]).toEqual([
+      "page-id3",
+      "original-id4",
+      "page-id3.thumbnail",
+      "page-id8",
+      "original-id9",
+      "page-id8.thumbnail",
+    ]);
+    expect(draft()?.pages[0]?.imageFile).toBe("page-id3");
+    expect([...work.keys()]).toEqual([]);
+  });
+
+  test("refuses a page that is not in the batch, and keeps no new file", async () => {
+    const { deps, stored } = await batchOfTwo();
+    const before = [...stored.keys()];
+
+    expect(await failure(retakeBatchPage(deps, "photo-2.jpg", "camera", "unknown"))).toBe(
+      "Error: The page unknown is not in the open batch.",
+    );
+    expect([...stored.keys()]).toEqual(before);
+  });
+
+  test("refuses a retake when no batch is open, and keeps no new file", async () => {
+    const { deps, stored, calls } = fakes();
+
+    expect(await failure(retakeBatchPage(deps, "photo-0.jpg", "camera", "id1"))).toBe(
+      "Error: No batch is open.",
+    );
+    expect([...stored.keys()]).toEqual([]);
+    expect(calls.filter((call) => call.startsWith("replace"))).toEqual([]);
+  });
+
+  test("replaces the page with the photo of the camera or of the picker", async () => {
+    const camera = await batchOfTwo();
+    camera.work.set("photo-0.jpg", bytesOf("camera photo"));
+    const fromCamera = await importCameraPhoto(
+      withCamera(camera.deps, camera.calls),
+      undefined,
+      "id6",
+    );
+    const picked = await batchOfTwo();
+    const fromPicker = await importPickedPhoto(
+      { ...picked.deps, picker: { pickPhoto: async () => "photo-2.jpg" } },
+      undefined,
+      "id6",
+    );
+
+    expect(fromCamera).toMatchObject({ outcome: "added" });
+    expect(camera.calls).toContain("replace id6 in id5");
+    expect(camera.draft()?.pages.map((item) => item.source)).toEqual(["camera", "camera"]);
+    expect(fromPicker).toMatchObject({ outcome: "added" });
+    expect(picked.draft()?.pages.map((item) => item.source)).toEqual(["camera", "import"]);
+    expect(picked.draft()?.pages).toHaveLength(2);
   });
 });
 

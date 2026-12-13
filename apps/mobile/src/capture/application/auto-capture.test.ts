@@ -8,6 +8,7 @@ import {
   NO_AUTO_CAPTURE,
   REARM_ABSENT_MS,
   REARM_MOVE,
+  autoCaptureStartsArmed,
   canTakeAutoPhoto,
   guidanceText,
   nextAutoCapture,
@@ -355,5 +356,33 @@ describe("the start after a return to the camera with pages in the batch", () =>
 
   test("with an empty batch it starts armed and fires for the page in view", () => {
     expect(run(frames(PAGE, 1000, 4000), NO_AUTO_CAPTURE).fired).toHaveLength(1);
+  });
+});
+
+describe("autoCaptureStartsArmed", () => {
+  const newCamera = { isRetake: false, hasReturned: false };
+  const afterReview = { isRetake: false, hasReturned: true };
+
+  test("a new camera starts armed only with an empty batch", () => {
+    expect(autoCaptureStartsArmed({ ...newCamera, pageCount: 0 })).toBe(true);
+    expect(autoCaptureStartsArmed({ ...newCamera, pageCount: 2 })).toBe(false);
+  });
+
+  test("a return from the review starts not armed, also with an empty batch", () => {
+    // The person deleted the last page: that page can still be in view.
+    expect(autoCaptureStartsArmed({ ...afterReview, pageCount: 0 })).toBe(false);
+    expect(autoCaptureStartsArmed({ ...afterReview, pageCount: 2 })).toBe(false);
+  });
+
+  test("a retake starts armed: the person shows the page again", () => {
+    expect(autoCaptureStartsArmed({ ...newCamera, isRetake: true, pageCount: 2 })).toBe(true);
+    expect(autoCaptureStartsArmed({ ...newCamera, isRetake: true, pageCount: undefined })).toBe(
+      true,
+    );
+  });
+
+  test("gives nothing while the batch is not read", () => {
+    expect(autoCaptureStartsArmed({ ...newCamera, pageCount: undefined })).toBeUndefined();
+    expect(autoCaptureStartsArmed({ ...afterReview, pageCount: undefined })).toBeUndefined();
   });
 });

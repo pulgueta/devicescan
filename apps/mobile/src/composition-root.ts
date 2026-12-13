@@ -1,7 +1,14 @@
 import { randomUUID } from "expo-crypto";
+import { Directory, File, Paths } from "expo-file-system";
 
 import { readAutoCapture, writeAutoCapture } from "@/capture/application/auto-capture-setting";
-import { discardBatch, openBatch, saveBatch } from "@/capture/application/batch";
+import {
+  deleteBatchPage,
+  discardBatch,
+  moveBatchPage,
+  openBatch,
+  saveBatch,
+} from "@/capture/application/batch";
 import { batchQueue } from "@/capture/application/batch-queue";
 import { readCaptureMode, writeCaptureMode } from "@/capture/application/capture-mode-setting";
 import type { CaptureMode } from "@/capture/application/capture-mode-setting";
@@ -9,6 +16,7 @@ import { importCameraPhoto, importPickedPhoto } from "@/capture/application/impo
 import type { ImportPhotoDeps, ImportResult } from "@/capture/application/import-photo";
 import type { OutlineCheckResult } from "@/capture/application/outline-rate";
 import type { PhotoCamera } from "@/capture/application/ports";
+import { rotateBatchPage } from "@/capture/application/rotate-page";
 import { cameraTemporaryFiles } from "@/capture/infrastructure/camera-temporary-files";
 import { useDocumentCamera, useLiveOutline } from "@/capture/infrastructure/document-camera";
 import { nitroFrameOutlineDetector } from "@/capture/infrastructure/nitro-frame-detector";
@@ -155,15 +163,33 @@ export function getPageImage(name: string) {
   return pageImages.get(name);
 }
 
-// The use cases that change the open batch (a page job, Save and Discard) run one after the other:
-// each reads the draft and then writes. A Save or a Discard that starts while a page job runs waits
-// for that job, and thus includes its page.
+// The use cases that change the open batch (a page job, a retake, a rotation, a delete, a move,
+// Save and Discard) run one after the other: each reads the draft and then writes. A Save or a
+// Discard that starts while a page job runs waits for that job, and thus includes its page.
 const inBatchOrder = batchQueue();
 
-/** Gives the open batch of the scan screen (a draft document), or `null` when none is open. */
-export async function getBatch() {
-  const { documents } = await libraryOnce();
-  return openBatch({ drafts: documents });
+// The rotation decrypts the original photo of a page into the work folder, because the pipeline
+// reads a file. `workFolder` has no write. This write uses the same folder ("work" in the cache
+// folder), thus the clean-up at the app start also removes its files.
+const workFilesWithWrite = {
+  ...workFolder,
+  write: async (name: string, bytes: Uint8Array) => {
+    const folder = new Directory(Paths.cache, "work");
+    folder.create({ intermediates: true, idempotent: true });
+    await new File(folder, name).write(bytes);
+  },
+};
+
+/**
+ * Gives the open batch of the scan screen (a draft document), or `null` when none is open. The read
+ * waits for the changes of the batch that started before it: for example a screen that gets the
+ * focus after the review sees the delete that the review committed when it closed.
+ */
+export function getBatch() {
+  return inBatchOrder(async () => {
+    const { documents } = await libraryOnce();
+    return openBatch({ drafts: documents });
+  });
 }
 
 /** Saves the open batch as a document with its first events. */
@@ -183,10 +209,51 @@ export function discardCurrentBatch(documentId: string) {
 }
 
 /**
- * Lets the person pick one photo from the photo library, and adds it to the open batch (the first
- * page makes the batch). `onPicked` runs after the pick, before the page is made.
+ * Turns a page of the open batch a quarter turn clockwise: the page is made again from its
+ * encrypted original photo.
  */
-export function importPhotoFromLibrary(onPicked?: () => void): Promise<ImportResult> {
+export function rotatePage(documentId: string, pageId: string) {
+  return inBatchOrder(async () => {
+    const { documents } = await libraryOnce();
+    await rotateBatchPage(
+      {
+        pipeline: nitroImagePipeline,
+        workFiles: workFilesWithWrite,
+        pageFiles,
+        drafts: documents,
+        newId: randomUUID,
+      },
+      documentId,
+      pageId,
+    );
+  });
+}
+
+/** Deletes a page of the open batch: its row, then its encrypted page files. */
+export function deletePage(documentId: string, pageId: string) {
+  return inBatchOrder(async () => {
+    const { documents } = await libraryOnce();
+    await deleteBatchPage({ drafts: documents, pageFiles }, documentId, pageId);
+  });
+}
+
+/** Moves a page of the open batch `offset` places: -1 to the left, 1 to the right. */
+export function movePage(documentId: string, pageId: string, offset: number) {
+  return inBatchOrder(async () => {
+    const { documents } = await libraryOnce();
+    await moveBatchPage({ drafts: documents }, documentId, pageId, offset);
+  });
+}
+
+/**
+ * Lets the person pick one photo from the photo library, and adds it to the open batch (the first
+ * page makes the batch), or replaces the page `retakeOf` with it. `onPicked` runs after the pick,
+ * before the page is made.
+ */
+export function importPhotoFromLibrary(
+  onPicked?: () => void,
+  retakeOf?: string,
+): Promise<ImportResult> {
   return inBatchOrder(async () => {
     const deps = await importDeps();
     if ("outcome" in deps) return deps;
@@ -199,18 +266,21 @@ export function importPhotoFromLibrary(onPicked?: () => void): Promise<ImportRes
         }),
       },
       onPicked,
+      retakeOf,
     );
   });
 }
 
 /**
  * Takes one photo with the camera of the scan screen (`useScanCamera`), and adds it to the open
- * batch. `onTaken` runs after the photo, before the page is made. When the capture or the import
- * fails, the temporary photo files of the camera are removed.
+ * batch, or replaces the page `retakeOf` with it. `onTaken` runs after the photo, before the page
+ * is made. When the capture or the import fails, the temporary photo files of the camera are
+ * removed.
  */
 export function takePhotoWithCamera(
   camera: PhotoCamera,
   onTaken?: () => void,
+  retakeOf?: string,
 ): Promise<ImportResult> {
   return inBatchOrder(async () => {
     const deps = await importDeps();
@@ -222,6 +292,7 @@ export function takePhotoWithCamera(
         removeCameraFiles: () => cameraTemporaryFiles.empty(process.env.EXPO_OS),
       },
       onTaken,
+      retakeOf,
     );
   });
 }
