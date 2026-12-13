@@ -679,11 +679,30 @@ Parent correction of the plan: F36 is in M1 (spec: "Whiteboard removes glare and
 
 Split (each about 400 lines, planning guide only):
 
-- T10a, C++: `cpp/core/filter.{hpp,cpp}`, a filter name and an intensity for `processPhoto` and the Nitro `process` (`bun run specs`, generated code in git), `autoChoice` in the result. Intensity t (Q23, Q24): Colour = mix of the cropped page B and `enhance(B)` by t; Greyscale = luma of that mix; Auto = Colour or Greyscale by the measure; Whiteboard and Faded text = mix of B and their full effect by t; Black and white = threshold on luma of `enhance(B)`, set by t; Original = B (no intensity). Auto measure on `enhance(B)` at 512 px with a 3 % margin: Colour when 0.1 % or more of the pixels have chroma 40 or more (thresholds to measure on the test set). Host tests first, among them the 10-edit test: 10 renders from the original with mixed settings, then the final settings, give the same bytes as one render; a control chain that reads its own output must show a loss (PSNR below 40 dB). UBSan instead of ASan on the Pi.
-- T10b, application: one shared "render again from the original" function for rotate, crop and filter; `filterBatchPage`; rotate and crop give the stored filter to the pipeline (test); `BatchPage` gets `filter` and `filterIntensity`; the TypeScript 10-edit test with a fake pipeline.
-- T10c, UI: "Filter" in the review action row, `TagGroup` for the 7 filters, `Slider` (hidden for Original), a preview render at about 1280 px from memory for the 500 ms limit, the full render on release in the batch queue; the slider gets increment and decrement actions for the screen reader. Native build and device check (500 ms) on the MacBook.
+- T10.1, C++: `cpp/core/filter.{hpp,cpp}`, a filter name and an intensity for `processPhoto` and the Nitro `process` (`bun run specs`, generated code in git), `autoChoice` in the result. Intensity t (Q23, Q24): Colour = mix of the cropped page B and `enhance(B)` by t; Greyscale = luma of that mix; Auto = Colour or Greyscale by the measure; Whiteboard and Faded text = mix of B and their full effect by t; Black and white = threshold on luma of `enhance(B)`, set by t; Original = B (no intensity). Auto measure on `enhance(B)` at 512 px with a 3 % margin: Colour when 0.1 % or more of the pixels have chroma 40 or more (thresholds to measure on the test set). Host tests first, among them the 10-edit test: 10 renders from the original with mixed settings, then the final settings, give the same bytes as one render; a control chain that reads its own output must show a loss (PSNR below 40 dB). UBSan instead of ASan on the Pi.
+- T10.2, application: one shared "render again from the original" function for rotate, crop and filter; `filterBatchPage`; rotate and crop give the stored filter to the pipeline (test); `BatchPage` gets `filter` and `filterIntensity`; the TypeScript 10-edit test with a fake pipeline.
+- T10.3, UI: "Filter" in the review action row, `TagGroup` for the 7 filters, `Slider` (hidden for Original), a preview render at about 1280 px from memory for the 500 ms limit, the full render on release in the batch queue; the slider gets increment and decrement actions for the screen reader. Native build and device check (500 ms) on the MacBook.
 
-Open owner questions for later sub-tasks (asked when they block): a filter for one page or for all pages (T10c); does a retake keep the filter (T10b).
+Open owner questions for later sub-tasks (asked when they block): a filter for one page or for all pages (T10.3); does a retake keep the filter (T10.2).
+
+Name note: the sub-tasks were first called T10a, T10b and T10c. "T10b" is also the checklist task for a page of a saved document, thus the sub-tasks are T10.1, T10.2 and T10.3.
+
+### T10.1 done (C++ filters)
+
+Route: delegated (one Codex writer, 15 files; the parent has no shell on this machine). The parent read the diff of `filter.cpp`, `process.cpp`, the Nitro spec, `HybridImagePipeline.cpp` and the app adapter.
+
+- `cpp/core/filter.{hpp,cpp}`: `applyFilter(page, filter, intensity)`. Colour at t = 1 is the old path (no second page buffer). A mix (0 < t < 1, or Auto) copies B once. Greyscale = Rec. 601 luma of the colour mix. Auto measures `enhance(B)` at 512 px with a 3 % margin (limits not yet measured on the test set). Black and white: threshold `96 + 128 t` on luma of `enhance(B)`. Original: B, the intensity is checked but has no effect. Whiteboard full effect: enhanced pixels with all channels 200 or more become white; other pixels get 1.5 times the distance of each channel from the strongest channel. Faded text full effect: `enhance` with the levels 0.6 to 1.0 of the local paper colour (Colour uses 0.25 to 0.9), which keeps light strokes that Colour makes white. NaN, a value outside 0..1 and an unknown name are refused.
+- `processPhoto` and the Nitro `process` get `filter` and `intensity`; the result gets `autoChoice` (the chosen filter for Auto, else the input name) and `filterMs` (includes `enhanceMs`). Generated Nitro code made again (`bun run specs`). `android/CMakeLists.txt` lists `filter.cpp`.
+- The app adapter passes `"colour"`, 1: no change for the user. The port is unchanged until T10.2.
+
+Evidence (Pi):
+
+- RED: native build failed (no `core/filter.hpp`); the adapter test got `undefined, undefined` in place of `"colour", 1`.
+- GREEN: `test:native` 112 pass (103 before). Colour at 100 % gives the same JPEG bytes as the old path. 10 renders from the original with mixed settings, then the final settings, give the same bytes as one render; the control chain that reads its own output gives PSNR 8.10 dB (limit: below 40 dB).
+- UBSan (g++): 112 pass. ASan: not available on this machine.
+- `accuracy`: 43.6 %, 54 no outline, 3 wrong (unchanged). `bun run test`: 667 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. `expo export` Android and iOS: exit 0, no change to tracked files.
+
+Points to check later (T10.3 device check and the test set): the Faded text background can become light grey because paper pixels under the local paper estimate are no longer white (levels up to 1.0); the Auto limits; the Whiteboard limit 200.
 
 ## Work location (since 2026-12-13)
 
@@ -728,4 +747,4 @@ Machine facts for later tasks:
 
 ## Next step
 
-T10a (C++ filters, test first), then T10b and T10c as in "T10 design". Q22 to Q24 are answered. Later owner questions: a filter for one page or all pages (T10c); does a retake keep the filter (T10b).
+T10.2 (application: one shared "render again from the original" function, `filterBatchPage`, the stored filter for rotate and crop), then T10.3 (UI and device check). Later owner questions: a filter for one page or all pages (T10.3); does a retake keep the filter (T10.2).
