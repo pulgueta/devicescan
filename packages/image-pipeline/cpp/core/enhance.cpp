@@ -10,8 +10,6 @@ namespace pipeline {
 static constexpr int kBlock = 64;  // Side of one block of the paper estimate, in pixels.
 static constexpr int kBins = 64;   // 4 levels in each bin.
 static constexpr double kPaperShare = 0.9;  // Text covers less than 10% of a block in most cases.
-static constexpr double kBlack = 0.25;  // Relative to the paper colour: darker is black...
-static constexpr double kWhite = 0.9;   // ...and lighter is white.
 
 // For each block and channel: the level below which 90% of the block is. A 3 x 3 maximum then
 // removes blocks that are mostly text.
@@ -68,7 +66,7 @@ static Lerp lerpAt(int position, int count) {
   return {lower, std::min(lower + 1, count - 1), g - lower};
 }
 
-void enhance(Image& image) {
+void enhance(Image& image, Contrast contrast) {
   int columns = (image.width + kBlock - 1) / kBlock, rows = (image.height + kBlock - 1) / kBlock;
   std::vector<float> paper = paperEstimate(image, columns, rows);
 
@@ -78,7 +76,7 @@ void enhance(Image& image) {
 
   std::array<uint8_t, 256> levels;
   for (int i = 0; i < 256; i++) {
-    double v = (i / 255.0 - kBlack) / (kWhite - kBlack);
+    double v = (i / 255.0 - contrast.black) / (contrast.white - contrast.black);
     levels[i] = static_cast<uint8_t>(std::lround(std::clamp(v, 0.0, 1.0) * 255));
   }
 

@@ -28,6 +28,7 @@ const notInBun = () => {
 const disk = new Map<string, Uint8Array>();
 // The corners argument of each call to the native `process`.
 const nativeCorners: unknown[] = [];
+const nativeFilters: [string, number][] = [];
 const bytesOf = (text: string) => new TextEncoder().encode(text);
 // A part is a string or a fake folder or file with a `uri`.
 const pathOf = (parts: unknown[]) =>
@@ -141,8 +142,15 @@ void mock.module("expo-secure-store", () => ({
 void mock.module("image-pipeline", () => ({
   createFrameDetector: notInBun,
   getImagePipeline: () => ({
-    process: async (_input: string, corners: unknown, output: string) => {
+    process: async (
+      _input: string,
+      corners: unknown,
+      output: string,
+      filter: string,
+      intensity: number,
+    ) => {
       nativeCorners.push(corners);
+      nativeFilters.push([filter, intensity]);
       disk.set(output, bytesOf("page"));
       // With no corners from the caller and no outline: Nitro gives no corners property. With
       // corners from the caller: Nitro gives no detect property.
@@ -326,6 +334,7 @@ describe("the app with the encrypted database", () => {
     disk.delete("page.jpg");
 
     expect(nativeCorners.at(-1)).toBeUndefined();
+    expect(nativeFilters.at(-1)).toEqual(["colour", 1]);
     expect(run.detect).toEqual({ corners: null, confidence: 0.2, detectMs: 1 });
   });
 

@@ -72,16 +72,18 @@ std::shared_ptr<Promise<Quad>> HybridImagePipeline::writeTestPhoto(const std::st
 
 std::shared_ptr<Promise<PipelineRun>> HybridImagePipeline::process(const std::string& inputPath,
                                                                    const std::optional<Quad>& corners,
-                                                                   const std::string& outputPath) {
+                                                                   const std::string& outputPath,
+                                                                   const std::string& filter, double intensity) {
   std::optional<pipeline::Quad> quad;
   if (corners.has_value()) {
     quad = pipeline::Quad{toCore(corners->topLeft), toCore(corners->topRight), toCore(corners->bottomRight),
                           toCore(corners->bottomLeft)};
   }
-  return Promise<PipelineRun>::async([inputPath, quad, outputPath]() {
+  return Promise<PipelineRun>::async([inputPath, quad, outputPath, filter, intensity]() {
     // The times start after the wait.
     std::lock_guard<std::mutex> lock(heavyJob);
-    pipeline::PageRun run = pipeline::processPhoto(inputPath, quad, outputPath, kJpegQuality, photoSegmenter());
+    pipeline::PageRun run =
+        pipeline::processPhoto(inputPath, quad, outputPath, kJpegQuality, filter, intensity, photoSegmenter());
     std::optional<DetectRun> detect;
     if (run.detection.has_value()) {
       const pipeline::Detection& d = *run.detection;
@@ -92,9 +94,9 @@ std::shared_ptr<Promise<PipelineRun>> HybridImagePipeline::process(const std::st
       }
       detect = DetectRun(found, d.confidence, run.detectMs);
     }
-    return PipelineRun(run.decodeMs, run.perspectiveMs, run.enhanceMs, run.encodeMs, run.page.width,
-                       run.page.height, run.source.width, run.source.height, run.working.width,
-                       run.working.height, detect);
+    return PipelineRun(run.decodeMs, run.perspectiveMs, run.filterMs, run.enhanceMs, run.encodeMs,
+                       run.autoChoice, run.page.width, run.page.height, run.source.width, run.source.height,
+                       run.working.width, run.working.height, detect);
   });
 }
 

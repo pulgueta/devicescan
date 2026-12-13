@@ -25,8 +25,12 @@ export interface PipelineRun {
    */
   decodeMs: number;
   perspectiveMs: number;
+  /** The total filter time. This includes `enhanceMs`. */
+  filterMs: number;
   enhanceMs: number;
   encodeMs: number;
+  /** For Auto: "colour" or "greyscale". For all other filters: the input name. */
+  autoChoice: string;
   width: number;
   height: number;
   sourceWidth: number;
@@ -93,16 +97,24 @@ export interface ImagePipeline extends HybridObject<{ ios: "c++"; android: "c++"
   writeTestPhoto(path: string, orientation: number): Promise<Quad>;
   /**
    * Decodes a JPEG or PNG photo, turns it upright with its EXIF orientation, downscales it to
-   * 16 megapixels or less, corrects the perspective of the page in `corners`, makes the paper white
-   * and the text dark, and writes the page to a JPEG file. Runs off the JavaScript thread, one heavy
-   * job at a time in the process.
+   * 16 megapixels or less, corrects the perspective of the page in `corners`, applies the filter
+   * and writes the page to a JPEG file. Runs off the JavaScript thread, one heavy job at a time.
+   * The filter is "auto", "colour", "greyscale", "black-and-white", "original", "whiteboard" or
+   * "faded-text". The intensity is from 0 to 1. It sets the threshold for "black-and-white" and
+   * has no effect on "original".
    * With no `corners`, finds the outline of the page in a small gray copy of the same decode (a long
    * edge of 384 pixels or less) and uses it, or the full photo when it finds no clear outline. The
    * result then has `detect`.
    * The output file has no metadata (no EXIF and no XMP), and is written to a temporary file that
    * is then renamed, so that the output path never has a part of a page.
    */
-  process(inputPath: string, corners: Quad | undefined, outputPath: string): Promise<PipelineRun>;
+  process(
+    inputPath: string,
+    corners: Quad | undefined,
+    outputPath: string,
+    filter: string,
+    intensity: number,
+  ): Promise<PipelineRun>;
   /**
    * Decodes a JPEG or PNG photo as `process` does, downscales it so that its long edge is `maxEdge`
    * pixels or less (never larger), and writes it to a JPEG file in the same way as `process`.

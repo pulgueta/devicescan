@@ -3,7 +3,7 @@
 #include <chrono>
 
 #include "codec.hpp"
-#include "enhance.hpp"
+#include "filter.hpp"
 #include "photo.hpp"
 
 namespace pipeline {
@@ -23,7 +23,8 @@ double millisecondsSince(Clock::time_point& start) {
 }  // namespace
 
 PageRun processPhoto(const std::string& inputPath, const std::optional<Quad>& corners,
-                     const std::string& outputPath, int quality, const Segmenter& segmenter) {
+                     const std::string& outputPath, int quality, const std::string& filter,
+                     double intensity, const Segmenter& segmenter) {
   PageRun run;
   Clock::time_point time = Clock::now();
   Image page;
@@ -58,8 +59,10 @@ PageRun processPhoto(const std::string& inputPath, const std::optional<Quad>& co
     page = cropPage(photo, quad);
   }
   run.perspectiveMs = millisecondsSince(time);
-  enhance(page);
-  run.enhanceMs = millisecondsSince(time);
+  FilterRun result = applyFilter(page, filter, intensity);
+  run.filterMs = millisecondsSince(time);
+  run.enhanceMs = result.enhanceMs;
+  run.autoChoice = result.autoChoice;
   encodeJpeg(page, outputPath, quality);
   run.encodeMs = millisecondsSince(time);
   run.page = {page.width, page.height};

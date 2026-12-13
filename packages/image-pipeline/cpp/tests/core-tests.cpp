@@ -23,6 +23,7 @@
 #include "core/detect.hpp"
 #include "core/enhance.hpp"
 #include "core/exif.hpp"
+#include "core/filter.hpp"
 #include "core/orientation.hpp"
 #include "core/perspective.hpp"
 #include "core/photo.hpp"
@@ -737,6 +738,108 @@ int main() {
     }
     CHECK(greyPaper == 0);
     CHECK(lightText == 0);
+  });
+
+  test("Colour gives the original, the half mix and the old enhancement", [] {
+    Image original = patternImage(80, 60);
+    Image expected = patternImage(80, 60);
+    enhance(expected);
+    Image page = patternImage(80, 60);
+    applyFilter(page, "colour", 0);
+    CHECK(sameImage(page, original));
+    applyFilter(page, "colour", 1);
+    CHECK(sameImage(page, expected));
+
+    Image half = patternImage(80, 60);
+    applyFilter(half, "colour", 0.5);
+    int errors = 0;
+    for (int i = 0; i < 80 * 60 * 3; i++) {
+      if (std::abs(2 * half.row(0)[i] - original.row(0)[i] - expected.row(0)[i]) > 1) errors++;
+    }
+    CHECK(errors == 0);
+  });
+
+  test("Greyscale gives the luma of the colour mix", [] {
+    Image page = patternImage(80, 60);
+    fill(page, 0, 0, 1, 1, 255, 0, 0);
+    applyFilter(page, "greyscale", 0.5);
+    CHECK(page.row(0)[0] == 77);
+    int coloured = 0;
+    for (int i = 0; i < 80 * 60 * 3; i += 3) {
+      const uint8_t* p = page.row(0) + i;
+      if (p[0] != p[1] || p[0] != p[2]) coloured++;
+    }
+    CHECK(coloured == 0);
+  });
+
+  test("Auto selects Greyscale for text and Colour for a stamp, but not for a border", [] {
+    for (int stampWidth : {0, 4, 48}) {
+      Image page = makeImage(1024, 768);
+      fill(page, 0, 0, 1024, 768, 255, 255, 255);
+      fill(page, 100, 100, 900, 110, 0, 0, 0);
+      fill(page, 0, 0, 20, 768, 255, 0, 0);
+      fill(page, 300, 300, 300 + stampWidth, 348, 190, 30, 30);
+      auto run = applyFilter(page, "auto", 0.5);
+      CHECK(run.autoChoice == (stampWidth == 48 ? "colour" : "greyscale"));
+      CHECK(pixel(page, 5, 5)[0] == (stampWidth == 48 ? 255 : 77));
+    }
+  });
+
+  test("Black and white keeps a light stroke only at a high threshold", [] {
+    for (double intensity : {0.0, 1.0}) {
+      Image page = makeImage(64, 64);
+      fill(page, 0, 0, 64, 64, 255, 255, 255);
+      fill(page, 5, 5, 50, 10, 185, 185, 185);
+      fill(page, 5, 15, 50, 20, 30, 30, 30);
+      applyFilter(page, "black-and-white", intensity);
+      CHECK(pixel(page, 5, 5)[0] == (intensity == 0 ? 255 : 0));
+      CHECK(pixel(page, 5, 15)[0] == 0);
+      CHECK(std::all_of(page.row(0), page.row(64), [](uint8_t v) { return v == 0 || v == 255; }));
+    }
+  });
+
+  test("Original does not change the page at any intensity", [] {
+    Image page = patternImage(80, 60);
+    for (double intensity : {0.0, 0.5, 1.0}) {
+      applyFilter(page, "original", intensity);
+      CHECK(sameImage(page, patternImage(80, 60)));
+    }
+  });
+
+  test("Whiteboard makes the board white and increases the saturation of the marker", [] {
+    auto board = [] {
+      Image page = makeImage(64, 64);
+      fill(page, 0, 0, 64, 64, 210, 210, 210);
+      fill(page, 0, 0, 32, 32, 255, 255, 255);
+      fill(page, 10, 40, 50, 45, 180, 115, 115);
+      return page;
+    };
+    Image colour = board(), whiteboard = board();
+    enhance(colour);
+    applyFilter(whiteboard, "whiteboard", 1);
+    CHECK(pixel(whiteboard, 50, 50)[0] > pixel(colour, 50, 50)[0]);
+    CHECK(pixel(whiteboard, 0, 0)[0] == 255);
+    const uint8_t* marker = pixel(whiteboard, 10, 40);
+    const uint8_t* before = pixel(colour, 10, 40);
+    CHECK(marker[0] * before[1] > before[0] * marker[1]);
+  });
+
+  test("Faded text increases the contrast of light print on white paper", [] {
+    Image page = makeImage(64, 64);
+    fill(page, 0, 0, 64, 64, 255, 255, 255);
+    fill(page, 10, 10, 50, 15, 235, 235, 235);
+    Image colour = downscale(page, {64, 64});
+    enhance(colour);
+    applyFilter(page, "faded-text", 1);
+    CHECK(page.row(0)[0] - pixel(page, 10, 10)[0] > colour.row(0)[0] - pixel(colour, 10, 10)[0]);
+  });
+
+  test("the filter refuses an invalid intensity or name", [] {
+    Image page = patternImage(8, 8);
+    for (double t : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(), -0.1, 1.1}) {
+      CHECK(errorOf([&] { applyFilter(page, "original", t); }) == "The filter intensity must be from 0 to 1.");
+    }
+    CHECK(errorOf([&] { applyFilter(page, "unknown", 0); }) == "The page filter is unknown.");
   });
 
   test("decode after encode gives the same size", [] {
@@ -1889,6 +1992,45 @@ int main() {
     std::remove("build/preview-small.jpg");
   });
 
+  test("ten edits from the source keep the final bytes, but ten edits from the last page lose detail", [] {
+    Image source = patternImage(128, 96);
+    writeFile("build/edits.png", pngOf(source.row(0), 128, 96, 3));
+    Quad full{{0, 0}, {128, 0}, {128, 96}, {0, 96}};
+    auto render = [&](const char* input, const char* output, const char* filter, double intensity) {
+      return processPhoto(input, full, output, 90, filter, intensity);
+    };
+    PageRun direct = render("build/edits.png", "build/direct.jpg", "colour", 1);
+    CHECK(direct.autoChoice == "colour" && direct.filterMs >= direct.enhanceMs && direct.enhanceMs > 0);
+    enhance(source);
+    encodeJpeg(source, "build/old.jpg", 90);
+    CHECK(readFile("build/direct.jpg") == readFile("build/old.jpg"));
+
+    const char* filters[] = {"auto", "greyscale", "whiteboard", "faded-text", "colour"};
+    for (int i = 0; i < 10; i++) {
+      double intensity = (i + 1) / 10.0;
+      PageRun edit = render("build/edits.png", "build/edit.jpg", filters[i % 5], intensity);
+      if (i == 0) CHECK(edit.autoChoice == "colour");
+      render(i == 0 ? "build/edits.png" : "build/chain.jpg", "build/chain.jpg", filters[i % 5], intensity);
+    }
+    render("build/edits.png", "build/edit.jpg", "colour", 1);
+    CHECK(readFile("build/edit.jpg") == readFile("build/direct.jpg"));
+    Image reference = decodeImage("build/direct.jpg").image;
+    Image chain = decodeImage("build/chain.jpg").image;
+    CHECK(sameSize(reference, chain));
+    double sum = 0;
+    for (int i = 0; i < 128 * 96 * 3; i++) {
+      double difference = reference.row(0)[i] - chain.row(0)[i];
+      sum += difference * difference;
+    }
+    double mse = sum / (128 * 96 * 3);
+    double psnr = mse > 0 ? 10 * std::log10(255 * 255 / mse) : INFINITY;
+    std::printf("  PSNR of the chain: %.2f dB\n", psnr);
+    CHECK(psnr < 40);
+    for (const char* file : {"edits.png", "direct.jpg", "old.jpg", "edit.jpg", "chain.jpg"}) {
+      std::remove((std::string("build/") + file).c_str());
+    }
+  });
+
   test("the page run with no corners finds the page and gives the page of the corners that it found", [] {
     Quad page = writeTestPhoto("build/process-6.jpg", 6);
 
@@ -1967,7 +2109,8 @@ int main() {
       return Segmentation{true, {{0.25, 0.25}, {0.75, 0.25}, {0.75, 0.75}, {0.25, 0.75}}, 0.9};
     };
 
-    PageRun run = processPhoto("build/process-seg.jpg", std::nullopt, "build/process-seg-page.jpg", 90, segmenter);
+    PageRun run = processPhoto("build/process-seg.jpg", std::nullopt, "build/process-seg-page.jpg", 90,
+                               "colour", 1, segmenter);
 
     CHECK(calls == 1);
     // The detector copy of the upright 4032 x 3024 photo.
@@ -1983,7 +2126,8 @@ int main() {
     Segmenter unsure = [](const Image&) {
       return Segmentation{true, {{0.25, 0.25}, {0.75, 0.25}, {0.75, 0.75}, {0.25, 0.75}}, 0.5};
     };
-    PageRun classic = processPhoto("build/process-seg.jpg", std::nullopt, "build/process-seg-page.jpg", 90, unsure);
+    PageRun classic = processPhoto("build/process-seg.jpg", std::nullopt, "build/process-seg-page.jpg", 90,
+                                   "colour", 1, unsure);
     CHECK(classic.detection.has_value() && classic.detection->found);
     if (classic.detection.has_value() && classic.detection->found) {
       CHECK(cornerError(classic.detection->corners, page) < 40);
@@ -1991,7 +2135,7 @@ int main() {
 
     // With corners from the caller, no detector runs.
     calls = 0;
-    processPhoto("build/process-seg.jpg", page, "build/process-seg-page.jpg", 90, segmenter);
+    processPhoto("build/process-seg.jpg", page, "build/process-seg-page.jpg", 90, "colour", 1, segmenter);
     CHECK(calls == 0);
     std::remove("build/process-seg.jpg");
     std::remove("build/process-seg-page.jpg");

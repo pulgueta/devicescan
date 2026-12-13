@@ -31,6 +31,7 @@
 // Forward declaration of `DetectRun` to properly resolve imports.
 namespace margelo::nitro::imagepipeline { struct DetectRun; }
 
+#include <string>
 #include "DetectRun.hpp"
 #include <optional>
 
@@ -43,8 +44,10 @@ namespace margelo::nitro::imagepipeline {
   public:
     double decodeMs     SWIFT_PRIVATE;
     double perspectiveMs     SWIFT_PRIVATE;
+    double filterMs     SWIFT_PRIVATE;
     double enhanceMs     SWIFT_PRIVATE;
     double encodeMs     SWIFT_PRIVATE;
+    std::string autoChoice     SWIFT_PRIVATE;
     double width     SWIFT_PRIVATE;
     double height     SWIFT_PRIVATE;
     double sourceWidth     SWIFT_PRIVATE;
@@ -55,7 +58,7 @@ namespace margelo::nitro::imagepipeline {
 
   public:
     PipelineRun() = default;
-    explicit PipelineRun(double decodeMs, double perspectiveMs, double enhanceMs, double encodeMs, double width, double height, double sourceWidth, double sourceHeight, double workingWidth, double workingHeight, std::optional<DetectRun> detect): decodeMs(decodeMs), perspectiveMs(perspectiveMs), enhanceMs(enhanceMs), encodeMs(encodeMs), width(width), height(height), sourceWidth(sourceWidth), sourceHeight(sourceHeight), workingWidth(workingWidth), workingHeight(workingHeight), detect(detect) {}
+    explicit PipelineRun(double decodeMs, double perspectiveMs, double filterMs, double enhanceMs, double encodeMs, std::string autoChoice, double width, double height, double sourceWidth, double sourceHeight, double workingWidth, double workingHeight, std::optional<DetectRun> detect): decodeMs(decodeMs), perspectiveMs(perspectiveMs), filterMs(filterMs), enhanceMs(enhanceMs), encodeMs(encodeMs), autoChoice(autoChoice), width(width), height(height), sourceWidth(sourceWidth), sourceHeight(sourceHeight), workingWidth(workingWidth), workingHeight(workingHeight), detect(detect) {}
 
   public:
     friend bool operator==(const PipelineRun& lhs, const PipelineRun& rhs) = default;
@@ -73,8 +76,10 @@ namespace margelo::nitro {
       return margelo::nitro::imagepipeline::PipelineRun(
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "decodeMs"))),
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "perspectiveMs"))),
+        JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "filterMs"))),
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "enhanceMs"))),
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "encodeMs"))),
+        JSIConverter<std::string>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "autoChoice"))),
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "width"))),
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "height"))),
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "sourceWidth"))),
@@ -88,8 +93,10 @@ namespace margelo::nitro {
       jsi::Object obj(runtime);
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "decodeMs"), JSIConverter<double>::toJSI(runtime, arg.decodeMs));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "perspectiveMs"), JSIConverter<double>::toJSI(runtime, arg.perspectiveMs));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "filterMs"), JSIConverter<double>::toJSI(runtime, arg.filterMs));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "enhanceMs"), JSIConverter<double>::toJSI(runtime, arg.enhanceMs));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "encodeMs"), JSIConverter<double>::toJSI(runtime, arg.encodeMs));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "autoChoice"), JSIConverter<std::string>::toJSI(runtime, arg.autoChoice));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "width"), JSIConverter<double>::toJSI(runtime, arg.width));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "height"), JSIConverter<double>::toJSI(runtime, arg.height));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "sourceWidth"), JSIConverter<double>::toJSI(runtime, arg.sourceWidth));
@@ -109,8 +116,10 @@ namespace margelo::nitro {
       }
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "decodeMs")))) return false;
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "perspectiveMs")))) return false;
+      if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "filterMs")))) return false;
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "enhanceMs")))) return false;
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "encodeMs")))) return false;
+      if (!JSIConverter<std::string>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "autoChoice")))) return false;
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "width")))) return false;
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "height")))) return false;
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "sourceWidth")))) return false;

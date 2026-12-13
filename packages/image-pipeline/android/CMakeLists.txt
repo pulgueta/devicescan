@@ -18,6 +18,7 @@ add_library(${PACKAGE_NAME} SHARED
   ../cpp/core/detect.cpp
   ../cpp/core/enhance.cpp
   ../cpp/core/exif.cpp
+  ../cpp/core/filter.cpp
   ../cpp/core/image.cpp
   ../cpp/core/orientation.cpp
   ../cpp/core/perspective.cpp

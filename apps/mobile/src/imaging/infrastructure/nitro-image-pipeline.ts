@@ -13,6 +13,8 @@ export const nitroImagePipeline: ImagePipeline = {
       inputPath,
       corners ?? undefined,
       outputPath,
+      "colour",
+      1,
     );
     // Nitro gives no `detect` property when the caller gave the corners, and no `corners` property
     // when the detector found no outline.

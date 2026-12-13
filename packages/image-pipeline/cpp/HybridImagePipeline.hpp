@@ -12,7 +12,8 @@ class HybridImagePipeline : public HybridImagePipelineSpec {
 
   std::shared_ptr<Promise<Quad>> writeTestPhoto(const std::string& path, double orientation) override;
   std::shared_ptr<Promise<PipelineRun>> process(const std::string& inputPath, const std::optional<Quad>& corners,
-                                                const std::string& outputPath) override;
+                                                const std::string& outputPath, const std::string& filter,
+                                                double intensity) override;
   std::shared_ptr<Promise<ResizeRun>> resize(const std::string& inputPath, const std::string& outputPath,
                                              double maxEdge) override;
   std::shared_ptr<Promise<CropAid>> prepareCrop(const std::string& inputPath, const std::string& displayPath,
