@@ -45,9 +45,16 @@ export type NodeCryptoApi = {
   ): ArrayBuffer | Uint8Array;
 };
 
+// The libraries give a `Buffer`, a subclass of `Uint8Array`. The file write of Expo on iOS stops
+// the app when it gets a typed array of a kind that it does not know. This gives a plain
+// `Uint8Array` on the same bytes; it does not copy them.
+function plainBytes(bytes: Uint8Array): Uint8Array {
+  return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+}
+
 // For GCM, `final()` gives no bytes. This keeps the bytes if a library gives some.
 function join(head: Uint8Array, tail: Uint8Array): Uint8Array {
-  if (tail.length === 0) return head;
+  if (tail.length === 0) return plainBytes(head);
   const all = new Uint8Array(head.length + tail.length);
   all.set(head);
   all.set(tail, head.length);
@@ -63,7 +70,7 @@ export function nodeCryptoPrimitives(crypto: NodeCryptoApi): CipherPrimitives {
       const cipher = crypto.createCipheriv(ALGORITHM, key, nonce, { authTagLength: TAG_BYTES });
       cipher.setAAD(aad);
       const ciphertext = join(cipher.update(plain), cipher.final());
-      return { ciphertext, tag: cipher.getAuthTag() };
+      return { ciphertext, tag: plainBytes(cipher.getAuthTag()) };
     },
     openAesGcm: (key, nonce, aad, ciphertext, tag) => {
       const decipher = crypto.createDecipheriv(ALGORITHM, key, nonce, {

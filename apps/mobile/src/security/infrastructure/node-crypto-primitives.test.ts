@@ -43,4 +43,23 @@ describe("nodeCryptoPrimitives", () => {
       nodeCipherPrimitives.openAesGcm(key, nonce, Uint8Array.of(1), sealed.ciphertext, sealed.tag),
     ).toEqual(plain);
   });
+
+  // `node:crypto` and `react-native-quick-crypto` give a `Buffer`, a subclass of `Uint8Array`. The
+  // file write of Expo on iOS stops the app when it gets a typed array of a kind that it does not
+  // know.
+  test("gives plain Uint8Array values, not a subclass such as Buffer", () => {
+    const sealed = nodeCipherPrimitives.sealAesGcm(key, nonce, Uint8Array.of(1), Uint8Array.of(7));
+    const plain = nodeCipherPrimitives.openAesGcm(
+      key,
+      nonce,
+      Uint8Array.of(1),
+      sealed.ciphertext,
+      sealed.tag,
+    );
+
+    expect(sealed.ciphertext.constructor).toBe(Uint8Array);
+    expect(sealed.tag.constructor).toBe(Uint8Array);
+    expect(plain.constructor).toBe(Uint8Array);
+    expect(plain).toEqual(Uint8Array.of(7));
+  });
 });
