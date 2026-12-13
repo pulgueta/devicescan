@@ -88,7 +88,7 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T7b Auto-capture with a stability rule, the kept switch; spoken state for the screen reader. Depends on T7a, Q18. Route: one writer. Test first: the stability rule. Device check.
 - [x] T7c Apple Vision on iOS for the still photo, with a confidence limit for frames and photos; the iOS accuracy figure. Depends on T7a. Route: one writer. Test first: the choice between a Vision result and "no outline". Device check needs a physical iPhone.
 - [x] T8a Batch: a draft document for the open batch (migration 2), the thumbnail strip on the camera, a review screen with Save, the batch and single mode switch (Q19), the offer of an interrupted batch in the Library, the auto-capture rule after a return to the camera. Depends on T7, Q19. Route: one writer. Test first: the batch use cases, the SQLite draft rules. Device check.
-- [ ] T8b Review actions: retake, rotate, delete with undo, move buttons and screen reader actions for the order. Depends on T8a. Route: one writer. Test first: the batch reducer, the rotation of the crop corners. Device check.
+- [x] T8b Review actions: retake, rotate, delete with undo, move buttons and screen reader actions for the order. Depends on T8a. Route: one writer. Test first: the batch reducer, the rotation of the crop corners. Device check.
 - [ ] T8c Long-press and drag to reorder in the strip. Depends on T8b. Route: one writer. Test first: the index after a drag. Device check on the two systems.
 - [ ] T9 Manual crop with magnifier, snap, and an adjustable value for the screen reader (F05). Depends on T8. Route: one writer. Test first: snap mathematics. Device check with VoiceOver and TalkBack.
 - [ ] T10 Filters (F03, F36) with intensity for each page; render again from the original (F35). Depends on T4, T8. Route: one writer. Test first: the 10-edit quality test. Device check (500 ms).
@@ -457,6 +457,39 @@ Known limits and points for the M1 gate (T18):
 - `security/infrastructure/schema-check.test.ts` holds the schema version in its expected messages. It must change with each migration.
 - A new use case that changes the draft must run in `inBatchOrder`. The function `eventsFor` of `saveDraft` must not call a port (the transaction would not end).
 
+### T8b Review actions: retake, rotate, delete with undo, move (done 2026-12-13)
+
+Route: one writer (delegated), one independent reviewer (the assessment was high: untracked files), the parent device check, one small correction by the parent (crypto adapter, one file and its test), one correction pass (delegated writer), then the parent spot check and device check again. Trigger: more than 2 non-trivial files. Commits: 2a5b90b (crypto adapter), 5f16b24 (storage: `replaceDraftPage`, `deleteDraftPage`, `reorderDraftPages`), e457417 (capture: use cases, pure rules, review screen, retake route), 54d3c41 (architecture document). Size: 29 files, 2354 insertions and 186 deletions from 483b0df.
+
+Result:
+
+- Retake: route `/scan/retake?pageId=` shows the camera with "Retake page N of M" and "Back to review". The next page (shutter, auto-capture or import) replaces the page in one transaction; the position stays; the old files are removed after the commit. Auto-capture starts armed. The strip, "Done" and "Batch mode" are not shown.
+- Rotate: 90 degrees clockwise for each press. The page is made again from the encrypted original. `crop_quad` keeps the corners in their first order and `rotation` keeps the turn; the render uses the corners shifted one place for each quarter turn (`capture/domain/page-rotation.ts`). The pixels of `image_file` are already turned: T9 and T10 must not apply `rotation` again. A page with no original cannot be rotated. A retake sets the turn back to 0.
+- Delete with undo: the page is hidden at once and a row "Page deleted." with "Undo" shows below the page for 5 seconds (no time limit with a screen reader). The delete is committed when the time ends, before the next change, and when the screen loses the focus. The commit deletes the row, numbers the positions again and removes the files; with the last page it also deletes the draft, and the app goes back to the camera. If the app stops before the commit, the page is there again.
+- Move: "Move left" and "Move right" buttons and the same two accessibility actions on each thumbnail. The storage writes all positions in one transaction.
+- All these use cases run in `inBatchOrder`. `getBatch` also runs in it.
+- Auto-capture starts disarmed after each return from the review, with pages in the batch or with none (owner default chosen by the parent: a page that was just deleted must not be taken again at once). A camera that opens new keeps the T8a rule.
+- "Import a photo" on the camera has a solid dark background.
+
+Evidence:
+
+- `bun run test`: 503 + 14 + 41 pass, 0 fail (parent run after the correction pass). Typecheck, lint and format check: exit 0. `expo export` for Android and iOS: exit 0 (writer runs).
+- Review: no blocking defect; 30 of 32 mutations made a test fail; the two gaps got tests in the correction pass (a retake sets the turn to 0; a reorder with a repeated id is refused). The review also verified: no double commit of a delete, the queue around each use case, no port call inside a transaction, the rotate direction, the file safety after a failure.
+- Defect that only the device check found: on the iOS Simulator the app stopped (SIGTRAP) at each press of "Rotate". Cause: `react-native-quick-crypto` gives the decrypted bytes as a `Buffer`; the file write of Expo on iOS traps on a typed array of a kind that it does not know (`JavaScriptTypedArray.init`); Rotate is the first code that writes decrypted bytes to a file. Correction: the crypto adapter gives plain `Uint8Array` views (test first). After it, Rotate works on iOS.
+- Device findings corrected in the correction pass: the toast covered "Back to camera" and the move buttons (now a row in the layout, because the HeroUI toast has only top and bottom placement for one call); the camera took a photo at once after the delete of the last page; "Import a photo" was faint over a white page; a wrong page number for the screen reader after Undo; small text and navigation points.
+- Android Emulator (parent): Rotate turned the page clockwise and made a new thumbnail. Two moves put the turned page at place 3 and disabled "Move right". Delete then Undo put the page back at its place. A delete was final after the time limit. "Back to camera" worked while the row showed, and the strip had one page less. After the delete of the last pages the app went back to the camera and took no photo in 13 s; the Library showed no batch. A new camera with an empty batch took a page at once. Retake with auto-capture replaced page 2 and came back to page 2. In single mode a retake came back to the one review. The batch with its turned page stayed after a relaunch. Save gave "Scan 13 Dec 2026, 00:06" with 2 pages.
+- iOS Simulator (parent): four turns gave the first state. "Back to review" changed nothing. Delete then Undo worked. Retake by import replaced page 2. Save gave "Scan 13 Dec 2026, 00:08" with the turned page as page 1. After the corrections: rotate, delete, the row, "Back to camera" (one page in the strip), then Discard from the Library.
+
+Known limits and points for the M1 gate (T18):
+
+- Not checked: TalkBack and VoiceOver (the row, the accessibility actions of the thumbnails, the spoken page number after a move and after Undo; on iOS "Undo" comes before "Page deleted." in the element order), a small phone (about 320 points wide), the rotate time on a slow Android phone, the focus guard after the last delete with a system back gesture.
+- The undo row is a new visual element; check it against the design in the M1 gate.
+- In a debug build on Android the Expo development button lies over "Move right". Use the link with `__expo_disable_fab=1` for device checks.
+- Crash gap: a crash after a commit and before the file removal leaves old encrypted files with no row (the same gap as Discard).
+- The write of the decrypted original into the work folder is in `composition-root.ts`; move it to `imaging/infrastructure/work-folder.ts` when that file changes next.
+- A checkout with an old `.expo/types/router.d.ts` fails the typecheck for a new route until Metro starts one time. A new clone needs nothing.
+- Never give a `Buffer` to an Expo module function on iOS.
+
 ## Next step
 
-T8b (writer): retake, rotate, delete with undo, move buttons and screen reader actions for the order. No owner question is open for M1 (Q12 to Q16, Q18 and Q19 are answered; Q17 is in the M0 document).
+T8c (writer): long-press and drag to reorder in the strip. No owner question is open for M1 (Q12 to Q16, Q18 and Q19 are answered; Q17 is in the M0 document).
