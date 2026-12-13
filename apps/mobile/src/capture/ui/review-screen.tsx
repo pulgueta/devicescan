@@ -23,6 +23,7 @@ import {
 } from "../application/review-state";
 import type { ReviewState } from "../application/review-state";
 import { BatchStrip, useBatch } from "./batch-strip";
+import { ROW_BUTTON } from "./crop-screen";
 
 const NOT_SAVED = {
   title: "The pages were not saved",
@@ -35,6 +36,8 @@ const NOT_DELETED = {
   detail: "The page is still in the batch.",
 };
 const NOT_OPENED = { title: "The camera did not open", detail: "The batch did not change." };
+const CROP_NOT_OPENED = { title: "The crop did not open", detail: "The page did not change." };
+const NO_OUTLINE = "The app did not find the page edges. Set the crop.";
 const TRY_AGAIN = "Try again.";
 const SAVED = "Document saved.";
 const DELETED = "Page deleted.";
@@ -133,7 +136,7 @@ function ActionButton({
     <Button
       variant="ghost"
       accessibilityHint={hint}
-      className="flex-1 bg-camera-control px-2"
+      className={`${ROW_BUTTON} bg-camera-control`}
       isDisabled={isDisabled}
       onPress={onPress}
     >
@@ -166,8 +169,9 @@ function announce(text: string) {
 }
 
 /**
- * The review screen of the open batch: the selected page, its actions (Retake, Rotate, Delete,
- * Move left and Move right), the strip and Save. It opens at `pageId`, or at the first page. Back
+ * The review screen of the open batch: the selected page, its actions (Retake, Rotate, Crop,
+ * Delete, Move left and Move right), the strip and Save. For a page with no outline that the
+ * detector found, a message asks for a crop (Q20); Save stays available. It opens at `pageId`, or at the first page. Back
  * goes to the camera, to add pages. Save makes the batch a document, and the document screen
  * replaces the scan screens.
  *
@@ -184,6 +188,7 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
   const [state, setState] = useState<ReviewState>({ selectedId: pageId, hiddenId: null });
   const [isBusy, setIsBusy] = useState(false);
   const [working, setWorking] = useState<"rotate" | "save" | null>(null);
+  // The action row wraps to two rows of two when one row does not fit (D1).
   const [failure, setFailure] = useState<Failure | null>(null);
   // The page of the undo message, or null when the message does not show.
   const [undoId, setUndoId] = useState<string | null>(null);
@@ -345,6 +350,13 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
       return "none";
     }, NOT_OPENED);
 
+  // The crop editor is a change: the delete that waits is committed first.
+  const onCrop = (croppedId: string) =>
+    runChange(async () => {
+      router.push({ pathname: "/scan/crop", params: { pageId: croppedId } });
+      return "none";
+    }, CROP_NOT_OPENED);
+
   const onSave = (documentId: string) =>
     runChange(async () => {
       setWorking("save");
@@ -402,6 +414,17 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
 
       <View className="flex-1 justify-center px-4">{pageArea}</View>
 
+      {view.needsCrop ? (
+        <View className="px-4">
+          <Alert status="warning">
+            <Alert.Indicator />
+            <Alert.Content>
+              <Alert.Title>{NO_OUTLINE}</Alert.Title>
+            </Alert.Content>
+          </Alert>
+        </View>
+      ) : null}
+
       {undoId === null ? null : (
         <View className="mx-4 flex-row items-center gap-2 rounded-md bg-page py-1 ps-4 pe-1">
           <Typography className="flex-1 text-camera">{DELETED}</Typography>
@@ -412,7 +435,7 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
       )}
 
       {batch && page ? (
-        <View className="flex-row gap-2 px-4">
+        <View className="flex-row flex-wrap gap-2 px-4">
           <ActionButton
             label="Retake"
             hint="Opens the camera to take this page again."
@@ -431,6 +454,17 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
             isDisabled={isBusy || !view.canRotate}
             isWorking={working === "rotate"}
             onPress={() => void onRotate(batch.documentId, page.id)}
+          />
+          <ActionButton
+            label="Crop"
+            hint={
+              view.canCrop
+                ? "Opens the editor to set the page edges."
+                : "Not available. The original photo of this page is deleted."
+            }
+            icon={{ ios: "crop", android: "crop" }}
+            isDisabled={isBusy || !view.canCrop}
+            onPress={() => void onCrop(page.id)}
           />
           <ActionButton
             label="Delete"

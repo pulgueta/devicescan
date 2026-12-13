@@ -23,9 +23,10 @@ import { scheduleOnRN } from "react-native-worklets";
 import { getBatch } from "@/composition-root";
 import { formatPageCount } from "@/library/application/format";
 import { useThumbnail } from "@/library/ui/document-row";
+import { ThemedSymbol } from "@/shared/ui/themed-symbol";
 
 import type { Batch, BatchPage } from "../application/batch";
-import { dropIndex, slotAfterMove } from "../application/review-state";
+import { dropIndex, slotAfterMove, tileLabel } from "../application/review-state";
 
 /**
  * The open batch. It is read each time the screen gets the focus, because the other scan screen can
@@ -111,7 +112,28 @@ function PageTile({
       ) : (
         <Image source={{ uri }} accessible={false} resizeMode="contain" className={tileBox} />
       )}
+      {page.noOutlineFound ? <NoOutlineMark /> : null}
     </PressableFeedback>
+  );
+}
+
+/**
+ * The mark of a page with no outline that the detector found (Q20): a round marker badge with an
+ * exclamation mark in the top-right corner of the thumbnail. The label of the tile says it.
+ */
+function NoOutlineMark() {
+  return (
+    <View
+      className="absolute top-1 right-1 size-5 items-center justify-center rounded-full border-2 border-camera bg-marker"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <ThemedSymbol
+        name={{ ios: "exclamationmark", android: "priority_high" }}
+        size={12}
+        tintColorClassName="accent-on-marker"
+      />
+    </View>
   );
 }
 
@@ -316,7 +338,7 @@ const MOVE_RIGHT = { name: "moveRight", label: "Move right", offset: 1 };
 
 /**
  * The pages of the batch in their order, with the page count. Each thumbnail has the label "Page 2
- * of 5". `selectedId` marks the page that the review screen shows. `isDisabled` disables each
+ * of 5", and a mark for a page with no outline that the detector found. `selectedId` marks the page that the review screen shows. `isDisabled` disables each
  * thumbnail (for example while a page job runs). With `onMove`, each thumbnail has the screen reader
  * actions "Move left" and "Move right" (not at the ends). With `onDrop`, a long press lifts a
  * thumbnail and a drag moves it along the strip (an extra for touch: the actions stay the way for
@@ -346,7 +368,7 @@ export function BatchStrip({
     <PageTile
       key={page.id}
       page={page}
-      label={`Page ${index + 1} of ${pages.length}`}
+      label={tileLabel(page, index, pages.length)}
       hint={hint}
       isSelected={page.id === selectedId}
       isLifted={isLifted}

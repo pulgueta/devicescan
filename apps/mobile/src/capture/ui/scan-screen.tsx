@@ -18,6 +18,7 @@ import { CAPTURE_MODE_AT_START } from "@/capture/application/capture-mode-settin
 import type { CaptureMode } from "@/capture/application/capture-mode-setting";
 import { shouldDetectOutline } from "@/capture/application/live-outline";
 import type { Size } from "@/capture/application/live-outline";
+import { opensCropAtOnce } from "@/capture/application/review-state";
 import {
   TORCH_AT_START,
   nextTorch,
@@ -108,7 +109,9 @@ function useIsForeground() {
  *
  * Each page goes into the open batch (Q19), also the pages of an earlier, interrupted batch. In
  * batch mode the camera stays open and the strip shows the pages; "Done" opens the review screen.
- * In single mode the review screen opens after each page. Close keeps the batch.
+ * In single mode the review screen opens after each page. Close keeps the batch. When the detector
+ * found no page in the photo, the crop editor opens at once on the review in single mode and after
+ * a retake (Q20); in batch mode the camera continues and the strip marks the page.
  *
  * With `retakeOf` (the retake route, pushed on the review screen), the next page from the shutter,
  * auto-capture or "Import a photo" replaces that page, and the screen goes back to the review.
@@ -121,15 +124,22 @@ export function ScanScreen({ retakeOf }: { retakeOf?: string }) {
   const captureMode = useCaptureModeSetting();
   const openReview = (pageId: string) =>
     router.push({ pathname: "/scan/review", params: { pageId } });
+  // On the review: Cancel of the crop editor goes back to the review.
+  const openCrop = (pageId: string) => router.push({ pathname: "/scan/crop", params: { pageId } });
   const job = usePhotoImport((next) => {
     // The review reads the batch again when it gets the focus.
     if (retakeOf !== undefined) {
       router.back();
+      const retaken = next.pages.find((page) => page.id === retakeOf);
+      if (opensCropAtOnce("retake", retaken)) openCrop(retakeOf);
       return;
     }
     setBatch(next);
     const added = next.pages[next.pages.length - 1];
-    if ((captureMode.mode ?? CAPTURE_MODE_AT_START) === "single" && added) openReview(added.id);
+    const mode = captureMode.mode ?? CAPTURE_MODE_AT_START;
+    if (mode !== "single" || !added) return;
+    openReview(added.id);
+    if (opensCropAtOnce(mode, added)) openCrop(added.id);
   }, retakeOf);
   const pages = batch?.pages ?? [];
   const retakeIndex = pages.findIndex((page) => page.id === retakeOf);
