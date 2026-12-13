@@ -87,7 +87,9 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T7a Live outline at 15 fps or more: the frame path, the outline on the camera view, Vision on iOS for frames. Depends on T5, T6. Route: one writer. Test first: the frame mapping and the hold rule. Device check.
 - [x] T7b Auto-capture with a stability rule, the kept switch; spoken state for the screen reader. Depends on T7a, Q18. Route: one writer. Test first: the stability rule. Device check.
 - [x] T7c Apple Vision on iOS for the still photo, with a confidence limit for frames and photos; the iOS accuracy figure. Depends on T7a. Route: one writer. Test first: the choice between a Vision result and "no outline". Device check needs a physical iPhone.
-- [ ] T8 Batch and review: thumbnail strip, retake, rotate, delete with undo, reorder; the batch and single mode switch (Q19); the interrupted batch is kept. Depends on T7, Q19. Route: one writer. Test first: the batch reducer. Device check.
+- [ ] T8a Batch: a draft document for the open batch (migration 2), the thumbnail strip on the camera, a review screen with Save, the batch and single mode switch (Q19), the offer of an interrupted batch in the Library, the auto-capture rule after a return to the camera. Depends on T7, Q19. Route: one writer. Test first: the batch use cases, the SQLite draft rules. Device check.
+- [ ] T8b Review actions: retake, rotate, delete with undo, move buttons and screen reader actions for the order. Depends on T8a. Route: one writer. Test first: the batch reducer, the rotation of the crop corners. Device check.
+- [ ] T8c Long-press and drag to reorder in the strip. Depends on T8b. Route: one writer. Test first: the index after a drag. Device check on the two systems.
 - [ ] T9 Manual crop with magnifier, snap, and an adjustable value for the screen reader (F05). Depends on T8. Route: one writer. Test first: snap mathematics. Device check with VoiceOver and TalkBack.
 - [ ] T10 Filters (F03, F36) with intensity for each page; render again from the original (F35). Depends on T4, T8. Route: one writer. Test first: the 10-edit quality test. Device check (500 ms).
 - [ ] T11 PDF writer and export (F08): sizes, quality, target size, JPEG and PNG. Depends on T4. Route: one writer. Test first. Device check (10 pages in 5 s).
@@ -405,6 +407,18 @@ Known limits and points for the M1 gate (T18):
 - The first Vision call of a process loads the model (about 0.5 s on the Mac). No iPhone time is measured.
 - On the iPhone 18 Pro simulator the device tool cannot press the Scan button by its reference ("covered by another element"); a press at its position works. Check with a screen reader if the Scan button is reachable (T18).
 
+### T8 design (2026-12-12)
+
+A read-only planner mapped the code and proposed the design; the parent checked two of its facts in the code. T8 is divided into T8a, T8b and T8c. Decisions:
+
+- The open batch is a draft document: `documents.is_draft` (migration 2), at most one draft, and `pages.source`. Each page is stored (encrypted files and a row) as soon as it is made. A draft has no events and the Library list does not show it.
+- Save is one transaction: it clears the draft flag and appends `captured` (the draft start time, the page count, the source), `processed` and `encrypted`. A change of a page in a draft writes no event (owner decision 4 of the storage proposal).
+- Interrupted batch: the Library shows "N pages are not saved." with "Continue" and "Discard". Each discard asks first (this part of T17 comes with T8a). The close button of the camera keeps the draft.
+- Routes: `scan` becomes a stack in the full-screen modal: the camera, and the review screen pushed on it. Camera button "Done", review button "Save".
+- Rotate (T8b) makes the page again from the encrypted original with the crop corners shifted in a cycle; no native change. Delete (T8b) waits for the undo message before it removes the row and the files.
+- Auto-capture after a return to the camera with pages in the batch starts disarmed: the first outline is the reference, and it arms after the page is gone for 500 ms or moves more than 10 %.
+- Reorder (T8c) uses Gesture Handler (`usePanGesture` with `activateAfterLongPress`) and Reanimated; no new library.
+
 ## Next step
 
-T8 (writer): batch and review with the batch and single mode switch (Q19). No owner question is open for M1 (Q12 to Q16, Q18 and Q19 are answered; Q17 is in the M0 document).
+T8a (writer): the draft batch, the camera strip, the review screen with Save, the mode switch (Q19). No owner question is open for M1 (Q12 to Q16, Q18 and Q19 are answered; Q17 is in the M0 document).
