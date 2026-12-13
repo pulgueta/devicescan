@@ -23,7 +23,7 @@ double millisecondsSince(Clock::time_point& start) {
 }  // namespace
 
 PageRun processPhoto(const std::string& inputPath, const std::optional<Quad>& corners,
-                     const std::string& outputPath, int quality) {
+                     const std::string& outputPath, int quality, const Segmenter& segmenter) {
   PageRun run;
   Clock::time_point time = Clock::now();
   Image page;
@@ -39,8 +39,12 @@ PageRun processPhoto(const std::string& inputPath, const std::optional<Quad>& co
       PhotoAndPreview both = loadPhotoAndPreview(inputPath, kDetectEdge);
       photo = std::move(both.photo);
       run.decodeMs = millisecondsSince(time);
-      // The corners of detectPage(Photo) are in the upright source photo, as cropPage needs.
+      // The corners of detectPage(Photo) and of chooseOutline are in the upright source photo, as
+      // cropPage needs. The segmenter gets the same small copy as the classic detector.
       Detection detection = detectPage(both.preview);
+      if (segmenter) {
+        detection = chooseOutline(detection, segmenter(both.preview.image), photo.source).detection;
+      }
       run.detectMs = millisecondsSince(time);
       quad = detection.found ? detection.corners
                              : Quad{{0, 0},

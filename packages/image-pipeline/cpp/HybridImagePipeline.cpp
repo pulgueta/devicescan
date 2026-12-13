@@ -2,11 +2,18 @@
 
 #include <chrono>
 #include <mutex>
+#include <stdexcept>
 
+#include "core/choose-outline.hpp"
 #include "core/codec.hpp"
 #include "core/photo.hpp"
 #include "core/process.hpp"
 #include "core/test-photo.hpp"
+
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#include "../ios/DocumentSegmentation.hpp"
+#endif
 
 namespace margelo::nitro::imagepipeline {
 
@@ -25,6 +32,27 @@ static double millisecondsSince(Clock::time_point& start) {
   double ms = std::chrono::duration<double, std::milli>(end - start).count();
   start = end;
   return ms;
+}
+
+// The document segmentation model of the still photo: Apple Vision on iOS. Android has none, thus
+// processPhoto uses only the classic detector there. The iOS Simulator also gets none: Vision gives
+// wrong outlines there with a high confidence (measured on the iOS 26.0 and 27.0 simulators: a strip
+// at the bottom of the photo with a confidence of 0.97 for a photo that macOS detects correctly).
+static pipeline::Segmenter photoSegmenter() {
+#if defined(__APPLE__) && !TARGET_OS_SIMULATOR
+  return [](const pipeline::Image& upright) {
+    pipeline::Segmentation segmentation;
+    try {
+      pipeline::apple::DocumentSegmentation vision = pipeline::apple::segmentDocument(upright);
+      segmentation = {vision.found, vision.corners, vision.confidence};
+    } catch (const std::runtime_error&) {
+      // When Vision fails, the photo gets the outline of the classic detector, not an error.
+    }
+    return segmentation;
+  };
+#else
+  return nullptr;
+#endif
 }
 
 static pipeline::Point toCore(const Point& p) { return {p.x, p.y}; }
@@ -50,7 +78,7 @@ std::shared_ptr<Promise<PipelineRun>> HybridImagePipeline::process(const std::st
   return Promise<PipelineRun>::async([inputPath, quad, outputPath]() {
     // The times start after the wait.
     std::lock_guard<std::mutex> lock(heavyJob);
-    pipeline::PageRun run = pipeline::processPhoto(inputPath, quad, outputPath, kJpegQuality);
+    pipeline::PageRun run = pipeline::processPhoto(inputPath, quad, outputPath, kJpegQuality, photoSegmenter());
     std::optional<DetectRun> detect;
     if (run.detection.has_value()) {
       const pipeline::Detection& d = *run.detection;

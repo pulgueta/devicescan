@@ -3,6 +3,7 @@
 #include <optional>
 #include <string>
 
+#include "choose-outline.hpp"
 #include "detect.hpp"
 #include "image.hpp"
 #include "perspective.hpp"
@@ -14,7 +15,7 @@ struct PageRun {
   // Read the file, decode, downscale and turn upright. With no corners from the caller, this time
   // also includes the small copy of the photo for the detector.
   double decodeMs = 0;
-  // The time of detectPage. 0 when the caller gave the corners.
+  // The time of detectPage and of the segmenter. 0 when the caller gave the corners.
   double detectMs = 0;
   double perspectiveMs = 0;
   double enhanceMs = 0;
@@ -24,7 +25,8 @@ struct PageRun {
   // The upright size of the source photo, and the size that the perspective step used.
   Size source{};
   Size working{};
-  // The result of the detector. Empty when the caller gave the corners.
+  // The chosen outline (chooseOutline), or the result of detectPage with no segmenter. Empty when the
+  // caller gave the corners.
   std::optional<Detection> detection;
 };
 
@@ -33,10 +35,11 @@ struct PageRun {
 // a JPEG file with `quality` (encodeJpeg).
 // With `corners` (in the upright source photo), uses these corners and does not run the detector.
 // With no corners, runs detectPage on a copy of the photo with a long edge of kDetectEdge or less,
-// which has the pixels of loadPhoto(inputPath, kDetectEdge). Then uses the outline that it found,
-// or the full photo when it found no outline.
-// Throws as loadPhoto, cropPage and encodeJpeg do.
+// which has the pixels of loadPhoto(inputPath, kDetectEdge). With a `segmenter` (Apple Vision on
+// iOS), also runs it on this copy and keeps the outline that chooseOutline chooses. Then uses the
+// outline, or the full photo when there is no outline.
+// Throws as loadPhoto, cropPage, encodeJpeg and the segmenter do.
 PageRun processPhoto(const std::string& inputPath, const std::optional<Quad>& corners,
-                     const std::string& outputPath, int quality);
+                     const std::string& outputPath, int quality, const Segmenter& segmenter = nullptr);
 
 }  // namespace pipeline

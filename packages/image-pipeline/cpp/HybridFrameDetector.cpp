@@ -6,6 +6,7 @@
 #include <sstream>
 #include <stdexcept>
 
+#include "core/choose-outline.hpp"
 #include "core/detect.hpp"
 #include "core/sharpness.hpp"
 
@@ -73,7 +74,9 @@ FrameOutline HybridFrameDetector::detectPixelBuffer(uint64_t pixelBuffer, double
   std::optional<Quad> corners;
   // With no outline, the sharpness is not calculated (see FrameOutline in the spec).
   double sharpness = 0;
-  if (result.found) {
+  // An outline below the confidence limit is not shown. The result keeps the confidence of Vision, as
+  // the classic detector keeps the confidence of an outline that it refused.
+  if (result.found && result.confidence >= pipeline::kMinSegmentationConfidence) {
     const pipeline::Quad& q = result.corners;
     corners = Quad(Point(q.topLeft.x, q.topLeft.y), Point(q.topRight.x, q.topRight.y),
                    Point(q.bottomRight.x, q.bottomRight.y), Point(q.bottomLeft.x, q.bottomLeft.y));

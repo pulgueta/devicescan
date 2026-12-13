@@ -6,6 +6,7 @@
   ],
   "scripts": {
     "accuracy": "bun run --cwd packages/image-pipeline build:detect-photos && bun packages/test-set/src/run-accuracy.ts --detector packages/image-pipeline/build/detect-photos",
+    "accuracy:vision": "bun run --cwd packages/image-pipeline build:detect-photos:vision && bun packages/test-set/src/run-accuracy.ts --detector packages/image-pipeline/build/detect-photos-vision",
     "check:apk": "bun scripts/check-apk.ts",
     "compare:apk": "bun scripts/compare-apk.ts",
     "format": "oxfmt",

@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "core/choose-outline.hpp"
 #include "core/codec.hpp"
 #include "core/detect.hpp"
 #include "core/enhance.hpp"
@@ -1779,6 +1780,124 @@ int main() {
           }) == "Corner (5000, 0) is outside the image (4032 x 3024).");
     std::remove("build/process-1.jpg");
     std::remove("build/process-1-page.jpg");
+  });
+
+  test("the page run with a segmenter uses its outline and gives it the small upright photo one time", [] {
+    Quad page = writeTestPhoto("build/process-seg.jpg", 6);
+    int calls = 0;
+    int width = 0, height = 0;
+    // A segmenter that is sure of a page in the centre of the photo, with its corners from 0 to 1.
+    Segmenter segmenter = [&](const Image& upright) {
+      calls++;
+      width = upright.width;
+      height = upright.height;
+      return Segmentation{true, {{0.25, 0.25}, {0.75, 0.25}, {0.75, 0.75}, {0.25, 0.75}}, 0.9};
+    };
+
+    PageRun run = processPhoto("build/process-seg.jpg", std::nullopt, "build/process-seg-page.jpg", 90, segmenter);
+
+    CHECK(calls == 1);
+    // The detector copy of the upright 4032 x 3024 photo.
+    CHECK(width == kDetectEdge && height == 288);
+    CHECK(run.detection.has_value() && run.detection->found);
+    if (!run.detection.has_value() || !run.detection->found) return;
+    CHECK(near(run.detection->corners.topLeft, {1008, 756}));
+    CHECK(near(run.detection->corners.bottomRight, {3024, 2268}));
+    CHECK(run.detection->confidence == 0.9);
+    CHECK(run.page.width == 2016 && run.page.height == 1512);
+
+    // A segmenter that is not sure gives the outline of the classic detector.
+    Segmenter unsure = [](const Image&) {
+      return Segmentation{true, {{0.25, 0.25}, {0.75, 0.25}, {0.75, 0.75}, {0.25, 0.75}}, 0.5};
+    };
+    PageRun classic = processPhoto("build/process-seg.jpg", std::nullopt, "build/process-seg-page.jpg", 90, unsure);
+    CHECK(classic.detection.has_value() && classic.detection->found);
+    if (classic.detection.has_value() && classic.detection->found) {
+      CHECK(cornerError(classic.detection->corners, page) < 40);
+    }
+
+    // With corners from the caller, no detector runs.
+    calls = 0;
+    processPhoto("build/process-seg.jpg", page, "build/process-seg-page.jpg", 90, segmenter);
+    CHECK(calls == 0);
+    std::remove("build/process-seg.jpg");
+    std::remove("build/process-seg-page.jpg");
+  });
+
+  // The choice between the segmentation outline and the classic outline (choose-outline.hpp).
+
+  test("the confidence limit has the value that the accuracy data gave", [] {
+    // The other tests use the constant by its name. This check makes a change of the value visible:
+    // a new value needs a new accuracy run (ARCHITECTURE.md, "Confidence limit").
+    CHECK(kMinSegmentationConfidence == 0.8);
+  });
+
+  test("a sure segmentation outline is used, in the pixels of the source photo", [] {
+    Detection classic{true, {{10, 10}, {90, 10}, {90, 70}, {10, 70}}, 0.95};
+    Segmentation sure{true, {{0.1, 0.2}, {0.9, 0.1}, {0.8, 0.9}, {0.2, 0.8}}, kMinSegmentationConfidence};
+
+    ChosenOutline chosen = chooseOutline(classic, sure, {1000, 500});
+
+    CHECK(chosen.source == OutlineSource::segmentation);
+    CHECK(chosen.detection.found);
+    CHECK(chosen.detection.confidence == kMinSegmentationConfidence);
+    CHECK(near(chosen.detection.corners.topLeft, {100, 100}));
+    CHECK(near(chosen.detection.corners.topRight, {900, 50}));
+    CHECK(near(chosen.detection.corners.bottomRight, {800, 450}));
+    CHECK(near(chosen.detection.corners.bottomLeft, {200, 400}));
+  });
+
+  test("a segmentation outline below the confidence limit gives the classic result", [] {
+    Segmentation unsure{true, {{0.1, 0.1}, {0.9, 0.1}, {0.9, 0.9}, {0.1, 0.9}}, kMinSegmentationConfidence - 0.01};
+    Detection found{true, {{10, 10}, {90, 10}, {90, 70}, {10, 70}}, 0.95};
+    Detection none{false, {}, 0.4};
+
+    ChosenOutline withClassic = chooseOutline(found, unsure, {100, 80});
+    ChosenOutline withNone = chooseOutline(none, unsure, {100, 80});
+
+    CHECK(withClassic.source == OutlineSource::classic);
+    CHECK(withClassic.detection.found && near(withClassic.detection.corners.bottomRight, {90, 70}));
+    CHECK(withClassic.detection.confidence == 0.95);
+    CHECK(withNone.source == OutlineSource::classic);
+    CHECK(!withNone.detection.found && withNone.detection.confidence == 0.4);
+  });
+
+  test("no segmentation outline, a corner that is not a number or a shape that is not convex gives the classic result",
+       [] {
+         Detection classic{true, {{10, 10}, {90, 10}, {90, 70}, {10, 70}}, 0.95};
+         Quad crossed{{0.1, 0.1}, {0.9, 0.9}, {0.9, 0.1}, {0.1, 0.9}};
+         Quad collinear{{0.1, 0.1}, {0.5, 0.1}, {0.9, 0.1}, {0.1, 0.9}};
+         // Two corners out of the image on the same side become one point after the clamp.
+         Quad flatAfterClamp{{-0.5, -0.2}, {1.5, -0.2}, {1.5, -0.1}, {-0.5, -0.1}};
+         Quad nan{{NAN, 0.1}, {0.9, 0.1}, {0.9, 0.9}, {0.1, 0.9}};
+         Quad infinite{{0.1, 0.1}, {INFINITY, 0.1}, {0.9, 0.9}, {0.1, 0.9}};
+         Quad good{{0.1, 0.1}, {0.9, 0.1}, {0.9, 0.9}, {0.1, 0.9}};
+         for (const Segmentation& s :
+              {Segmentation{false, {}, 0}, Segmentation{false, good, 1}, Segmentation{true, crossed, 1},
+               Segmentation{true, collinear, 1}, Segmentation{true, flatAfterClamp, 1}, Segmentation{true, nan, 1},
+               Segmentation{true, infinite, 1}}) {
+           ChosenOutline chosen = chooseOutline(classic, s, {100, 80});
+           CHECK(chosen.source == OutlineSource::classic);
+           CHECK(chosen.detection.found && near(chosen.detection.corners.topLeft, {10, 10}));
+         }
+       });
+
+  test("a segmentation outline is clamped into the photo and put in the order of the detector", [] {
+    Detection none{false, {}, 0};
+    // A little out of the image, counter-clockwise on the screen, and the first corner is not the corner
+    // with the smallest x + y.
+    Segmentation s{true, {{1.02, 0.1}, {0.1, -0.03}, {0.1, 0.9}, {0.9, 0.9}}, 0.95};
+
+    ChosenOutline chosen = chooseOutline(none, s, {200, 100});
+
+    CHECK(chosen.source == OutlineSource::segmentation);
+    const Quad& q = chosen.detection.corners;
+    CHECK(near(q.topLeft, {20, 0}));
+    CHECK(near(q.topRight, {200, 10}));
+    CHECK(near(q.bottomRight, {180, 90}));
+    CHECK(near(q.bottomLeft, {20, 90}));
+    // The page step accepts these corners.
+    checkCorners(q, 200, 100);
   });
 
   // The camera frame entry (detectFrame in detect.hpp).
