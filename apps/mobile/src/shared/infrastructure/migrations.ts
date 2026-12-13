@@ -15,6 +15,9 @@ import { inQueue, inTransaction } from "./sql-transaction";
  * - Each column with JSON has a `json_valid` CHECK constraint.
  * - `documents.route_id` is the route of the last `exported` event. The export writes the event and
  *   this column in one transaction. A route that a document holds cannot be deleted.
+ * - `documents.is_draft` is 1 for the open batch of the scan screen (version 2). At most one draft
+ *   exists (a partial unique index). A draft has no events, and the Library does not show it.
+ *   `pages.source` is "camera" or "import" for a page of a batch, and NULL for an older page.
  */
 export const MIGRATIONS: readonly string[] = [
   `
@@ -76,6 +79,13 @@ export const MIGRATIONS: readonly string[] = [
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   ) STRICT;
+  `,
+  `
+  ALTER TABLE documents ADD COLUMN is_draft INTEGER NOT NULL DEFAULT 0 CHECK (is_draft IN (0, 1));
+
+  CREATE UNIQUE INDEX documents_one_draft ON documents (is_draft) WHERE is_draft = 1;
+
+  ALTER TABLE pages ADD COLUMN source TEXT;
   `,
 ];
 

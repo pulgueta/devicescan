@@ -1,5 +1,5 @@
 import type { Document } from "../domain/document";
-import type { DocumentEvent } from "../domain/document-event";
+import type { CaptureSource, DocumentEvent } from "../domain/document-event";
 import type { Page } from "../domain/page";
 
 export type DocumentRepository = {
@@ -27,6 +27,45 @@ export type DocumentStore = {
   ): Promise<void>;
   /** Gives the pages of a document in their order. */
   pagesOf(documentId: string): Promise<Page[]>;
+};
+
+/** A page of the open batch, and where it came from. */
+export type DraftPage = Page & { source: CaptureSource };
+
+/**
+ * The open batch of the scan screen: a draft document. Its pages are stored as soon as they are
+ * made. A draft has no events, and the Library list, the search and the document screen do not
+ * show it. At most one draft exists.
+ */
+export type Draft = { id: string; createdAt: Date; pages: DraftPage[] };
+
+/** The stored file names of a page of the open batch. The thumbnail name comes from `imageFile`. */
+export type DraftPageFiles = Pick<Page, "imageFile" | "originalFile">;
+
+/** The writes and the reads of the open batch. A change of a draft writes no event. */
+export type DraftStore = {
+  /** Gives the draft with its pages in their order, or `null` when no batch is open. */
+  findDraft(): Promise<Draft | null>;
+  /** Writes a new draft and its first page in one transaction. Fails when a draft exists. */
+  createDraft(document: NewDocument, page: Page, source: CaptureSource): Promise<void>;
+  /** Adds a page after the last page of the draft. Fails when the document is not the draft. */
+  addDraftPage(documentId: string, page: Page, source: CaptureSource): Promise<void>;
+  /**
+   * Makes the draft a saved document, in one transaction: reads the draft and its pages, clears the
+   * draft flag and appends the events that `eventsFor` makes from that draft. Thus the events
+   * always agree with the pages that the transaction saves. `eventsFor` must not call a port.
+   * Fails when the document is not the draft.
+   */
+  saveDraft(
+    documentId: string,
+    eventsFor: (draft: Draft) => readonly [DocumentEvent, ...DocumentEvent[]],
+  ): Promise<void>;
+  /**
+   * Removes the draft and its pages, in one transaction, and gives the stored file names of the
+   * removed pages. Gives an empty list, and removes nothing, when the document is not the draft.
+   * The caller removes the page files after this.
+   */
+  discardDraft(documentId: string): Promise<DraftPageFiles[]>;
 };
 
 export type DocumentEventLog = {

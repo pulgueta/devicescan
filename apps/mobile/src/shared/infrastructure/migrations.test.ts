@@ -27,12 +27,12 @@ const SAMPLE_ROWS = `
 `;
 
 describe("migrate", () => {
-  test("makes schema version 1 in an empty database", async () => {
+  test("makes schema version 2 in an empty database", async () => {
     const db = bunSqlDatabase();
 
-    expect(await migrate(db)).toBe(1);
+    expect(await migrate(db)).toBe(2);
 
-    expect(await userVersion(db)).toBe(1);
+    expect(await userVersion(db)).toBe(2);
     expect(await tableNames(db)).toEqual([
       "document_events",
       "documents",
@@ -55,7 +55,7 @@ describe("migrate", () => {
     await migrate(db);
     await db.runAsync("INSERT INTO settings (key, value) VALUES (?, ?)", ["theme", "dark"]);
 
-    expect(await migrate(db)).toBe(1);
+    expect(await migrate(db)).toBe(2);
 
     expect(await db.getAllAsync("SELECT key, value FROM settings", [])).toEqual([
       { key: "theme", value: "dark" },
@@ -64,13 +64,13 @@ describe("migrate", () => {
 
   test("refuses a database from a newer version of the app", async () => {
     const db = bunSqlDatabase();
-    await db.execAsync("PRAGMA user_version = 2");
+    await db.execAsync("PRAGMA user_version = 3");
 
     const error = await migrate(db).catch((caught: unknown) => caught);
 
     expect(error).toBeInstanceOf(Error);
     expect(String(error)).toContain(
-      "The database has schema version 2. This version of the app knows only versions up to 1.",
+      "The database has schema version 3. This version of the app knows only versions up to 2.",
     );
     expect(await tableNames(db)).toEqual([]);
   });
@@ -131,7 +131,7 @@ describe("migrate", () => {
         ALTER TABLE documents_new RENAME TO documents;
         `,
       ]),
-    ).toBe(2);
+    ).toBe(3);
 
     expect(await db.getAllAsync("SELECT id FROM pages", [])).toEqual([{ id: "p1" }]);
     expect(await db.getAllAsync("SELECT kind FROM document_events", [])).toEqual([
@@ -150,9 +150,9 @@ describe("migrate", () => {
       "CREATE TABLE b (id INTEGER); UPDATE pages SET document_id = 'missing'",
     ]).catch((caught: unknown) => caught);
 
-    expect(String(error)).toContain("Migration 2 failed");
+    expect(String(error)).toContain("Migration 3 failed");
     expect(error instanceof Error && String(error.cause)).toContain("broken references");
-    expect(await userVersion(db)).toBe(1);
+    expect(await userVersion(db)).toBe(2);
     expect(await db.getAllAsync("SELECT document_id FROM pages", [])).toEqual([
       { document_id: "d1" },
     ]);
@@ -163,12 +163,49 @@ describe("migrate", () => {
   test("completes two calls at the same time on one connection", async () => {
     const db = bunSqlDatabase();
 
-    expect(await Promise.all([migrate(db), migrate(db)])).toEqual([1, 1]);
+    expect(await Promise.all([migrate(db), migrate(db)])).toEqual([2, 2]);
 
-    expect(await userVersion(db)).toBe(1);
+    expect(await userVersion(db)).toBe(2);
   });
 
-  test("has one migration for schema version 1", () => {
-    expect(MIGRATIONS).toHaveLength(1);
+  test("has one migration for each schema version", () => {
+    expect(MIGRATIONS).toHaveLength(2);
+  });
+});
+
+describe("migration 2: the draft document of an open batch", () => {
+  test("keeps the rows of version 1: a document is not a draft and a page has no source", async () => {
+    const db = bunSqlDatabase();
+    await migrate(db, MIGRATIONS.slice(0, 1));
+    await db.execAsync(SAMPLE_ROWS);
+
+    expect(await migrate(db)).toBe(2);
+
+    expect(await db.getAllAsync("SELECT id, is_draft FROM documents", [])).toEqual([
+      { id: "d1", is_draft: 0 },
+    ]);
+    expect(await db.getAllAsync("SELECT id, source FROM pages", [])).toEqual([
+      { id: "p1", source: null },
+    ]);
+  });
+
+  test("permits only one draft document", async () => {
+    const db = bunSqlDatabase();
+    await migrate(db);
+    const insert = (id: string, isDraft: number) =>
+      db.runAsync(
+        "INSERT INTO documents (id, title, doc_type, created_at, is_draft) VALUES (?, 'Scan', 'other', 1, ?)",
+        [id, isDraft],
+      );
+    await insert("saved-1", 0);
+    await insert("saved-2", 0);
+    await insert("draft-1", 1);
+
+    expect(String(await insert("draft-2", 1).catch((caught: unknown) => caught))).toContain(
+      "UNIQUE constraint failed",
+    );
+    expect(String(await insert("other", 2).catch((caught: unknown) => caught))).toContain(
+      "CHECK constraint failed",
+    );
   });
 });

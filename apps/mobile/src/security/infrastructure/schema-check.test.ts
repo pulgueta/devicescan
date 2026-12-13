@@ -6,10 +6,10 @@ import { bunSqlDatabase } from "@/shared/test-support/bun-sql-database";
 import { checkSchema } from "./schema-check";
 
 describe("checkSchema", () => {
-  test("stores a document, 2 pages and 3 events with schema version 1", async () => {
+  test("stores a document, 2 pages and 3 events with schema version 2", async () => {
     expect(await checkSchema(bunSqlDatabase())).toEqual({
       pass: true,
-      value: "Version 1, 2 pages in order, 3 events in order, route check-route",
+      value: "Version 2, 2 pages in order, 3 events in order, route check-route",
     });
   });
 
@@ -22,7 +22,7 @@ describe("checkSchema", () => {
     expect(await checkSchema(db)).toEqual({
       pass: false,
       value:
-        "Version 1, 2 pages in order, 3 events in order, route check-route, recursive triggers off",
+        "Version 2, 2 pages in order, 3 events in order, route check-route, recursive triggers off",
     });
   });
 
@@ -34,7 +34,7 @@ describe("checkSchema", () => {
     expect(await checkSchema(db)).toEqual({
       pass: false,
       value:
-        "Version 1, 2 pages in order, 3 events in order, route check-route, update not refused",
+        "Version 2, 2 pages in order, 3 events in order, route check-route, update not refused",
     });
   });
 

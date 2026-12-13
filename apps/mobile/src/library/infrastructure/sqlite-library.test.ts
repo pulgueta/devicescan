@@ -4,7 +4,7 @@ import { migrate } from "@/shared/infrastructure/migrations";
 import { inTransaction } from "@/shared/infrastructure/sql-transaction";
 import { bunSqlDatabase } from "@/shared/test-support/bun-sql-database";
 
-import type { NewDocument } from "../application/ports";
+import type { Draft, NewDocument } from "../application/ports";
 import type { DocumentEvent } from "../domain/document-event";
 import type { Page } from "../domain/page";
 import { sqliteDocumentEventLog, sqliteDocumentRepository } from "./sqlite-library";
@@ -422,5 +422,192 @@ describe("foreign key rules", () => {
 
     expect(error).toContain("FOREIGN KEY");
     expect((await documents.findById("bill"))?.routeId).toBe("paperless");
+  });
+});
+
+/** The position and the source of each page of a document, in their order. */
+const positions = (documentId: string) =>
+  db.getAllAsync<{ id: string; position: number; source: string | null }>(
+    "SELECT id, position, source FROM pages WHERE document_id = ? ORDER BY position",
+    [documentId],
+  );
+
+describe("SQLite draft store", () => {
+  const scan: NewDocument = {
+    id: "draft",
+    title: "Scan 1 Dec 2026, 14:02",
+    docType: "other",
+    createdAt: at(2),
+  };
+
+  /** The three events of a save, as the batch use case makes them. */
+  const saveEvents = (
+    documentId: string,
+    pageCount: number,
+  ): [DocumentEvent, ...DocumentEvent[]] => [
+    { kind: "captured", documentId, occurredAt: at(2), pageCount, source: "import" },
+    { kind: "processed", documentId, occurredAt: at(9), shadowsRemoved: false },
+    { kind: "encrypted", documentId, occurredAt: at(9) },
+  ];
+
+  test("gives no draft when no batch is open", async () => {
+    expect(await documents.findDraft()).toBeNull();
+  });
+
+  test("makes the draft with its first page and no event, and the list, the search and the document screen do not show it", async () => {
+    await documents.create(bill, [page("b1")], [captured("bill", 1)]);
+
+    await documents.createDraft(scan, page("d1"), "camera");
+
+    expect(await documents.findDraft()).toEqual({
+      id: "draft",
+      createdAt: at(2),
+      pages: [{ ...page("d1"), source: "camera" }],
+    });
+    expect(await log.eventsFor("draft")).toEqual([]);
+    expect((await documents.list()).map((document) => document.id)).toEqual(["bill"]);
+    expect(await documents.findById("draft")).toBeNull();
+  });
+
+  test("refuses a second draft and keeps the first", async () => {
+    await documents.createDraft(scan, page("d1"), "camera");
+
+    const error = await failure(
+      documents.createDraft({ ...scan, id: "second" }, page("s1"), "camera"),
+    );
+
+    expect(error).toContain("UNIQUE");
+    expect((await documents.findDraft())?.id).toBe("draft");
+    expect(await positions("second")).toEqual([]);
+  });
+
+  test("adds each next page at the next position, with its source", async () => {
+    await documents.createDraft(scan, page("d1"), "camera");
+
+    await documents.addDraftPage("draft", page("d2"), "import");
+    await documents.addDraftPage("draft", page("d3"), "camera");
+
+    expect(await positions("draft")).toEqual([
+      { id: "d1", position: 0, source: "camera" },
+      { id: "d2", position: 1, source: "import" },
+      { id: "d3", position: 2, source: "camera" },
+    ]);
+    expect((await documents.findDraft())?.pages.map((draftPage) => draftPage.source)).toEqual([
+      "camera",
+      "import",
+      "camera",
+    ]);
+  });
+
+  test("refuses a page for a document that is not the draft", async () => {
+    await documents.create(bill, [page("b1")], [captured("bill", 1)]);
+
+    const error = await failure(documents.addDraftPage("bill", page("b2"), "camera"));
+
+    expect(error).toContain("The document bill is not the open batch.");
+    expect(await documents.pagesOf("bill")).toEqual([page("b1")]);
+  });
+
+  test("saves the draft in one transaction: it clears the draft flag and appends the three events", async () => {
+    await documents.createDraft(scan, page("d1"), "import");
+    await documents.addDraftPage("draft", page("d2"), "import");
+
+    await documents.saveDraft("draft", () => saveEvents("draft", 2));
+
+    expect(await documents.findDraft()).toBeNull();
+    expect(await documents.findById("draft")).toEqual({
+      ...scan,
+      pageCount: 2,
+      routeId: null,
+      firstPageFile: "d1.page",
+    });
+    expect(await log.eventsFor("draft")).toEqual([...saveEvents("draft", 2)]);
+  });
+
+  test("saves nothing when an event fails", async () => {
+    await documents.createDraft(scan, page("d1"), "camera");
+
+    const error = await failure(
+      documents.saveDraft("draft", () => [captured("draft", 1), exported("draft", "unknown", 3)]),
+    );
+
+    expect(error).toContain("FOREIGN KEY");
+    expect((await documents.findDraft())?.id).toBe("draft");
+    expect(await documents.findById("draft")).toBeNull();
+    expect(await log.eventsFor("draft")).toEqual([]);
+  });
+
+  test("refuses to save a document that is not the draft, or an event of another document", async () => {
+    await documents.create(bill, [page("b1")], [captured("bill", 1)]);
+    await documents.createDraft(scan, page("d1"), "camera");
+
+    expect(await failure(documents.saveDraft("bill", () => saveEvents("bill", 1)))).toContain(
+      "The document bill is not the open batch.",
+    );
+    expect(await failure(documents.saveDraft("draft", () => saveEvents("bill", 1)))).toContain(
+      "The event is for the document bill, not for the document draft.",
+    );
+    expect(await log.eventsFor("bill")).toEqual([captured("bill", 1)]);
+    expect((await documents.findDraft())?.id).toBe("draft");
+  });
+
+  test("makes the events from the pages that the save transaction reads, also from a page that the caller did not read", async () => {
+    await documents.createDraft(scan, page("d1"), "import");
+    const read = await documents.findDraft();
+    await documents.addDraftPage("draft", page("d2"), "camera");
+    const given: Draft[] = [];
+
+    await documents.saveDraft("draft", (draft) => {
+      given.push(draft);
+      return [
+        {
+          kind: "captured",
+          documentId: "draft",
+          occurredAt: draft.createdAt,
+          pageCount: draft.pages.length,
+          source: draft.pages.at(-1)?.source ?? "import",
+        },
+      ];
+    });
+
+    expect(read?.pages).toHaveLength(1);
+    expect(given.map((draft) => draft.pages.map((draftPage) => draftPage.id))).toEqual([
+      ["d1", "d2"],
+    ]);
+    expect(await log.eventsFor("draft")).toEqual([
+      { kind: "captured", documentId: "draft", occurredAt: at(2), pageCount: 2, source: "camera" },
+    ]);
+  });
+
+  test("gives back the files of the pages that the discard removed, and nothing for a document that is not the draft", async () => {
+    await documents.create(bill, [page("b1")], [captured("bill", 1)]);
+    await documents.createDraft(scan, page("d1"), "camera");
+    await documents.addDraftPage("draft", page("d2", { originalFile: null }), "camera");
+
+    expect(await documents.discardDraft("bill")).toEqual([]);
+    expect(await documents.pagesOf("bill")).toEqual([page("b1")]);
+    expect(await documents.discardDraft("draft")).toEqual([
+      { imageFile: "d1.page", originalFile: "d1.original" },
+      { imageFile: "d2.page", originalFile: null },
+    ]);
+    expect(await documents.discardDraft("draft")).toEqual([]);
+  });
+
+  test("discards the draft and its pages, and nothing else", async () => {
+    await documents.create(bill, [page("b1")], [captured("bill", 1)]);
+    await documents.createDraft(scan, page("d1"), "camera");
+    await documents.addDraftPage("draft", page("d2"), "camera");
+
+    await documents.discardDraft("draft");
+    // A saved document is never discarded.
+    await documents.discardDraft("bill");
+
+    expect(await documents.findDraft()).toBeNull();
+    expect(await positions("draft")).toEqual([]);
+    expect(await documents.pagesOf("bill")).toEqual([page("b1")]);
+    expect(await log.eventsFor("bill")).toEqual([captured("bill", 1)]);
+    // The next batch can start.
+    await documents.createDraft({ ...scan, id: "next" }, page("n1"), "camera");
+    expect((await documents.findDraft())?.id).toBe("next");
   });
 });

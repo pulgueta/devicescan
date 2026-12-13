@@ -5,6 +5,9 @@ import type {
   DocumentEventLog,
   DocumentRepository,
   DocumentStore,
+  Draft,
+  DraftPageFiles,
+  DraftStore,
   EventRecorder,
 } from "../application/ports";
 import type { DocType, Document } from "../domain/document";
@@ -38,6 +41,8 @@ type PageRow = {
   height: number;
 };
 
+type DraftPageRow = PageRow & { source: string | null };
+
 type EventRow = {
   document_id: string;
   kind: string;
@@ -45,12 +50,16 @@ type EventRow = {
   payload_json: string;
 };
 
+// A draft (the open batch) is not in the Library list, the search or the document screen.
 const SELECT_DOCUMENTS = `
   SELECT id, title, doc_type, created_at, route_id,
     (SELECT count(*) FROM pages WHERE pages.document_id = documents.id) AS page_count,
     (SELECT image_file FROM pages WHERE pages.document_id = documents.id
       ORDER BY position LIMIT 1) AS first_page_file
-  FROM documents`;
+  FROM documents WHERE is_draft = 0`;
+
+const PAGE_COLUMNS = `id, image_file, original_file, filter, filter_intensity, remove_shadows,
+  crop_quad, rotation, width, height`;
 
 // The tables have no CHECK constraint for these names. Thus the read checks each value.
 const DOC_TYPES: Record<DocType, true> = { receipt: true, letter: true, id: true, other: true };
@@ -155,6 +164,21 @@ function toPage(row: PageRow): Page {
   };
 }
 
+/** The values of the columns of a page after `id`, `document_id` and `position`. */
+function pageValues(page: Page) {
+  return [
+    page.imageFile,
+    page.originalFile,
+    page.filter,
+    page.filterIntensity,
+    page.removeShadows ? 1 : 0,
+    cropQuadJson(page),
+    page.rotation,
+    page.width,
+    page.height,
+  ];
+}
+
 /** The data of an event without the fields that have their own column. */
 function payloadJson(event: DocumentEvent): string {
   const { kind: _kind, documentId: _documentId, occurredAt: _occurredAt, ...payload } = event;
@@ -208,6 +232,60 @@ function toEvent(row: EventRow): DocumentEvent {
   }
 }
 
+/** Fails when an event is not for the document. */
+function checkEventsAreFor(documentId: string, events: readonly DocumentEvent[]) {
+  const other = events.find((event) => event.documentId !== documentId);
+  if (other !== undefined) {
+    throw new Error(
+      `The event is for the document ${other.documentId}, not for the document ${documentId}.`,
+    );
+  }
+}
+
+/** Fails when the document is not the draft. */
+async function checkIsDraft(tx: SqlStatements, documentId: string) {
+  const row = await tx.getFirstAsync("SELECT 1 FROM documents WHERE id = ? AND is_draft = 1", [
+    documentId,
+  ]);
+  if (row === null) throw new Error(`The document ${documentId} is not the open batch.`);
+}
+
+/**
+ * Reads the draft with its pages in their order, or `null` when no draft exists. With
+ * `documentId`, gives `null` also when that document is not the draft.
+ */
+async function readDraft(tx: SqlStatements, documentId?: string): Promise<Draft | null> {
+  const draft = await tx.getFirstAsync<{ id: string; created_at: number }>(
+    "SELECT id, created_at FROM documents WHERE is_draft = 1",
+    [],
+  );
+  if (draft === null || (documentId !== undefined && draft.id !== documentId)) return null;
+  const pages = await tx.getAllAsync<DraftPageRow>(
+    `SELECT ${PAGE_COLUMNS}, source FROM pages WHERE document_id = ? ORDER BY position`,
+    [draft.id],
+  );
+  return {
+    id: draft.id,
+    createdAt: new Date(draft.created_at),
+    pages: pages.map((row) => {
+      // A page with no source is from the camera, as an event with no source.
+      if (row.source !== null && !isCaptureSource(row.source)) {
+        throw invalid("pages.source", row.source);
+      }
+      return Object.assign(toPage(row), { source: row.source ?? "camera" });
+    }),
+  };
+}
+
+/** Appends the events in their order. */
+async function insertEvents(tx: SqlStatements, events: readonly DocumentEvent[]) {
+  // Each event must wait for the event before it, so that the order of append is kept.
+  await events.reduce(async (previous, event) => {
+    await previous;
+    await insertEvent(tx, event);
+  }, Promise.resolve());
+}
+
 /** Appends an event. An `exported` event also sets the route of its document. */
 async function insertEvent(tx: SqlStatements, event: DocumentEvent): Promise<void> {
   await tx.runAsync(
@@ -222,7 +300,9 @@ async function insertEvent(tx: SqlStatements, event: DocumentEvent): Promise<voi
   }
 }
 
-export function sqliteDocumentRepository(db: SqlDatabase): DocumentRepository & DocumentStore {
+export function sqliteDocumentRepository(
+  db: SqlDatabase,
+): DocumentRepository & DocumentStore & DraftStore {
   return {
     list: async () =>
       (
@@ -233,19 +313,14 @@ export function sqliteDocumentRepository(db: SqlDatabase): DocumentRepository & 
 
     findById: async (id) => {
       const row = await inQueue(db, (connection) =>
-        connection.getFirstAsync<DocumentRow>(`${SELECT_DOCUMENTS} WHERE id = ?`, [id]),
+        connection.getFirstAsync<DocumentRow>(`${SELECT_DOCUMENTS} AND id = ?`, [id]),
       );
       return row === null ? null : toDocument(row);
     },
 
     create: (document, pages, events) =>
       inTransaction(db, async (tx) => {
-        const other = events.find((event) => event.documentId !== document.id);
-        if (other !== undefined) {
-          throw new Error(
-            `The event is for the document ${other.documentId}, not for the document ${document.id}.`,
-          );
-        }
+        checkEventsAreFor(document.id, events);
         await tx.runAsync(
           "INSERT INTO documents (id, title, doc_type, created_at) VALUES (?, ?, ?, ?)",
           [document.id, document.title, document.docType, document.createdAt.getTime()],
@@ -260,36 +335,78 @@ export function sqliteDocumentRepository(db: SqlDatabase): DocumentRepository & 
               page.id,
               document.id,
               position,
-              page.imageFile,
-              page.originalFile,
-              page.filter,
-              page.filterIntensity,
-              page.removeShadows ? 1 : 0,
-              cropQuadJson(page),
-              page.rotation,
-              page.width,
-              page.height,
+              ...pageValues(page),
             ]),
           );
         }
-        // Each event must wait for the event before it, so that the order of append is kept.
-        await events.reduce(async (previous, event) => {
-          await previous;
-          await insertEvent(tx, event);
-        }, Promise.resolve());
+        await insertEvents(tx, events);
       }),
 
     pagesOf: async (documentId) =>
       (
         await inQueue(db, (connection) =>
           connection.getAllAsync<PageRow>(
-            `SELECT id, image_file, original_file, filter, filter_intensity, remove_shadows,
-              crop_quad, rotation, width, height
-            FROM pages WHERE document_id = ? ORDER BY position`,
+            `SELECT ${PAGE_COLUMNS} FROM pages WHERE document_id = ? ORDER BY position`,
             [documentId],
           ),
         )
       ).map(toPage),
+
+    findDraft: () => inQueue(db, (connection) => readDraft(connection)),
+
+    createDraft: (document, page, source) =>
+      inTransaction(db, async (tx) => {
+        // The unique index refuses a second draft.
+        await tx.runAsync(
+          "INSERT INTO documents (id, title, doc_type, created_at, is_draft) VALUES (?, ?, ?, ?, 1)",
+          [document.id, document.title, document.docType, document.createdAt.getTime()],
+        );
+        await tx.runAsync(
+          `INSERT INTO pages (id, document_id, position, image_file, original_file, filter,
+            filter_intensity, remove_shadows, crop_quad, rotation, width, height, source)
+          VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [page.id, document.id, ...pageValues(page), source],
+        );
+      }),
+
+    addDraftPage: (documentId, page, source) =>
+      inTransaction(db, async (tx) => {
+        await checkIsDraft(tx, documentId);
+        await tx.runAsync(
+          `INSERT INTO pages (id, document_id, position, image_file, original_file, filter,
+            filter_intensity, remove_shadows, crop_quad, rotation, width, height, source)
+          VALUES (?, ?, (SELECT coalesce(max(position), -1) + 1 FROM pages WHERE document_id = ?),
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [page.id, documentId, documentId, ...pageValues(page), source],
+        );
+      }),
+
+    // The events come from the draft that this transaction reads, not from a read before it.
+    saveDraft: (documentId, eventsFor) =>
+      inTransaction(db, async (tx) => {
+        const draft = await readDraft(tx, documentId);
+        if (draft === null) throw new Error(`The document ${documentId} is not the open batch.`);
+        const events = eventsFor(draft);
+        checkEventsAreFor(documentId, events);
+        await tx.runAsync("UPDATE documents SET is_draft = 0 WHERE id = ?", [documentId]);
+        await insertEvents(tx, events);
+      }),
+
+    // The read and the delete are in one transaction: the names are those of the removed rows. The
+    // cascade removes the pages. A draft has no events.
+    discardDraft: async (documentId) => {
+      let files: DraftPageFiles[] = [];
+      await inTransaction(db, async (tx) => {
+        files = await tx.getAllAsync<{ imageFile: string; originalFile: string | null }>(
+          `SELECT image_file AS imageFile, original_file AS originalFile FROM pages
+          WHERE document_id = (SELECT id FROM documents WHERE id = ? AND is_draft = 1)
+          ORDER BY position`,
+          [documentId],
+        );
+        await tx.runAsync("DELETE FROM documents WHERE id = ? AND is_draft = 1", [documentId]);
+      });
+      return files;
+    },
   };
 }
 
