@@ -74,6 +74,7 @@ The parent asks one question at a time. The numbers continue from M0.
 | Q15 | What does "imported PDF pages keep their resolution" mean? | T16 | Each PDF page is drawn at 300 dpi (A4 is approximately 2480 x 3508 pixels) with the system PDF code, with no crop and no filter. Answered 2026-12-09. |
 | Q16 | What does the closing line of the routing slip say after a share-sheet export? (The app does not know where a share goes.) | T12 | Say what the app can prove. Step: "Shared through the share sheet". Closing line: "The app gave this scan to the share sheet. It does not know where the scan went after that." Answered 2026-12-09. |
 | Q18 | Which value does auto-capture start with in a new installation? | T7b | On. The scan screen has a switch and the app keeps the setting. Answered 2026-12-11. |
+| Q19 | What does the camera do after it takes a page? (The spec names a "batch/single mode" control but does not say how it works.) | T8 | Batch at the start. The camera stays open after each page and shows the pages in a strip. "Done" opens the review screen. A switch changes to single mode (one page, then the review screen). The app keeps the setting. Answered 2026-12-12. |
 
 ## Tasks
 
@@ -85,8 +86,8 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T6 Camera spike, then the capture screen: preview, shutter, torch, `check:apk`. Depends on T3, Q14. Route: one writer. No test first for the native and visual part (exception recorded here). Device check.
 - [x] T7a Live outline at 15 fps or more: the frame path, the outline on the camera view, Vision on iOS for frames. Depends on T5, T6. Route: one writer. Test first: the frame mapping and the hold rule. Device check.
 - [x] T7b Auto-capture with a stability rule, the kept switch; spoken state for the screen reader. Depends on T7a, Q18. Route: one writer. Test first: the stability rule. Device check.
-- [ ] T7c Apple Vision on iOS for the still photo, with a confidence limit for frames and photos; the iOS accuracy figure. Depends on T7a. Route: one writer. Test first: the choice between a Vision result and "no outline". Device check needs a physical iPhone.
-- [ ] T8 Batch and review: thumbnail strip, retake, rotate, delete with undo, reorder; the interrupted batch is kept. Depends on T7. Route: one writer. Test first: the batch reducer. Device check.
+- [x] T7c Apple Vision on iOS for the still photo, with a confidence limit for frames and photos; the iOS accuracy figure. Depends on T7a. Route: one writer. Test first: the choice between a Vision result and "no outline". Device check needs a physical iPhone.
+- [ ] T8 Batch and review: thumbnail strip, retake, rotate, delete with undo, reorder; the batch and single mode switch (Q19); the interrupted batch is kept. Depends on T7, Q19. Route: one writer. Test first: the batch reducer. Device check.
 - [ ] T9 Manual crop with magnifier, snap, and an adjustable value for the screen reader (F05). Depends on T8. Route: one writer. Test first: snap mathematics. Device check with VoiceOver and TalkBack.
 - [ ] T10 Filters (F03, F36) with intensity for each page; render again from the original (F35). Depends on T4, T8. Route: one writer. Test first: the 10-edit quality test. Device check (500 ms).
 - [ ] T11 PDF writer and export (F08): sizes, quality, target size, JPEG and PNG. Depends on T4. Route: one writer. Test first. Device check (10 pages in 5 s).
@@ -373,6 +374,37 @@ Known limits and points for the M1 gate (T18):
 - In a debug build the Expo development button covers the auto-capture switch. This is not in a release build.
 - The emulator camera image file of the device tool holds a test page during the T7 and T8 checks. The device tool writes its checkerboard image again when the emulator starts.
 
+### T7c Apple Vision for the still photo (done 2026-12-12)
+
+Route: one writer (delegated), one independent reviewer (the assessment was high: untracked files), then small corrections by the parent and the parent device check. Trigger: more than 2 non-trivial files, native code. Commits: 6d8650b (`packages/image-pipeline` and the script `accuracy:vision`), faa495b (architecture document).
+
+Result:
+
+- iOS, still photo: `processPhoto` gets an optional segmenter function. On iOS it is Apple Vision `VNDetectDocumentSegmentationRequest` on the same small copy of 384 pixels that the classic detector uses (one decode, as before). `cpp/core` has no Apple code.
+- Choice rule (`cpp/core/choose-outline.{hpp,cpp}`, pure, with host tests): the Vision outline is used when Vision found a document, the confidence is 0.8 or more (`kMinSegmentationConfidence`) and the corners, after a clamp into the photo, make a convex shape. If not, the classic result is used, which can be "no outline". A Vision error also gives the classic result.
+- iOS, camera frames: an outline is shown only at or above the same limit.
+- Android does not change.
+- iOS Simulator: the still photo uses only the classic detector (see the evidence).
+- `bun run accuracy:vision` runs the test set with the same rule and Vision on macOS.
+
+Evidence:
+
+- `bun run test`: 382 + 14 + 41 pass, 0 fail. `test:native` and `test:native:asan` pass. Typecheck, lint and format check pass (parent runs after the corrections).
+- `bun run accuracy:vision`: 82.7 % (12 photos with no outline, 14 wrong outlines, app figure 87.1 %). `bun run accuracy` (classic): 43.6 %, unchanged. Writer, reviewer and parent got the same figures.
+- Limit data (Vision on macOS, 100 photos): Vision gives an outline for each photo, 74 correct. 14 results have a confidence of exactly 0 (6 of them correct) and 51 have 0.99. With no limit the figure is 90.1 % with 26 wrong outlines; at 0.8 it is 82.7 % with 14 wrong; at 0.9 it is 78.3 % with 10 wrong. The limit 0.8 follows the rule "a wrong outline is worse than no outline". The figure is from the same photos that gave the limit.
+- Builds (writer run, before the parent corrections): iOS Release for the simulator, `assembleRelease`, `check:apk` 0 findings (1383 entries, 11185 classes).
+- Review: no blocking defect. 14 of 15 mutations made a test fail. Corrected by the parent: the header comment on a confidence of 0, and a test that holds the limit at 0.8 (it fails when the value is 0.7).
+- iOS Simulator (parent): the app's Vision code, run in the iOS 26.0 and 27.0 simulators on photos that macOS detects correctly with a confidence of 0.99, gave a strip at the bottom of the photo with a confidence of 0.97 and 0.83, and the full photo with a confidence of 0. In the app (signed debug build) the second import of a process gave a page that was cropped to this wrong strip. Thus Vision is off in simulator builds. After the change, the same import gave the page of the classic detector.
+- The Release simulator build with `CODE_SIGNING_ALLOWED=NO` shows "The library did not open." It has no keychain access, so it cannot read the database key. This is a property of that build command; the signed debug build opens the library. Use the signed build for device checks on the simulator.
+
+Known limits and points for the M1 gate (T18):
+
+- REQUIRED: check the Vision path on a physical iPhone (still photo and frames). It is not known if an iPhone gives results as macOS does or as the simulator does. The 82.7 % is a macOS figure.
+- The confidence values on an iPhone can be different from macOS (0 or 0.99 for most photos). Check the limit there.
+- A Vision failure is silent: the photo gets the classic outline and nothing records it.
+- The first Vision call of a process loads the model (about 0.5 s on the Mac). No iPhone time is measured.
+- On the iPhone 18 Pro simulator the device tool cannot press the Scan button by its reference ("covered by another element"); a press at its position works. Check with a screen reader if the Scan button is reachable (T18).
+
 ## Next step
 
-T7c (writer): Apple Vision for the still photo on iOS with a confidence limit. Then T8 (batch and review). No owner question is open for M1 (Q12 to Q16 and Q18 are answered; Q17 is in the M0 document).
+T8 (writer): batch and review with the batch and single mode switch (Q19). No owner question is open for M1 (Q12 to Q16, Q18 and Q19 are answered; Q17 is in the M0 document).
