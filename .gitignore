@@ -9,3 +9,4 @@ expo-env.d.ts
 *.tsbuildinfo
 .DS_Store
 .env*.local
+.atl/
