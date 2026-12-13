@@ -73,6 +73,7 @@ The parent asks one question at a time. The numbers continue from M0.
 | Q14 | Which modes does the camera show in M1? (`DESIGN.md` shows Document, ID card, Book, Receipts; F01 lists no modes.) | T6 | No mode selector. In M1 the camera shows only Document capture. The selector comes in M4, when the other modes work. Answered 2026-12-09. |
 | Q15 | What does "imported PDF pages keep their resolution" mean? | T16 | Each PDF page is drawn at 300 dpi (A4 is approximately 2480 x 3508 pixels) with the system PDF code, with no crop and no filter. Answered 2026-12-09. |
 | Q16 | What does the closing line of the routing slip say after a share-sheet export? (The app does not know where a share goes.) | T12 | Say what the app can prove. Step: "Shared through the share sheet". Closing line: "The app gave this scan to the share sheet. It does not know where the scan went after that." Answered 2026-12-09. |
+| Q18 | Which value does auto-capture start with in a new installation? | T7b | On. The scan screen has a switch and the app keeps the setting. Answered 2026-12-11. |
 
 ## Tasks
 
@@ -83,7 +84,8 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T5 Classic C++ edge detector and the host accuracy harness; the "no outline, show manual crop" flag (F02). Depends on T4, Q13. Route: one writer. Test first: synthetic quadrilaterals.
 - [x] T6 Camera spike, then the capture screen: preview, shutter, torch, `check:apk`. Depends on T3, Q14. Route: one writer. No test first for the native and visual part (exception recorded here). Device check.
 - [x] T7a Live outline at 15 fps or more: the frame path, the outline on the camera view, Vision on iOS for frames. Depends on T5, T6. Route: one writer. Test first: the frame mapping and the hold rule. Device check.
-- [ ] T7b Auto-capture with a stability rule, the kept switch; Vision on iOS for the still photo; spoken state for the screen reader. Depends on T7a. Route: one writer. Test first: the stability rule. Device check.
+- [x] T7b Auto-capture with a stability rule, the kept switch; spoken state for the screen reader. Depends on T7a, Q18. Route: one writer. Test first: the stability rule. Device check.
+- [ ] T7c Apple Vision on iOS for the still photo, with a confidence limit for frames and photos; the iOS accuracy figure. Depends on T7a. Route: one writer. Test first: the choice between a Vision result and "no outline". Device check needs a physical iPhone.
 - [ ] T8 Batch and review: thumbnail strip, retake, rotate, delete with undo, reorder; the interrupted batch is kept. Depends on T7. Route: one writer. Test first: the batch reducer. Device check.
 - [ ] T9 Manual crop with magnifier, snap, and an adjustable value for the screen reader (F05). Depends on T8. Route: one writer. Test first: snap mathematics. Device check with VoiceOver and TalkBack.
 - [ ] T10 Filters (F03, F36) with intensity for each page; render again from the original (F35). Depends on T4, T8. Route: one writer. Test first: the 10-edit quality test. Device check (500 ms).
@@ -341,6 +343,36 @@ Known limits and points for the M1 gate (T18):
 - On Android the Y plane can be limited range (16 to 235). The detector thresholds are relative, so no correction was made.
 - The emulator test page comes from a replaced camera image file of the device tool (`~/.cache/serve-emu/camera/emulator-5554-back.png`, 1280 x 960; the emulator shows its left 720 x 960 part upright). Put the original checkerboard image back after the T7 checks.
 
+### T7b Auto-capture (done 2026-12-12)
+
+Route: one writer (delegated), one independent reviewer (the assessment was high), one writer for the corrections, then the parent spot check and device check. Trigger: more than 2 non-trivial files, native and application code. "Apple Vision for the still photo" was not in the T7b work; it is the new task T7c. Commits: 7932b77 (sharpness of a camera frame in `packages/image-pipeline`), 66ee94f (settings kept in the database), 6b69f36 (capture: auto-capture, guidance, speech), ffbdd56 (architecture document).
+
+Result:
+
+- Sharpness: for each frame the native code gives one figure for the pixels in the outline (sum of the Laplacian divided by the sum of the gradient, on edge pixels). A corner that is not a finite number gives "no outline".
+- Rule (`steady-page.ts`): the page fills 20 % or more of the visible area, each corner is 2 % or more away from the visible edge, the corners move less than 2 % for 800 ms, and the sharpness is 0.25 or more and 80 % or more of the best value of the stable time. Then the app takes one photo.
+- After a photo, auto-capture arms again only when the page is absent for 500 ms without a break or the outline moves more than 10 % (`auto-capture.ts`). No automatic photo while the screen is hidden, the app is in the background or a page job runs.
+- Switch on the scan screen, kept in the `settings` table (key `capture.autoCapture`). A new installation starts with auto-capture on (Q18).
+- Guidance on the screen and for the screen reader: "Move closer", "Move back", "Move left", "Move right", "Move up", "Move down", "Hold still", then "Page captured." A text is spoken after it stays for 700 ms, at most one each 2500 ms, in the announcement queue. The page edge is 6 px wide during the stable time.
+
+Evidence:
+
+- `bun run test`: 382 + 14 + 41 pass, 0 fail (parent run after the corrections). Typecheck and lint: 0 findings (parent run). `test:native` and `test:native:asan` pass, `accuracy` is unchanged (43.6 %), format check passes, iOS Release build for the simulator succeeds after the last native edit (writer runs).
+- Builds before the correction pass (writer run): `assembleRelease` successful, `check:apk` 0 findings (1383 entries, 11185 classes). No Android release build after the corrections: the corrections did not change Android native behaviour.
+- Review: no blocking defect; 6 points to correct and notes. Corrected (C1 to C9): corners that are not finite numbers, a test that the sharpness reads the correct region after each turn, a test with real values for a page that the view cuts, the re-arm rule for a continuous absence, the reference outline kept when the job start and the detection stop come in a different order, no automatic photo when the screen is not active, the announcement queue (React Native 0.88.1: iOS uses the queue option; Android ignores the option), and two texts in `ARCHITECTURE.md`. Each new test failed with a mutation of the code or failed before the change.
+- Device-found defect D1: the page area was compared with the full frame, and the full-screen view shows only a part of the frame. A page of a third of the screen got "Move closer" and no photo. Corrected: the area is compared with the visible area.
+- Android Emulator (debug build, drawn test pages as the camera image): 30 outlines per second, detection median 1.2 ms, sharpness 1.00 for the drawn page. A page that fits: "Hold still" for about 0.75 s, then one automatic photo and one document. Switch off: no photo in 9 s, and the switch stays off after an app restart. Switch on again: a photo. After the corrections: the page of a third of the screen gives an automatic photo (document "Scan 12 Dec 2026, 21:41"). The installed debug app had the native code from before the correction pass; the corrected JavaScript came from Metro.
+
+Known limits and points for the M1 gate (T18):
+
+- The limits (800 ms, 2 %, 20 %, 0.25, 80 %) come from an emulator with a drawn page. Adjust them on physical phones with paper pages and hand movement.
+- When the scan screen opens again with the same page in view, auto-capture takes the same page again. T8 (batch) must decide the rule for this.
+- The guidance text can lie over the bottom edge of a large page.
+- Not checked on a device: iOS (live outline, Vision corners, the VoiceOver queue), TalkBack speech, the torch, the re-arm after a cancelled import. On Android the announcements have no queue, so a new text can stop the text before it.
+- "Page captured." and "Making your page…" are two announcements; one announcement can be better with a screen reader.
+- In a debug build the Expo development button covers the auto-capture switch. This is not in a release build.
+- The emulator camera image file of the device tool holds a test page during the T7 and T8 checks. The device tool writes its checkerboard image again when the emulator starts.
+
 ## Next step
 
-T7b (writer): auto-capture with a stability rule (stable and sharp), the kept switch, spoken state for the screen reader, Apple Vision for the still photo on iOS with a confidence limit. No owner question is open for M1 (Q12 to Q16 are answered).
+T7c (writer): Apple Vision for the still photo on iOS with a confidence limit. Then T8 (batch and review). No owner question is open for M1 (Q12 to Q16 and Q18 are answered; Q17 is in the M0 document).
