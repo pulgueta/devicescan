@@ -75,12 +75,15 @@ struct FrameDetection {
   int uprightHeight = 0;
 };
 
-// Finds the outline of a page in a camera frame. It makes an upright gray copy of the frame (no
-// color image and no decode), then does the same steps as detectPage(const Image&): for the same gray
-// pixels, the result is the same as for an upright photo with these pixels.
 // Throws std::invalid_argument when `pixels` is null or `byteCount` is 0, when the width or the height
 // is less than 1 or the frame has more than kMaxPixels pixels, when `rowStride` is less than the
 // width, when `byteCount` is too small for the rows, or when `rotation` is not 0, 90, 180 or 270.
+void checkGrayFrame(const GrayFrame& frame);
+
+// Finds the outline of a page in a camera frame. It makes an upright gray copy of the frame (no
+// color image and no decode), then does the same steps as detectPage(const Image&): for the same gray
+// pixels, the result is the same as for an upright photo with these pixels.
+// Throws std::invalid_argument as checkGrayFrame does.
 FrameDetection detectFrame(const GrayFrame& frame);
 
 // Finds the outline of a page in an upright photo from loadPhoto (for example with a maximum edge

@@ -10,6 +10,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -26,6 +27,7 @@
 #include "core/photo.hpp"
 #include "core/process.hpp"
 #include "core/resize.hpp"
+#include "core/sharpness.hpp"
 #include "core/test-photo.hpp"
 // Only the declarations. codec.cpp has the implementation. The tests use the encoder directly to
 // make test files, so that the test files do not depend on the code under test.
@@ -473,6 +475,56 @@ static TestFrame frameOf(const Image& upright, int rotation, int padding) {
   }
   t.frame = GrayFrame{t.bytes.data(), t.bytes.size(), width, height, stride, rotation};
   return t;
+}
+
+// A box blur with a radius of `radius` pixels (a square of 2 x radius + 1 pixels), on the three
+// channels. At the image border, the square has only the pixels in the image.
+static Image boxBlurred(const Image& image, int radius) {
+  Image out = makeImage(image.width, image.height);
+  for (int y = 0; y < image.height; y++) {
+    for (int x = 0; x < image.width; x++) {
+      for (int c = 0; c < 3; c++) {
+        int sum = 0, count = 0;
+        for (int dy = -radius; dy <= radius; dy++) {
+          for (int dx = -radius; dx <= radius; dx++) {
+            int sx = x + dx, sy = y + dy;
+            if (sx < 0 || sy < 0 || sx >= image.width || sy >= image.height) continue;
+            sum += image.row(sy)[sx * 3 + c];
+            count++;
+          }
+        }
+        out.row(y)[x * 3 + c] = static_cast<uint8_t>((sum + count / 2) / count);
+      }
+    }
+  }
+  return out;
+}
+
+// The corners from pixels of an upright image of `width` x `height` to the parts from 0 to 1.
+static Quad normalizedQuad(const Quad& q, int width, int height) {
+  auto n = [&](Point p) { return Point{p.x / width, p.y / height}; };
+  return {n(q.topLeft), n(q.topRight), n(q.bottomRight), n(q.bottomLeft)};
+}
+
+// A page with text on a darker background, with the noise of a camera, and the same gray value in
+// the three channels.
+static Image pageScene(int width, int height, const Quad& page, uint32_t seed) {
+  Image image = sceneImage(width, height, page, 225, 70);
+  addText(image, page);
+  addNoise(image, 4, seed);
+  for (int y = 0; y < image.height; y++) {
+    for (int x = 0; x < image.width; x++) std::memset(pixel(image, x, y), pixel(image, x, y)[0], 3);
+  }
+  return image;
+}
+
+// Each pixel of `image` becomes a square of `factor` x `factor` pixels.
+static Image enlarged(const Image& image, int factor) {
+  Image out = makeImage(image.width * factor, image.height * factor);
+  for (int y = 0; y < out.height; y++) {
+    for (int x = 0; x < out.width; x++) std::memcpy(pixel(out, x, y), image.row(y / factor) + (x / factor) * 3, 3);
+  }
+  return out;
 }
 
 static bool sameDetection(const Detection& a, const Detection& b) {
@@ -1825,6 +1877,197 @@ int main() {
     auto start = std::chrono::steady_clock::now();
     for (int i = 0; i < 20; i++) detectFrame(t.frame);
     std::printf("  info: 20 frame detections on 640 x 480 pixels: %lld ms\n", msSince(start));
+  });
+
+  // The sharpness figure of the page in a camera frame (sharpness.hpp).
+
+  test("the sharpness figure of a sharp page is clearly higher than of the blurred page", [] {
+    Quad page{{130, 70}, {500, 95}, {540, 420}, {100, 400}};
+    Image sharp = pageScene(640, 480, page, 31);
+    Quad corners = normalizedQuad(page, 640, 480);
+    for (int rotation : {0, 90, 180, 270}) {
+      double s = frameSharpness(frameOf(sharp, rotation, 0).frame, corners);
+      double b1 = frameSharpness(frameOf(boxBlurred(sharp, 1), rotation, 0).frame, corners);
+      double b2 = frameSharpness(frameOf(boxBlurred(sharp, 2), rotation, 0).frame, corners);
+      std::printf("  info: rotation %d: sharp %.3f, blur radius 1 %.3f, blur radius 2 %.3f\n", rotation, s, b1, b2);
+      CHECK(s > 0.3);
+      CHECK(s > 1.5 * b1);
+      CHECK(b1 > b2);
+      CHECK(b2 > 0);
+    }
+  });
+
+  test("the sharpness figure does not change with the turn of the frame or the row padding", [] {
+    Quad page{{130, 70}, {500, 95}, {540, 420}, {100, 400}};
+    Image upright = pageScene(640, 480, page, 32);
+    Quad corners = normalizedQuad(page, 640, 480);
+    double upright0 = frameSharpness(frameOf(upright, 0, 0).frame, corners);
+    for (int rotation : {0, 90, 180, 270}) {
+      TestFrame plain = frameOf(upright, rotation, 0);
+      TestFrame padded = frameOf(upright, rotation, 48);
+      double a = frameSharpness(plain.frame, corners);
+      // The padding bytes have random values: when the function read them, the figure would change.
+      CHECK(a == frameSharpness(padded.frame, corners));
+      CHECK(std::abs(a - upright0) < 0.1 * upright0);
+    }
+  });
+
+  test("the sharpness figure reads only the area in the outline", [] {
+    // A blurred page on a background with sharp noise.
+    Quad page{{160, 120}, {480, 120}, {480, 360}, {160, 360}};
+    Image image = boxBlurred(pageScene(640, 480, page, 33), 2);
+    Random random{34};
+    for (int y = 0; y < 480; y++) {
+      for (int x = 0; x < 640; x++) {
+        if (x >= 150 && x < 490 && y >= 110 && y < 370) continue;
+        std::memset(pixel(image, x, y), random.between(0, 1) == 0 ? 20 : 235, 3);
+      }
+    }
+    Quad inner{{170, 130}, {470, 130}, {470, 350}, {170, 350}};
+    double inPage = frameSharpness(frameOf(image, 0, 0).frame, normalizedQuad(inner, 640, 480));
+    double all = frameSharpness(frameOf(image, 0, 0).frame, Quad{{0, 0}, {1, 0}, {1, 1}, {0, 1}});
+    std::printf("  info: blurred page %.3f, full frame with sharp noise %.3f\n", inPage, all);
+    CHECK(all > 1.5 * inPage);
+  });
+
+  test("the sharpness figure reads the correct region of the frame after each turn", [] {
+    // Sharp detail only in the upright top-left part; the other parts are flat gray. A wrong turn of
+    // the corners reads a different part of the memory: then the page gives about 0.
+    Quad page{{30, 25}, {290, 30}, {285, 215}, {25, 210}};
+    Image scene = pageScene(640, 480, page, 41);
+    for (int y = 0; y < 480; y++) {
+      for (int x = 0; x < 640; x++) {
+        if (x >= 320 || y >= 240) std::memset(pixel(scene, x, y), 128, 3);
+      }
+    }
+    Quad corners = normalizedQuad(page, 640, 480);
+    Quad flat = normalizedQuad(Quad{{360, 270}, {610, 270}, {610, 450}, {360, 450}}, 640, 480);
+    for (int rotation : {0, 90, 180, 270}) {
+      TestFrame t = frameOf(scene, rotation, 16);
+      double detail = frameSharpness(t.frame, corners);
+      double none = frameSharpness(t.frame, flat);
+      std::printf("  info: rotation %d: top-left page %.3f, flat bottom-right %.3f\n", rotation, detail, none);
+      CHECK(detail > 0.3);
+      CHECK(none < 0.01);
+    }
+  });
+
+  test("the sharpness figure does not depend much on the page size or the frame size", [] {
+    Quad large{{60, 40}, {580, 40}, {580, 440}, {60, 440}};
+    Quad small{{220, 160}, {420, 160}, {420, 320}, {220, 320}};
+    double l = frameSharpness(frameOf(pageScene(640, 480, large, 35), 90, 0).frame, normalizedQuad(large, 640, 480));
+    double s = frameSharpness(frameOf(pageScene(640, 480, small, 36), 90, 0).frame, normalizedQuad(small, 640, 480));
+    std::printf("  info: large page %.3f, small page %.3f\n", l, s);
+    CHECK(std::abs(l - s) < 0.2 * l);
+    // The same scene in a frame of 1920 x 1440 pixels (as the preview-sized frames on iOS).
+    Image scene = pageScene(640, 480, large, 37);
+    double normal = frameSharpness(frameOf(scene, 90, 0).frame, normalizedQuad(large, 640, 480));
+    double big = frameSharpness(frameOf(enlarged(scene, 3), 90, 0).frame, normalizedQuad(large, 640, 480));
+    std::printf("  info: 640 x 480 %.3f, 1920 x 1440 %.3f\n", normal, big);
+    CHECK(std::abs(normal - big) < 0.15 * normal);
+  });
+
+  test("the sharpness figure does not change with the brightness or the contrast", [] {
+    Quad page{{130, 70}, {500, 95}, {540, 420}, {100, 400}};
+    Image image = pageScene(640, 480, page, 38);
+    Image darker = makeImage(640, 480);
+    for (int y = 0; y < 480; y++) {
+      for (int x = 0; x < 640; x++) std::memset(pixel(darker, x, y), 20 + pixel(image, x, y)[0] / 2, 3);
+    }
+    Quad corners = normalizedQuad(page, 640, 480);
+    double a = frameSharpness(frameOf(image, 0, 0).frame, corners);
+    double b = frameSharpness(frameOf(darker, 0, 0).frame, corners);
+    std::printf("  info: normal %.3f, half contrast %.3f\n", a, b);
+    CHECK(std::abs(a - b) < 0.15 * a);
+  });
+
+  test("the sharpness figure is 0 for an area with no edges and reads no pixel out of the frame", [] {
+    std::vector<uint8_t> flat(64 * 48, 128);
+    GrayFrame frame{flat.data(), flat.size(), 64, 48, 64, 0};
+    CHECK(frameSharpness(frame, Quad{{0, 0}, {1, 0}, {1, 1}, {0, 1}}) == 0);
+    // An outline on the frame border, a last row that is shorter than the row stride, and a tiny frame.
+    Image upright = pageScene(64, 48, Quad{{0, 0}, {64, 0}, {64, 48}, {0, 48}}, 39);
+    for (int rotation : {0, 90, 180, 270}) {
+      TestFrame t = frameOf(upright, rotation, 12);
+      t.frame.byteCount = static_cast<size_t>(t.frame.rowStride) * (t.frame.height - 1) + t.frame.width;
+      double s = frameSharpness(t.frame, Quad{{0, 0}, {1, 0}, {1, 1}, {0, 1}});
+      CHECK(s >= 0 && std::isfinite(s));
+    }
+    uint8_t one = 200;
+    CHECK(frameSharpness(GrayFrame{&one, 1, 1, 1, 1, 90}, Quad{{0, 0}, {1, 0}, {1, 1}, {0, 1}}) == 0);
+  });
+
+  test("the sharpness figure refuses a wrong frame and wrong corners", [] {
+    std::vector<uint8_t> bytes(100 * 10, 128);
+    GrayFrame good{bytes.data(), bytes.size(), 100, 10, 100, 0};
+    Quad all{{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    CHECK(errorOf([&] { frameSharpness(good, all); }).empty());
+    GrayFrame noPixels = good;
+    noPixels.pixels = nullptr;
+    CHECK(errorOf([&] { frameSharpness(noPixels, all); }) == "The camera frame has no pixels.");
+    GrayFrame short1 = good;
+    short1.byteCount = 100 * 9 + 99;
+    CHECK(errorOf([&] { frameSharpness(short1, all); }) ==
+          "The camera frame 100 x 10 needs 1000 bytes with a row stride of 100. It has 999.");
+    GrayFrame stride = good;
+    stride.rowStride = 99;
+    CHECK(errorOf([&] { frameSharpness(stride, all); }) ==
+          "The row stride 99 of the camera frame is less than its width 100.");
+    GrayFrame turned = good;
+    turned.rotation = 45;
+    CHECK(errorOf([&] { frameSharpness(turned, all); }) == "The rotation 45 is not valid. It must be 0, 90, 180 or 270.");
+    for (double bad : {-0.1, 1.1, std::numeric_limits<double>::quiet_NaN()}) {
+      Quad corners = all;
+      corners.bottomRight.x = bad;
+      CHECK(errorOf([&] { frameSharpness(good, corners); }).find("is not in the frame") != std::string::npos);
+    }
+  });
+
+  test("the corners for the sharpness figure are clamped to the frame, and a corner that is not a number gives none",
+       [] {
+         // Apple Vision can give a corner a little out of the frame (the corners are not clamped).
+         Quad out{{-0.003, 0.1}, {1.004, -0.002}, {0.9, 1.0001}, {0.1, 0.95}};
+         std::optional<Quad> in = cornersInFrame(out);
+         CHECK(in.has_value());
+         if (in) {
+           CHECK(near(in->topLeft, Point{0, 0.1}));
+           CHECK(near(in->topRight, Point{1, 0}));
+           CHECK(near(in->bottomRight, Point{0.9, 1}));
+           CHECK(near(in->bottomLeft, Point{0.1, 0.95}));
+         }
+         // Corners in the frame do not change.
+         Quad good{{0.2, 0.1}, {0.8, 0.12}, {0.82, 0.9}, {0.18, 0.88}};
+         std::optional<Quad> same = cornersInFrame(good);
+         CHECK(same.has_value() && near(same->topLeft, good.topLeft) && near(same->topRight, good.topRight) &&
+               near(same->bottomRight, good.bottomRight) && near(same->bottomLeft, good.bottomLeft));
+         // The clamped copy goes into frameSharpness with no error; the corners out of the frame do not.
+         TestFrame t = frameOf(pageScene(640, 480, Quad{{60, 40}, {580, 40}, {580, 440}, {60, 440}}, 42), 90, 0);
+         CHECK(errorOf([&] { frameSharpness(t.frame, out); }).find("is not in the frame") != std::string::npos);
+         if (in) CHECK(errorOf([&] { frameSharpness(t.frame, *in); }).empty());
+         // A coordinate that is not a finite number gives no corners: no outline and no figure.
+         for (double bad : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(),
+                            -std::numeric_limits<double>::infinity()}) {
+           Quad q = good;
+           q.bottomLeft.y = bad;
+           CHECK(!cornersInFrame(q).has_value());
+           q = good;
+           q.topRight.x = bad;
+           CHECK(!cornersInFrame(q).has_value());
+         }
+       });
+
+  test("the sharpness figure takes a short time", [] {
+    Quad page{{60, 40}, {580, 40}, {580, 440}, {60, 440}};
+    Image scene = pageScene(640, 480, page, 40);
+    Quad corners = normalizedQuad(page, 640, 480);
+    TestFrame small = frameOf(scene, 90, 64);
+    TestFrame big = frameOf(enlarged(scene, 3), 90, 64);
+    auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < 100; i++) frameSharpness(small.frame, corners);
+    std::printf("  info: 100 sharpness figures on 640 x 480 pixels: %lld ms\n", msSince(start));
+    start = std::chrono::steady_clock::now();
+    for (int i = 0; i < 100; i++) frameSharpness(big.frame, corners);
+    std::printf("  info: 100 sharpness figures on 1920 x 1440 pixels: %lld ms\n", msSince(start));
   });
 
   std::printf(failures == 0 ? "All checks pass.\n" : "%d checks fail.\n", failures);

@@ -598,7 +598,7 @@ Detection detectPage(const Photo& photo) {
 }
 
 
-FrameDetection detectFrame(const GrayFrame& frame) {
+void checkGrayFrame(const GrayFrame& frame) {
   if (frame.pixels == nullptr || frame.byteCount == 0) {
     throw std::invalid_argument("The camera frame has no pixels.");
   }
@@ -622,6 +622,11 @@ FrameDetection detectFrame(const GrayFrame& frame) {
     text << "The rotation " << r << " is not valid. It must be 0, 90, 180 or 270.";
     throw std::invalid_argument(text.str());
   }
+}
+
+FrameDetection detectFrame(const GrayFrame& frame) {
+  checkGrayFrame(frame);
+  int r = frame.rotation;
 
   // The upright gray copy. A clockwise turn of 90 degrees moves the memory pixel (x, y) to
   // (height - 1 - y, x) of the upright image.

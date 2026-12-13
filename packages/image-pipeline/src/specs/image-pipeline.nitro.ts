@@ -99,7 +99,14 @@ export interface FrameOutline {
   /** The size of the upright frame in pixels. */
   uprightWidth: number;
   uprightHeight: number;
-  /** The time of the detection in milliseconds, with the upright copy of the frame. */
+  /**
+   * The sharpness of the page in the outline (`frameSharpness` in `cpp/core/sharpness.hpp`): the sum
+   * of the Laplacian divided by the sum of the gradient on the edge pixels in the outline. About 1
+   * for a sharp step edge, lower for a blurred page. The same C++ function on the two platforms, on
+   * the luma of the frame. 0 when there is no outline: the figure is not calculated then.
+   */
+  sharpness: number;
+  /** The time of the detection in milliseconds, with the upright copy of the frame and the sharpness. */
   detectMs: number;
 }
 

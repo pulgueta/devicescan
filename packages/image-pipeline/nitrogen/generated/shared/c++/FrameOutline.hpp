@@ -45,11 +45,12 @@ namespace margelo::nitro::imagepipeline {
     double confidence     SWIFT_PRIVATE;
     double uprightWidth     SWIFT_PRIVATE;
     double uprightHeight     SWIFT_PRIVATE;
+    double sharpness     SWIFT_PRIVATE;
     double detectMs     SWIFT_PRIVATE;
 
   public:
     FrameOutline() = default;
-    explicit FrameOutline(std::optional<Quad> corners, double confidence, double uprightWidth, double uprightHeight, double detectMs): corners(corners), confidence(confidence), uprightWidth(uprightWidth), uprightHeight(uprightHeight), detectMs(detectMs) {}
+    explicit FrameOutline(std::optional<Quad> corners, double confidence, double uprightWidth, double uprightHeight, double sharpness, double detectMs): corners(corners), confidence(confidence), uprightWidth(uprightWidth), uprightHeight(uprightHeight), sharpness(sharpness), detectMs(detectMs) {}
 
   public:
     friend bool operator==(const FrameOutline& lhs, const FrameOutline& rhs) = default;
@@ -69,6 +70,7 @@ namespace margelo::nitro {
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "confidence"))),
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "uprightWidth"))),
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "uprightHeight"))),
+        JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "sharpness"))),
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "detectMs")))
       );
     }
@@ -78,6 +80,7 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "confidence"), JSIConverter<double>::toJSI(runtime, arg.confidence));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "uprightWidth"), JSIConverter<double>::toJSI(runtime, arg.uprightWidth));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "uprightHeight"), JSIConverter<double>::toJSI(runtime, arg.uprightHeight));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "sharpness"), JSIConverter<double>::toJSI(runtime, arg.sharpness));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "detectMs"), JSIConverter<double>::toJSI(runtime, arg.detectMs));
       return obj;
     }
@@ -93,6 +96,7 @@ namespace margelo::nitro {
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "confidence")))) return false;
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "uprightWidth")))) return false;
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "uprightHeight")))) return false;
+      if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "sharpness")))) return false;
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "detectMs")))) return false;
       return true;
     }

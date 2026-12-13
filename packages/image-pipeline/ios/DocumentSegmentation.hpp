@@ -11,7 +11,8 @@ struct DocumentSegmentation {
   bool found = false;
   // The four corners of the document, from 0 to 1 of the width and of the height of the upright
   // image, from its top-left corner (Vision gives them from the bottom-left corner: this function
-  // turns them). All (0, 0) when `found` is false.
+  // turns them). Vision does not clamp them: a corner can be a little out of 0 to 1. A result with a
+  // corner that is not a finite number is not found. All (0, 0) when `found` is false.
   Quad corners{};
   // The confidence of Vision, from 0 to 1. 0 when Vision found no document.
   double confidence = 0;
@@ -25,5 +26,15 @@ struct DocumentSegmentation {
 // upright. The caller keeps the buffer until the function returns. Runs on the thread of the caller.
 // Throws std::invalid_argument for a wrong rotation, and std::runtime_error when Vision fails.
 DocumentSegmentation segmentDocument(void* pixelBuffer, int rotation);
+
+// The sharpness figure of the shared C++ core (frameSharpness in cpp/core/sharpness.hpp) on the luma
+// (Y) plane of a `CVPixelBufferRef` (as `pixelBuffer`). The frame output of VisionCamera 5.2.5 with
+// the pixel format "yuv" gives `kCVPixelFormatType_420YpCbCr8BiPlanarFullRange`
+// (`AV+TargetVideoPixelFormat.swift`): plane 0 has one byte of luma for each pixel. `rotation` and
+// `corners` are as in frameSharpness: the corners are from 0 to 1 in the upright image (give the
+// corners of Vision through cornersInFrame). The caller keeps the buffer until the function returns.
+// Throws std::invalid_argument when the buffer is not 8-bit YUV 4:2:0 with two planes, or when
+// frameSharpness refuses the input, and std::runtime_error when the buffer does not lock.
+double lumaSharpness(void* pixelBuffer, int rotation, const Quad& corners);
 
 }  // namespace pipeline::apple
