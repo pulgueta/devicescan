@@ -87,7 +87,7 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T7a Live outline at 15 fps or more: the frame path, the outline on the camera view, Vision on iOS for frames. Depends on T5, T6. Route: one writer. Test first: the frame mapping and the hold rule. Device check.
 - [x] T7b Auto-capture with a stability rule, the kept switch; spoken state for the screen reader. Depends on T7a, Q18. Route: one writer. Test first: the stability rule. Device check.
 - [x] T7c Apple Vision on iOS for the still photo, with a confidence limit for frames and photos; the iOS accuracy figure. Depends on T7a. Route: one writer. Test first: the choice between a Vision result and "no outline". Device check needs a physical iPhone.
-- [ ] T8a Batch: a draft document for the open batch (migration 2), the thumbnail strip on the camera, a review screen with Save, the batch and single mode switch (Q19), the offer of an interrupted batch in the Library, the auto-capture rule after a return to the camera. Depends on T7, Q19. Route: one writer. Test first: the batch use cases, the SQLite draft rules. Device check.
+- [x] T8a Batch: a draft document for the open batch (migration 2), the thumbnail strip on the camera, a review screen with Save, the batch and single mode switch (Q19), the offer of an interrupted batch in the Library, the auto-capture rule after a return to the camera. Depends on T7, Q19. Route: one writer. Test first: the batch use cases, the SQLite draft rules. Device check.
 - [ ] T8b Review actions: retake, rotate, delete with undo, move buttons and screen reader actions for the order. Depends on T8a. Route: one writer. Test first: the batch reducer, the rotation of the crop corners. Device check.
 - [ ] T8c Long-press and drag to reorder in the strip. Depends on T8b. Route: one writer. Test first: the index after a drag. Device check on the two systems.
 - [ ] T9 Manual crop with magnifier, snap, and an adjustable value for the screen reader (F05). Depends on T8. Route: one writer. Test first: snap mathematics. Device check with VoiceOver and TalkBack.
@@ -419,6 +419,44 @@ A read-only planner mapped the code and proposed the design; the parent checked 
 - Auto-capture after a return to the camera with pages in the batch starts disarmed: the first outline is the reference, and it arms after the page is gone for 500 ms or moves more than 10 %.
 - Reorder (T8c) uses Gesture Handler (`usePanGesture` with `activateAfterLongPress`) and Reanimated; no new library.
 
+### T8a Batch, camera strip and review with Save (done 2026-12-12)
+
+Route: one writer (delegated), one independent reviewer (the assessment was high: untracked files), one correction pass (delegated writer), then the parent spot check and device check. Trigger: more than 2 non-trivial files. Commits: 5d7a9c9 (storage: migration 2 and the draft rules), 98a46ea (capture: batch use cases, queue, camera strip, review screen, mode switch, routes), af71bd4 (Library: the pages that are not saved), 0ba1666 (architecture document). Size: 36 files, 2042 insertions and 296 deletions from b1bdcd7.
+
+Result:
+
+- Migration 2: `documents.is_draft`, a partial unique index that permits one draft, `pages.source`. The Library list and `findById` do not show a draft.
+- `DraftStore` (`findDraft`, `createDraft`, `addDraftPage`, `saveDraft`, `discardDraft`) in the SQLite adapter. `saveDraft(id, eventsFor)` reads the draft and its pages inside its transaction and makes the events from those rows. `discardDraft` reads the file names and deletes the rows in one transaction and gives the names back.
+- Use cases `openBatch`, `saveBatch`, `discardBatch`, and `addPageToBatch(deps, photoName, source)`. One queue (`capture/application/batch-queue.ts`, `inBatchOrder` in the composition root) runs the page job, Save and Discard one after the other.
+- Camera: the strip of pages with "Done", the "Batch mode" switch (setting `capture.mode`, batch at start, Q19). Single mode opens the review after each page. Auto-capture starts disarmed after a return with pages in the batch.
+- Review screen (`app/scan/review.tsx`): the selected page, the strip, "Back to camera", "Save". Save announces "Document saved." and opens the document.
+- Library: "N pages are not saved." with "Continue" and "Discard"; Discard asks first ("Keep page" / "Discard page").
+- While a page job runs, these controls are disabled: Close, "Batch mode", "Import a photo", the thumbnails, the shutter, "Done".
+
+Evidence:
+
+- `bun run test`: 427 + 14 + 41 pass, 0 fail (parent run after the correction pass). Typecheck, lint and format check: exit 0. `expo export` for Android and iOS: exit 0 (writer runs).
+- Review: one blocking defect and three points, all corrected in the one correction pass with tests first (13 failing tests before, 0 after).
+  - B1: Save could run while a page job ran (the thumbnails stayed active, and each use case read the draft and then wrote in two steps). Results that the reviewer showed: a new draft with one page after the save, a `captured` event with a wrong page count and source, a lost page with no message. Correction: the queue, the event data from the rows of the save transaction, disabled thumbnails, a guard on Save.
+  - N1 and N2: `discardBatch` could remove files of a saved document or leave files with no row. Correction: it removes only the files that `discardDraft` gives back.
+  - N3: a mode change during a page job used the old mode. Correction: the switch is disabled during a page job.
+  - 17 of 19 mutations made a test fail; the 2 that did not are harmless.
+- Android Emulator (parent, after the corrections): during a page job the snapshot shows Close, "Batch mode", "Import a photo", the thumbnail, the shutter and "Done" as disabled. Two presses of Save at the same time gave one document ("Scan 12 Dec 2026, 23:34", 2 pages, "Captured"), no failure message and no draft. A draft of one page showed "1 page is not saved."; "Discard" then "Discard page" removed it.
+- Android Emulator (parent, before the corrections): migration 2 kept the old documents; auto-capture took page 1 and no second photo in 5 s; a thumbnail opened the review at that page; after "Back to camera" no new photo in 9 s; the interrupted batch stayed after a relaunch; "Continue" opened the camera with the strip; "Keep page" kept the draft; single mode opened the review after one page; the mode setting stayed after a relaunch.
+- iOS Simulator (parent, after the corrections): two imports gave "2 pages"; Done, then Save gave "Scan 12 Dec 2026, 23:36" with "Step 1 of 3. Imported. 2 pages".
+
+Known limits and points for the M1 gate (T18):
+
+- Not checked on a device: the arming of auto-capture after a page change, TalkBack and VoiceOver speech (also "Document saved.", which Android can drop during the route change), an import into a batch on Android, a mixed batch of camera and import pages.
+- The two presses of Save came from two tool commands; it is not proved that they arrived in one frame. The guard itself has no test (no UI test runner).
+- The queue has tests with fakes of the native modules and the real SQLite adapter; the picker path in the queue has no test.
+- Crash gaps: a crash during an import, or during Discard after the rows are deleted, leaves encrypted files with no row. No step removes them yet.
+- If the photo picker never comes back, the queue holds Save and Discard until the app starts again (the scan screen is already stuck in that case).
+- The strip does not scroll to the newest page.
+- In one Android screenshot the "Import a photo" button looked faint over the bottom of the page. Not examined.
+- `security/infrastructure/schema-check.test.ts` holds the schema version in its expected messages. It must change with each migration.
+- A new use case that changes the draft must run in `inBatchOrder`. The function `eventsFor` of `saveDraft` must not call a port (the transaction would not end).
+
 ## Next step
 
-T8a (writer): the draft batch, the camera strip, the review screen with Save, the mode switch (Q19). No owner question is open for M1 (Q12 to Q16, Q18 and Q19 are answered; Q17 is in the M0 document).
+T8b (writer): retake, rotate, delete with undo, move buttons and screen reader actions for the order. No owner question is open for M1 (Q12 to Q16, Q18 and Q19 are answered; Q17 is in the M0 document).
