@@ -26,7 +26,8 @@ const notInBun = () => {
 
 // The files, by path. A path is the folder names and the file name, joined with "/".
 const disk = new Map<string, Uint8Array>();
-// The corners argument of each call to the native `process`.
+// The input bytes and settings of each call to the native `process`.
+const nativeInputs: (Uint8Array | undefined)[] = [];
 const nativeCorners: unknown[] = [];
 const nativeFilters: [string, number][] = [];
 const bytesOf = (text: string) => new TextEncoder().encode(text);
@@ -143,19 +144,28 @@ void mock.module("image-pipeline", () => ({
   createFrameDetector: notInBun,
   getImagePipeline: () => ({
     process: async (
-      _input: string,
+      input: string,
       corners: unknown,
       output: string,
       filter: string,
       intensity: number,
     ) => {
+      nativeInputs.push(disk.get(input));
       nativeCorners.push(corners);
       nativeFilters.push([filter, intensity]);
       disk.set(output, bytesOf("page"));
       // With no corners from the caller and no outline: Nitro gives no corners property. With
       // corners from the caller: Nitro gives no detect property.
       const detect = corners === undefined ? { detect: { confidence: 0.2, detectMs: 1 } } : {};
-      return { width: 4032, height: 3024, sourceWidth: 4032, sourceHeight: 3024, ...detect };
+      return {
+        width: 4032,
+        height: 3024,
+        sourceWidth: 4032,
+        sourceHeight: 3024,
+        filterMs: 7,
+        autoChoice: filter === "auto" ? "greyscale" : filter,
+        ...detect,
+      };
     },
     resize: async (_input: string, output: string) => {
       disk.set(output, bytesOf("thumbnail"));
@@ -225,6 +235,7 @@ const {
   cropPage,
   deletePage,
   discardCurrentBatch,
+  filterPage,
   getAutoCaptureSetting,
   getBatch,
   getCaptureModeSetting,
@@ -330,11 +341,12 @@ describe("the app with the encrypted database", () => {
 
   test("gives null corners, not undefined, when the native detector found no outline", async () => {
     // The import records "no outline found" only when the corners are null.
-    const run = await nitroImagePipeline.process("photo.jpg", null, "page.jpg");
+    const run = await nitroImagePipeline.process("photo.jpg", null, "page.jpg", "auto", 0.4);
     disk.delete("page.jpg");
 
     expect(nativeCorners.at(-1)).toBeUndefined();
-    expect(nativeFilters.at(-1)).toEqual(["colour", 1]);
+    expect(nativeFilters.at(-1)).toEqual(["auto", 0.4]);
+    expect(run).toMatchObject({ filterMs: 7, autoChoice: "greyscale" });
     expect(run.detect).toEqual({ corners: null, confidence: 0.2, detectMs: 1 });
   });
 
@@ -346,10 +358,17 @@ describe("the app with the encrypted database", () => {
       bottomLeft: { x: 0, y: 10 },
     };
 
-    const run = await nitroImagePipeline.process("photo.jpg", corners, "page.jpg");
+    const run = await nitroImagePipeline.process(
+      "photo.jpg",
+      corners,
+      "page.jpg",
+      "whiteboard",
+      0.6,
+    );
     disk.delete("page.jpg");
 
     expect(nativeCorners.at(-1)).toBe(corners);
+    expect(nativeFilters.at(-1)).toEqual(["whiteboard", 0.6]);
     expect(run.detect).toBeNull();
   });
 
@@ -641,6 +660,56 @@ describe("the review actions with the encrypted database (T8b)", () => {
       filesOf(rows).toSorted(),
     );
     await discardCurrentBatch(documentId);
+  });
+
+  test("uses the original photo for each of ten edits in the batch queue", async () => {
+    const before = new Set(disk.keys());
+    const { documentId, pageIds } = await batchOf(1);
+    const [id = ""] = pageIds;
+    const size = { width: 4032, height: 3024 };
+    const crop = {
+      topLeft: { x: 100, y: 120 },
+      topRight: { x: 3900, y: 100 },
+      bottomRight: { x: 3950, y: 2900 },
+      bottomLeft: { x: 80, y: 2950 },
+    };
+    const start = nativeInputs.length;
+    try {
+      await Promise.all([
+        filterPage(documentId, id, "colour", 0),
+        rotatePage(documentId, id),
+        cropPage(documentId, id, { ...crop, topLeft: { x: 200, y: 300 } }, size),
+        filterPage(documentId, id, "greyscale", 1),
+        rotatePage(documentId, id),
+        filterPage(documentId, id, "whiteboard", 0.6),
+        filterPage(documentId, id, "whiteboard", 0.8),
+        cropPage(documentId, id, crop, size),
+        rotatePage(documentId, id),
+        filterPage(documentId, id, "faded-text", 0.2),
+      ]);
+
+      expect(nativeInputs.slice(start)).toEqual(Array.from({ length: 10 }, () => bytesOf("photo")));
+      // Three turns put the top right corner of the last crop at the top left.
+      expect(nativeCorners.at(-1)).toEqual({
+        topLeft: crop.topRight,
+        topRight: crop.bottomRight,
+        bottomRight: crop.bottomLeft,
+        bottomLeft: crop.topLeft,
+      });
+      expect(nativeFilters.at(-1)).toEqual(["faded-text", 0.2]);
+      expect((await getBatch())?.pages[0]).toMatchObject({
+        filter: "faded-text",
+        filterIntensity: 0.2,
+      });
+      expect(
+        await db.getAllAsync("SELECT kind FROM document_events WHERE document_id = ?", [
+          documentId,
+        ]),
+      ).toEqual([]);
+    } finally {
+      await discardCurrentBatch(documentId);
+    }
+    expect(new Set(disk.keys())).toEqual(before);
   });
 
   test("moves a page, and deletes the last page with the batch", async () => {

@@ -13,6 +13,7 @@ import { readCaptureMode, writeCaptureMode } from "@/capture/application/capture
 import type { CaptureMode } from "@/capture/application/capture-mode-setting";
 import { cropBatchPage, openCrop } from "@/capture/application/crop-page";
 import type { CropCorners, Size } from "@/capture/application/crop-page";
+import { filterBatchPage } from "@/capture/application/filter-page";
 import { importCameraPhoto, importPickedPhoto } from "@/capture/application/import-photo";
 import type { ImportPhotoDeps, ImportResult } from "@/capture/application/import-photo";
 import type { OutlineCheckResult } from "@/capture/application/outline-rate";
@@ -33,6 +34,7 @@ import { listLibraryRows } from "@/library/application/library-rows";
 import type { LibraryFilter } from "@/library/application/library-rows";
 import { openLibrary } from "@/library/application/open-library";
 import { createThumbnailCache } from "@/library/application/thumbnails";
+import type { PageFilter } from "@/library/domain/page";
 import { jpegDataUri } from "@/library/infrastructure/jpeg-data-uri";
 import { createPageFiles } from "@/library/infrastructure/page-files";
 import { documentFolder, documentFolderUri } from "@/library/infrastructure/page-files-folder";
@@ -164,9 +166,8 @@ export function getPageImage(name: string) {
   return pageImages.get(name);
 }
 
-// The use cases that change the open batch (a page job, a retake, a rotation, a crop, a delete, a
-// move, Save and Discard) run one after the other: each reads the draft and then writes. A Save or a
-// Discard that starts while a page job runs waits for that job, and thus includes its page.
+// Run the changes to the open batch one at a time. Each job reads the draft before it writes.
+// Save and Discard wait for an earlier job and thus include its page.
 const inBatchOrder = batchQueue();
 
 /**
@@ -197,70 +198,47 @@ export function discardCurrentBatch(documentId: string) {
   });
 }
 
-/**
- * Turns a page of the open batch a quarter turn clockwise: the page is made again from its
- * encrypted original photo.
- */
+/** Each edit gets the draft store after the earlier jobs in the queue. */
+async function pageEditDeps() {
+  const { documents } = await libraryOnce();
+  return {
+    pipeline: nitroImagePipeline,
+    workFiles: workFolder,
+    pageFiles,
+    drafts: documents,
+    newId: randomUUID,
+  };
+}
+
+/** Turns a page of the open batch a quarter turn clockwise. */
 export function rotatePage(documentId: string, pageId: string) {
-  return inBatchOrder(async () => {
-    const { documents } = await libraryOnce();
-    await rotateBatchPage(
-      {
-        pipeline: nitroImagePipeline,
-        workFiles: workFolder,
-        pageFiles,
-        drafts: documents,
-        newId: randomUUID,
-      },
-      documentId,
-      pageId,
-    );
-  });
+  return inBatchOrder(async () => rotateBatchPage(await pageEditDeps(), documentId, pageId));
 }
 
-/**
- * Gives what the crop editor needs for a page of the open batch: the display copy of its original
- * photo as a data URI (no plain file stays on the disk), the crop aids and the stored crop.
- */
+/** Gives the display copy of the original photo, the crop aids and the stored crop. */
 export function openPageCrop(documentId: string, pageId: string) {
-  return inBatchOrder(async () => {
-    const { documents } = await libraryOnce();
-    return openCrop(
-      {
-        pipeline: nitroImagePipeline,
-        workFiles: workFolder,
-        pageFiles,
-        drafts: documents,
-        newId: randomUUID,
-        toDataUri: jpegDataUri,
-      },
-      documentId,
-      pageId,
-    );
-  });
+  return inBatchOrder(async () =>
+    openCrop({ ...(await pageEditDeps()), toDataUri: jpegDataUri }, documentId, pageId),
+  );
 }
 
-/**
- * Sets the crop of a page of the open batch (pixels of the source photo of `source` size): the page
- * is made again from its encrypted original photo.
- */
+/** Sets the crop in pixels of the source photo. */
 export function cropPage(documentId: string, pageId: string, quad: CropCorners, source: Size) {
-  return inBatchOrder(async () => {
-    const { documents } = await libraryOnce();
-    await cropBatchPage(
-      {
-        pipeline: nitroImagePipeline,
-        workFiles: workFolder,
-        pageFiles,
-        drafts: documents,
-        newId: randomUUID,
-      },
-      documentId,
-      pageId,
-      quad,
-      source,
-    );
-  });
+  return inBatchOrder(async () =>
+    cropBatchPage(await pageEditDeps(), documentId, pageId, quad, source),
+  );
+}
+
+/** Sets the filter and its intensity for one page of the open batch. */
+export function filterPage(
+  documentId: string,
+  pageId: string,
+  filter: PageFilter,
+  intensity: number,
+) {
+  return inBatchOrder(async () =>
+    filterBatchPage(await pageEditDeps(), documentId, pageId, filter, intensity),
+  );
 }
 
 /** Deletes a page of the open batch: its row, then its encrypted page files. */

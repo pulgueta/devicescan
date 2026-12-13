@@ -16,6 +16,8 @@ const page = (id: string, hasOriginal = true, noOutlineFound = false): BatchPage
   id,
   imageFile: `page-${id}`,
   thumbnailFile: `page-${id}.thumbnail`,
+  filter: "auto",
+  filterIntensity: 1,
   hasOriginal,
   noOutlineFound,
 });

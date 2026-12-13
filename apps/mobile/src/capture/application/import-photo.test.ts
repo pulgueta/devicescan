@@ -5,6 +5,7 @@ import type { Draft, NewDocument } from "@/library/application/ports";
 import type { CaptureSource } from "@/library/domain/document-event";
 import type { Page } from "@/library/domain/page";
 
+import type { Batch } from "./batch";
 import {
   addPageToBatch,
   importCameraPhoto,
@@ -33,6 +34,7 @@ const outline: Quad = {
  */
 function fakes(detected: Quad | null = outline) {
   const calls: string[] = [];
+  const filters: [string, number][] = [];
   const work = new Map<string, Uint8Array>([
     ["photo-0.jpg", bytesOf("photo")],
     ["photo-1.jpg", bytesOf("photo")],
@@ -50,7 +52,8 @@ function fakes(detected: Quad | null = outline) {
 
   const deps: ImportPhotoDeps = {
     pipeline: {
-      process: async (input, corners, output) => {
+      process: async (input, corners, output, filter, intensity) => {
+        filters.push([filter, intensity]);
         calls.push(`process ${nameOf(input)} ${JSON.stringify(corners)} ${nameOf(output)}`);
         fail("process");
         work.set(nameOf(output), bytesOf("page"));
@@ -58,6 +61,8 @@ function fakes(detected: Quad | null = outline) {
           decodeMs: 1,
           perspectiveMs: 1,
           enhanceMs: 1,
+          filterMs: 1,
+          autoChoice: filter === "auto" ? "colour" : filter,
           encodeMs: 1,
           // The page has its own size: the crop and the perspective change the size.
           width: 2480,
@@ -151,7 +156,7 @@ function fakes(detected: Quad | null = outline) {
     utcOffsetAt: () => 60,
   };
 
-  return { deps, calls, work, stored, created, failAt, draft: () => draft };
+  return { deps, calls, filters, work, stored, created, failAt, draft: () => draft };
 }
 
 const fullFrame: Quad = {
@@ -164,13 +169,15 @@ const fullFrame: Quad = {
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 9, 13, minute));
 
 /** The batch with one page, as the first page of a batch gives it. */
-const firstBatch = {
+const firstBatch: Batch = {
   documentId: "id5",
   pages: [
     {
       id: "id1",
       imageFile: "page-id3",
       thumbnailFile: "page-id3.thumbnail",
+      filter: "auto",
+      filterIntensity: 1,
       hasOriginal: true,
       noOutlineFound: false,
     },
@@ -179,10 +186,11 @@ const firstBatch = {
 
 describe("addPageToBatch", () => {
   test("makes the page in one pipeline call that finds the outline, then the thumbnail, stores the files, then writes the row", async () => {
-    const { deps, calls } = fakes();
+    const { deps, calls, filters } = fakes();
 
     await addPageToBatch(deps, "photo-0.jpg", "import");
 
+    expect(filters).toEqual([["auto", 1]]);
     // id1 is the page, id2 the work files, id3 and id4 the page files, id5 the draft. The photo is
     // decoded one time: the call with no corners finds the outline and makes the page.
     expect(calls).toEqual([
@@ -249,6 +257,8 @@ describe("addPageToBatch", () => {
           id: "id6",
           imageFile: "page-id8",
           thumbnailFile: "page-id8.thumbnail",
+          filter: "auto",
+          filterIntensity: 1,
           hasOriginal: true,
           noOutlineFound: false,
         },
@@ -363,6 +373,39 @@ async function batchOfTwo() {
 }
 
 describe("retakeBatchPage", () => {
+  test("keeps the filter and intensity but resets the crop and turn", async () => {
+    const { deps, filters, draft } = await batchOfTwo();
+    const old = draft()?.pages[1];
+    if (!old) throw new Error("The second page is missing.");
+    old.filter = "whiteboard";
+    old.filterIntensity = 0.6;
+    old.cropQuad = fullFrame;
+    old.rotation = 90;
+
+    const batch = await retakeBatchPage(deps, "photo-2.jpg", "camera", "id6");
+
+    expect(filters.at(-1)).toEqual(["whiteboard", 0.6]);
+    expect(draft()?.pages[1]).toMatchObject({
+      filter: "whiteboard",
+      filterIntensity: 0.6,
+      cropQuad: outline,
+      rotation: 0,
+    });
+    expect(batch.pages[1]).toMatchObject({ filter: "whiteboard", filterIntensity: 0.6 });
+  });
+
+  test("removes the new photo when the draft read fails", async () => {
+    const { deps, work } = await batchOfTwo();
+    deps.drafts.findDraft = async () => {
+      throw new Error("The read failed.");
+    };
+
+    expect(await failure(retakeBatchPage(deps, "photo-2.jpg", "camera", "id1"))).toBe(
+      "Error: The read failed.",
+    );
+    expect([...work.keys()]).toEqual([]);
+  });
+
   test("makes the new page, stores its files with new names, changes the row, then removes the old files", async () => {
     const { deps, calls } = await batchOfTwo();
 

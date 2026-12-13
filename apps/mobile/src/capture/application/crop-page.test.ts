@@ -60,6 +60,7 @@ function page(id: string, overrides: Partial<Page> = {}): Page {
 /** Fakes of the ports, with a draft of the pages p1 and p2. `calls` has each step in its order. */
 function fakes(pages: Page[] = [page("p1"), page("p2")]) {
   const calls: string[] = [];
+  const filters: [string, number][] = [];
   const work = new Map<string, Uint8Array>();
   const stored = new Map<string, Uint8Array>(
     pages.flatMap((item) => [
@@ -81,7 +82,8 @@ function fakes(pages: Page[] = [page("p1"), page("p2")]) {
 
   const deps: CropPageDeps = {
     pipeline: {
-      process: async (input, quad, output) => {
+      process: async (input, quad, output, filter, intensity) => {
+        filters.push([filter, intensity]);
         calls.push(`process ${nameOf(input)} ${JSON.stringify(quad)} ${nameOf(output)}`);
         fail("process");
         work.set(nameOf(output), bytesOf("cropped page"));
@@ -89,6 +91,8 @@ function fakes(pages: Page[] = [page("p1"), page("p2")]) {
           decodeMs: 1,
           perspectiveMs: 1,
           enhanceMs: 1,
+          filterMs: 1,
+          autoChoice: filter === "auto" ? "colour" : filter,
           encodeMs: 1,
           width: 3300,
           height: 2700,
@@ -167,7 +171,7 @@ function fakes(pages: Page[] = [page("p1"), page("p2")]) {
     },
   };
 
-  return { deps, calls, work, stored, failAt, draft: () => draft };
+  return { deps, calls, filters, work, stored, failAt, draft: () => draft };
 }
 
 describe("openCrop", () => {
@@ -273,6 +277,16 @@ describe("applyHasWork", () => {
 });
 
 describe("cropBatchPage", () => {
+  test("gives the pipeline the stored filter and intensity", async () => {
+    const { deps, filters } = fakes([
+      page("p1", { filter: "black-and-white", filterIntensity: 0.3 }),
+    ]);
+
+    await cropBatchPage(deps, "draft", "p1", newCrop, source);
+
+    expect(filters).toEqual([["black-and-white", 0.3]]);
+  });
+
   test("makes the page again from the original photo in the new crop, stores the new files, changes the row, then removes the old files", async () => {
     const { deps, calls } = fakes();
 

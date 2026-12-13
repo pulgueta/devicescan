@@ -1,5 +1,6 @@
 import { thumbnailFileOf } from "@/library/application/page-file-names";
 import type { DraftPageFiles, DraftStore, PageFiles } from "@/library/application/ports";
+import type { PageFilter } from "@/library/domain/page";
 
 import { batchSource } from "../domain/batch-source";
 import { moveItem } from "../domain/page-order";
@@ -18,6 +19,8 @@ export type BatchPage = {
   id: string;
   imageFile: string;
   thumbnailFile: string;
+  filter: PageFilter;
+  filterIntensity: number;
   hasOriginal: boolean;
   noOutlineFound: boolean;
 };
@@ -48,6 +51,8 @@ export async function openBatch(deps: {
       id: page.id,
       imageFile: page.imageFile,
       thumbnailFile: thumbnailFileOf(page.imageFile),
+      filter: page.filter,
+      filterIntensity: page.filterIntensity,
       hasOriginal: page.originalFile !== null,
       noOutlineFound: page.noOutlineFound === true,
     })),

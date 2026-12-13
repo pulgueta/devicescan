@@ -4,6 +4,19 @@ export type Point = { x: number; y: number };
 /** The four corners of a page in the upright source photo. */
 export type Quad = { topLeft: Point; topRight: Point; bottomRight: Point; bottomLeft: Point };
 
+/** The filter names that the native pipeline accepts. */
+export const IMAGE_FILTERS = [
+  "auto",
+  "colour",
+  "greyscale",
+  "black-and-white",
+  "original",
+  "whiteboard",
+  "faded-text",
+] as const;
+
+export type ImageFilter = (typeof IMAGE_FILTERS)[number];
+
 /**
  * The time of each stage in milliseconds, the size of the output page, the upright size of the
  * source photo, and the size that the perspective step used (16 megapixels or less), in pixels.
@@ -12,7 +25,11 @@ export type Quad = { topLeft: Point; topRight: Point; bottomRight: Point; bottom
 export type PipelineRun = {
   decodeMs: number;
   perspectiveMs: number;
+  /** The full filter time. This includes `enhanceMs`. */
+  filterMs: number;
   enhanceMs: number;
+  /** For Auto, the filter that the pipeline selected. Else, the input name. */
+  autoChoice: string;
   encodeMs: number;
   width: number;
   height: number;
@@ -68,14 +85,20 @@ export type ImagePipeline = {
    */
   writeTestPhoto(path: string, orientation: number): Promise<Quad>;
   /**
-   * Reads a JPEG or PNG photo upright, crops the page, corrects its perspective, enhances it and
-   * writes it to a JPEG file with no metadata. The photo is decoded one time.
+   * Reads a JPEG or PNG photo upright, crops the page, corrects its perspective, applies the filter and
+   * writes it to a JPEG file with no metadata. The photo is decoded one time. The intensity is from 0 to 1.
    *
    * With `corners` equal to `null`, the detector finds the outline of the page in a small gray copy
    * of the photo, and the page is in this outline. When the detector is not sure, the page is the
    * full photo and `detect.corners` is `null`: a wrong outline is worse than no outline.
    */
-  process(inputPath: string, corners: Quad | null, outputPath: string): Promise<PipelineRun>;
+  process(
+    inputPath: string,
+    corners: Quad | null,
+    outputPath: string,
+    filter: ImageFilter,
+    intensity: number,
+  ): Promise<PipelineRun>;
   /** Reads a JPEG or PNG photo upright and writes a smaller JPEG copy with a long edge of `maxEdge` or less. */
   resize(inputPath: string, outputPath: string, maxEdge: number): Promise<ResizeRun>;
   /**

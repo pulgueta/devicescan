@@ -2,7 +2,7 @@ import type { ImagePipeline, Quad, WorkFiles } from "@/imaging/application/ports
 import { formatScanTitle } from "@/library/application/format";
 import type { UtcOffsetAt } from "@/library/application/format";
 import { newPageFileNames } from "@/library/application/page-file-names";
-import type { DraftPageFiles, DraftStore, PageFiles } from "@/library/application/ports";
+import type { DraftStore, PageFiles } from "@/library/application/ports";
 import type { CaptureSource } from "@/library/domain/document-event";
 import { NEW_PAGE_SETTINGS } from "@/library/domain/page";
 import type { Page } from "@/library/domain/page";
@@ -58,12 +58,13 @@ function fullFrame(width: number, height: number): Quad {
  * removed and the error goes to the caller. The plain files of this call in the work folder (the
  * photo, the page and the thumbnail) are always removed.
  */
-async function storeNewPage(
+async function storeNewPage<Result>(
   deps: Pick<ImportPhotoDeps, "pipeline" | "workFiles" | "pageFiles" | "newId">,
   photoName: string,
   pageId: string,
-  store: (page: Page) => Promise<void>,
-): Promise<void> {
+  { filter, filterIntensity }: Pick<Page, "filter" | "filterIntensity">,
+  store: (page: Page) => Promise<Result>,
+): Promise<Result> {
   const { pipeline, workFiles, pageFiles, newId } = deps;
   const job = newId();
   const pageWork = `${job}-page.jpg`;
@@ -73,7 +74,13 @@ async function storeNewPage(
   try {
     // One call decodes the photo one time: it finds the outline and makes the page in it, or in the
     // full photo when it found no outline.
-    const page = await pipeline.process(workFiles.path(photoName), null, workFiles.path(pageWork));
+    const page = await pipeline.process(
+      workFiles.path(photoName),
+      null,
+      workFiles.path(pageWork),
+      filter,
+      filterIntensity,
+    );
     const corners = page.detect?.corners ?? null;
     const cropQuad = corners ?? fullFrame(page.sourceWidth, page.sourceHeight);
     await pipeline.resize(workFiles.path(pageWork), workFiles.path(thumbnailWork), THUMBNAIL_EDGE);
@@ -90,11 +97,13 @@ async function storeNewPage(
       written.push(name);
     }
 
-    await store({
+    return await store({
       id: pageId,
       imageFile: names.imageFile,
       originalFile: names.originalFile,
       ...NEW_PAGE_SETTINGS,
+      filter,
+      filterIntensity,
       cropQuad,
       ...(corners === null ? { noOutlineFound: true as const } : {}),
       width: page.width,
@@ -132,7 +141,7 @@ export async function addPageToBatch(
   // The time of a new draft: the start of its first page.
   const capturedAt = now();
 
-  await storeNewPage(deps, photoName, newId(), async (page) => {
+  await storeNewPage(deps, photoName, newId(), NEW_PAGE_SETTINGS, async (page) => {
     // The caller runs the use cases that change the batch one after the other (`batchQueue`), thus
     // no other use case changes the draft between the read and the write. The unique index of the
     // drafts refuses a second draft in each case.
@@ -158,9 +167,9 @@ export async function addPageToBatch(
 /**
  * Replaces a page of the open batch with a new photo in the work folder (a retake), in the steps of
  * `storeNewPage`: new page files with new names, then one transaction changes the row. The page
- * keeps its id and its place; the crop is the new outline and the rotation is 0. The old page files
- * are removed only after the commit. When a step fails, the old page and its files stay. No event
- * is written. Gives the batch after the change.
+ * keeps its id, place, filter and intensity. The crop is the new outline. The turn is 0.
+ * Remove the old files only after the commit. If a step fails, the old page and its files stay.
+ * No event is written. Gives the batch after the change.
  */
 export async function retakeBatchPage(
   deps: ImportPhotoDeps,
@@ -169,17 +178,25 @@ export async function retakeBatchPage(
   pageId: string,
 ): Promise<Batch> {
   const { drafts, pageFiles } = deps;
-  const replaced: { old: DraftPageFiles; page: Page }[] = [];
-
-  await storeNewPage(deps, photoName, pageId, async (page) => {
+  let target: { documentId: string; page: Page };
+  try {
     const draft = await drafts.findDraft();
     if (draft === null) throw new Error("No batch is open.");
-    replaced.push({ old: await drafts.replaceDraftPage(draft.id, page, source), page });
-  });
+    const page = draft.pages.find((item) => item.id === pageId);
+    if (!page) throw new Error(`The page ${pageId} is not in the open batch.`);
+    target = { documentId: draft.id, page };
+  } catch (error) {
+    // The photo is already in the work folder. The job did not start.
+    await removeEach([photoName], (name) => deps.workFiles.remove(name));
+    throw error;
+  }
+
+  const change = await storeNewPage(deps, photoName, pageId, target.page, async (page) => ({
+    old: await drafts.replaceDraftPage(target.documentId, page, source),
+    page,
+  }));
   // After the commit: only the old files that the new row does not use.
-  const [change] = replaced;
-  if (change)
-    await removeEach(filesNotIn(change.old, change.page), (name) => pageFiles.remove(name));
+  await removeEach(filesNotIn(change.old, change.page), (name) => pageFiles.remove(name));
   return batchAfterChange(deps);
 }
 

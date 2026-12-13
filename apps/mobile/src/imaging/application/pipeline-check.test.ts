@@ -39,7 +39,16 @@ function run(
   encodeMs: number,
   detect: DetectRun | null = DETECTION,
 ): PipelineRun {
-  return { decodeMs, perspectiveMs, enhanceMs, encodeMs, ...SIZES, detect };
+  return {
+    decodeMs,
+    perspectiveMs,
+    enhanceMs,
+    filterMs: enhanceMs,
+    autoChoice: "colour",
+    encodeMs,
+    ...SIZES,
+    detect,
+  };
 }
 
 const THUMBNAIL: ResizeRun = { width: 400, height: 300, totalMs: 40 };
@@ -92,8 +101,10 @@ function fakes(
       calls.push(`write ${path} ${orientation}`);
       return CORNERS;
     },
-    process: async (inputPath, corners, outputPath) => {
-      calls.push(`process ${inputPath} ${outputPath} ${JSON.stringify(corners)}`);
+    process: async (inputPath, corners, outputPath, filter, intensity) => {
+      calls.push(
+        `process ${inputPath} ${outputPath} ${JSON.stringify(corners)} ${filter} ${intensity}`,
+      );
       const next = runs.shift();
       if (next === undefined) throw new Error("No more runs.");
       return next;
@@ -210,12 +221,12 @@ describe("runPipelineCheck", () => {
       "remove pipeline-check-crop-display.jpg",
       `write ${input} 1`,
       // The path of the import: one call that finds the outline and makes the page.
-      ...Array.from({ length: 5 }, () => `process ${input} ${output} null`),
+      ...Array.from({ length: 5 }, () => `process ${input} ${output} null colour 1`),
       ...Array.from({ length: 5 }, () => `resize ${input} ${thumbnail} 400`),
       ...Array.from({ length: 5 }, () => `crop ${input} ${display} 2048`),
       `write ${input} 6`,
       // The corners that the last run used, so that the two pages can have the same size.
-      `process ${input} ${turnedOutput} ${JSON.stringify(CORNERS)}`,
+      `process ${input} ${turnedOutput} ${JSON.stringify(CORNERS)} colour 1`,
       `crop ${input} ${display} 2048`,
       "remove pipeline-check-input.jpg",
       "remove pipeline-check-crop-display.jpg",
@@ -267,7 +278,7 @@ describe("runPipelineCheck", () => {
       bottomLeft: { x: 0, y: 3024 },
     };
     expect(calls).toContain(
-      `process /cache/pipeline-check-input.jpg /cache/pipeline-check-turned-output.jpg ${JSON.stringify(fullPhoto)}`,
+      `process /cache/pipeline-check-input.jpg /cache/pipeline-check-turned-output.jpg ${JSON.stringify(fullPhoto)} colour 1`,
     );
   });
 

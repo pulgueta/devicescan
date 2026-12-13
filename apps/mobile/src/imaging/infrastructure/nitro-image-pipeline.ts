@@ -8,13 +8,13 @@ import type { ImagePipeline } from "../application/ports";
  */
 export const nitroImagePipeline: ImagePipeline = {
   writeTestPhoto: (path, orientation) => getImagePipeline().writeTestPhoto(path, orientation),
-  process: async (inputPath, corners, outputPath) => {
+  process: async (inputPath, corners, outputPath, filter, intensity) => {
     const { detect, ...run } = await getImagePipeline().process(
       inputPath,
       corners ?? undefined,
       outputPath,
-      "colour",
-      1,
+      filter,
+      intensity,
     );
     // Nitro gives no `detect` property when the caller gave the corners, and no `corners` property
     // when the detector found no outline.
