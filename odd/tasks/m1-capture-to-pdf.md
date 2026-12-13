@@ -607,6 +607,43 @@ Not proved:
 - Apply time on a slow Android phone; memory use of the 2048 px display copy; a small phone screen; a page with no original.
 - Screen readers (T9c).
 
+### T9c Magnifier and screen reader handles (in work, 2026-12-13)
+
+State: the writer result is committed. One correction pass and the device check are open. The task line stays open.
+
+Route: delegated writer, independent review (risk tier high: new files). Commits of the writer result: `feat(capture): add the step, speech and magnifier rules for the crop`, `feat(capture): add the magnifier and the adjustable handles to the crop editor`, `docs(architecture): describe the magnifier and the crop steps`.
+
+Writer result:
+
+- Pure rules in `capture/domain`: `crop-step.ts` (`stepHandle`: out, in, and the four corner directions; no snap; a refused step gives `moved: false`), `crop-speech.ts` (labels, hints, value text in whole percent of the shown photo, "On a page edge." with a tolerance of 2 pt in view points), `crop-magnifier.ts` (`magnifierSide`, `magnifierShift`).
+- `crop-handle-controls.tsx`: 8 adjustable controls on the handles. Android declares `increment`, `decrement` and the 4 corner moves. iOS declares only the 4 corner moves (each declared action becomes a custom action on iOS) and announces the new value after a step, because VoiceOver reads the value before the new value comes back.
+- `crop-magnifier.tsx`: a round view, the picture at 2 times centered on the active handle, in a top corner of the picture area away from the finger; it stays mounted with opacity 0 when no drag is active.
+- Parent decisions in the brief: increment moves the handle out and decrement moves it in; a corner step is 1 % of the width and of the height; an edge step is 1 % of the dimension that the edge faces; corners have the actions "Move left", "Move right", "Move up", "Move down"; a refused step announces "The handle cannot move more in this direction."; the reading order follows the screen (Cancel, header, message, photo, 8 handles, controls, Apply).
+
+Checks (parent, at the writer result): `bun run test` 659 + 14 + 41 pass, 0 fail; typecheck, lint, `format:check` exit 0; `expo export` for the two systems exit 0 (writer).
+
+Review: one blocking defect and 7 points. 26 of 31 mutations killed. Decisions of the parent for the one correction pass:
+
+| Point | Finding | Decision |
+| --- | --- | --- |
+| B1 | An "out" step on an edge at the photo border makes the crop smaller with no announcement: `moveEdge` clamps the corners to the photo, and with slanted sides the corners slide in along the side; `stepHandle` gives `moved: true`. | Correct. In `stepHandle`, refuse an edge step when the middle of the edge moves along the normal by less than half of the step. Add a test with a trapezoid (top (50,0) to (350,0), bottom (10,200) to (390,200)). |
+| 1 | It is not proved that TalkBack reads the new value after a step (the value text goes into the content description; React Native sends no value event). | Check with TalkBack. If the check is not possible or TalkBack is silent, announce the new value on Android also. |
+| 2 | Fast steps can use an old quad: `onStep` reads `quad.get()`, and a `set` from the JavaScript thread is asynchronous. | Correct. Compute each step from a ref that holds the last quad that the screen set. |
+| 3 | Test gaps: no "On a page edge." case for a corner at a crossing of two lines; no value text for corners 1 and 3; no case that tells `round` from `floor` for x. | Add the 3 cases. |
+| 4 | The magnifier is at the top corner of the picture area, not of the photo. On a photo with margins it is partly on the dark margin. | Accept: it hides less of the photo. `ARCHITECTURE.md` already says this. |
+| 5 | The reading order of the 8 handles on iOS depends on UIKit keeping the list order for containers with equal frames. | Check with VoiceOver on a physical iPhone (T18). If the order is wrong, give an explicit order. |
+| 6 | The hints repeat what the screen reader says for an adjustable control. | Correct. Corner hint: "More directions are in the actions." Edge: no hint. |
+| 7 | The magnifier keeps a second decoded copy of the picture in memory. | Accept. Measure the memory on a physical phone (T18). |
+
+Open:
+
+- The correction pass (one writer, on the Raspberry Pi).
+- Device check: the magnifier on the two systems (side change, 2 times, centered on the handle, a page turned 90, 180 and 270 degrees, hidden at release); the accessibility tree of the 8 controls (label, value, actions); TalkBack if the emulator has it. VoiceOver needs a physical iPhone (T18).
+
+## Work location (since 2026-12-13)
+
+Owner order of 2026-12-13: the code lives on the Raspberry Pi (T3 environment "mcqueen"); the work thread there uses Opus 5.5 at high effort. The MacBook is only for the iOS Simulator and the Android Emulator. The branch `feat/m1-capture-to-pdf` is on `origin` (the owner selected GitHub as the transfer path between the two machines). `main` does not change, and no pull request is opened without an order. A native build for the simulators uses a temporary copy of the code on the MacBook, deleted after the build.
+
 ## Next step
 
-T9c (writer): the magnifier and the 8 adjustable handles (Q21). Then T10 (filters). No owner question is open for T9.
+T9c: the correction pass from the table above, then the device check. Then T10 (filters; Q22 is answered). No owner question is open.
