@@ -89,7 +89,7 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T7c Apple Vision on iOS for the still photo, with a confidence limit for frames and photos; the iOS accuracy figure. Depends on T7a. Route: one writer. Test first: the choice between a Vision result and "no outline". Device check needs a physical iPhone.
 - [x] T8a Batch: a draft document for the open batch (migration 2), the thumbnail strip on the camera, a review screen with Save, the batch and single mode switch (Q19), the offer of an interrupted batch in the Library, the auto-capture rule after a return to the camera. Depends on T7, Q19. Route: one writer. Test first: the batch use cases, the SQLite draft rules. Device check.
 - [x] T8b Review actions: retake, rotate, delete with undo, move buttons and screen reader actions for the order. Depends on T8a. Route: one writer. Test first: the batch reducer, the rotation of the crop corners. Device check.
-- [ ] T8c Long-press and drag to reorder in the strip. Depends on T8b. Route: one writer. Test first: the index after a drag. Device check on the two systems.
+- [x] T8c Long-press and drag to reorder in the strip. Depends on T8b. Route: one writer. Test first: the index after a drag. Device check on the two systems.
 - [ ] T9 Manual crop with magnifier, snap, and an adjustable value for the screen reader (F05). Depends on T8. Route: one writer. Test first: snap mathematics. Device check with VoiceOver and TalkBack.
 - [ ] T10 Filters (F03, F36) with intensity for each page; render again from the original (F35). Depends on T4, T8. Route: one writer. Test first: the 10-edit quality test. Device check (500 ms).
 - [ ] T11 PDF writer and export (F08): sizes, quality, target size, JPEG and PNG. Depends on T4. Route: one writer. Test first. Device check (10 pages in 5 s).
@@ -490,6 +490,29 @@ Known limits and points for the M1 gate (T18):
 - A checkout with an old `.expo/types/router.d.ts` fails the typecheck for a new route until Metro starts one time. A new clone needs nothing.
 - Never give a `Buffer` to an Expo module function on iOS.
 
+### T8c Drag to reorder in the review strip (done 2026-12-13)
+
+Route: one writer (delegated); the assessment was medium (`executable_change`, no untracked file), so no separate reviewer (receipt-driven development is off, the writer did not use a small-model profile); parent spot check and device check on the two systems. Commits: 9f5b230 (capture), cae5f16 (architecture document). Size: 9 files, 469 insertions and 32 deletions from 2bd86ce.
+
+Result:
+
+- In the strip of the review screen, a hold of 300 ms picks a thumbnail up (1.08 times larger, a light border); it follows the finger; the other thumbnails move to show the new place; the release stores the order. The camera strip does not change.
+- Gesture Handler 3.3.0 `usePanGesture` with `activateAfterLongPress: 300` on each thumbnail, in the Gesture Handler `ScrollView`. A finger that moves before the delay scrolls the strip; a short press selects the page.
+- Pure rules `dropIndex` and `slotAfterMove` (`capture/domain/page-order.ts`, worklets) and `dropPage` (`capture/application/review-state.ts`). The drop uses the same path as the move buttons: an open delete is committed first, `movePage` runs in `inBatchOrder`, the new place is announced, a failure shows "The page was not moved" and the stored order comes back.
+- With "reduce motion" the other thumbnails move with no animation. No haptic feedback (no installed module gives it). No scroll during a drag: a page past the visible end moves with the buttons or with more than one drag.
+
+Evidence:
+
+- `bun run test`: 515 + 14 + 41 pass, 0 fail (parent run). Typecheck, lint and format check: exit 0. `expo export` for Android and iOS: exit 0 (writer runs).
+- Android Emulator (parent, 4 pages, one turned as a marker): a hold and drag of two places put the page at place 3 and kept it selected; a fast swipe with no hold changed nothing; a tap selected a page; a drag past the end stopped at place 4 and a drag past the start at place 1; a screenshot during a slow drag showed the lifted thumbnail over the others; with "Page deleted." shown, a drag removed the row and gave the correct order of 3 pages; the order stayed after a relaunch; a hold and drag on the camera strip did nothing.
+- iOS Simulator (parent, 3 imported pages): a drag of page 1 to place 3 and of the last page to place 1 gave the correct order; a fast swipe changed nothing; a tap selected a page; the selected page stayed selected after each move.
+
+Known limits and points for the M1 gate (T18):
+
+- Not checked: a real finger (the hold time, the feel), "reduce motion", a second drag during a change, the failure path on a device, TalkBack and VoiceOver (the thumbnails are positioned by a shared map: check the reading order of the strip; the move actions stay the way for screen reader users).
+- The device tool shows only one thumbnail of the review strip in its compact snapshot on Android; the raw tree has all of them.
+- `TILE_WIDTH`, `TILE_HEIGHT` and `GAP` in `batch-strip.tsx` copy the size classes of the tile. They must change together.
+
 ## Next step
 
-T8c (writer): long-press and drag to reorder in the strip. No owner question is open for M1 (Q12 to Q16, Q18 and Q19 are answered; Q17 is in the M0 document).
+T9 (writer): manual crop with magnifier, snap, and an adjustable value for the screen reader (F05). No owner question is open for M1 (Q12 to Q16, Q18 and Q19 are answered; Q17 is in the M0 document).
