@@ -428,6 +428,42 @@ bool refineSide(const Gradients& g, const Line& line, Point a, Point b, Line& re
 
 Quad toQuad(const std::array<Point, 4>& c) { return {c[0], c[1], c[2], c[3]}; }
 
+void checkGray(const GrayImage& image) {
+  if (image.width < 1 || image.height < 1) {
+    throw grayError(image, " is not valid. The width and the height must be 1 pixel or more.");
+  }
+  if (std::max(image.width, image.height) > kDetectEdge) {
+    std::ostringstream text;
+    text << " is too large for the detector. The maximum edge is " << kDetectEdge << " pixels.";
+    throw grayError(image, text.str());
+  }
+  size_t count = static_cast<size_t>(image.width) * image.height;
+  if (image.pixels.size() != count) {
+    std::ostringstream text;
+    text << " has " << image.pixels.size() << " pixels. It must have " << count << ".";
+    throw grayError(image, text.str());
+  }
+}
+
+// A run of edge pixels can have gaps of this number of steps (pixels), for example where text or a
+// fold touches the edge.
+constexpr int kSegmentGap = 3;
+
+// The first and the last step of the longest run of steps with edge pixels in `counts` (a count of
+// the steps before each step, as in Profile), with gaps of kSegmentGap steps or less. The last step
+// is before the first step when no step has an edge pixel.
+std::pair<int, int> longestRun(const std::vector<int>& counts) {
+  int steps = static_cast<int>(counts.size()) - 1;
+  int bestFirst = 0, bestLast = -1, first = 0, last = -kSegmentGap - 2;
+  for (int k = 0; k < steps; k++) {
+    if (counts[k + 1] == counts[k]) continue;
+    if (k - last - 1 > kSegmentGap) first = k;
+    last = k;
+    if (last - first > bestLast - bestFirst) bestFirst = first, bestLast = last;
+  }
+  return {bestFirst, bestLast};
+}
+
 }  // namespace
 
 GrayImage detectionImage(const Image& image) {
@@ -451,20 +487,7 @@ GrayImage detectionImage(const Image& image) {
 }
 
 Detection detectPage(const GrayImage& image) {
-  if (image.width < 1 || image.height < 1) {
-    throw grayError(image, " is not valid. The width and the height must be 1 pixel or more.");
-  }
-  if (std::max(image.width, image.height) > kDetectEdge) {
-    std::ostringstream text;
-    text << " is too large for the detector. The maximum edge is " << kDetectEdge << " pixels.";
-    throw grayError(image, text.str());
-  }
-  size_t count = static_cast<size_t>(image.width) * image.height;
-  if (image.pixels.size() != count) {
-    std::ostringstream text;
-    text << " has " << image.pixels.size() << " pixels. It must have " << count << ".";
-    throw grayError(image, text.str());
-  }
+  checkGray(image);
   if (std::min(image.width, image.height) < kMinEdge) return {};
 
   Gradients g = gradientsOf(image);
@@ -595,6 +618,54 @@ Detection detectPage(const Photo& photo) {
     p->y = std::min(p->y * sy, static_cast<double>(photo.source.height));
   }
   return result;
+}
+
+std::vector<Segment> findSegments(const GrayImage& image) {
+  checkGray(image);
+  std::vector<Segment> segments;
+  if (std::min(image.width, image.height) < kMinEdge) return segments;
+  Gradients g = gradientsOf(image);
+  // The same minimum length as the votes of a line in findLines.
+  int minLength = std::max(12, std::min(image.width, image.height) / 10);
+  for (const Line& line : findLines(g)) {
+    // An edge has one polarity along its length: the page is lighter than the area on one side.
+    Profile profile = profileOf(g, line);
+    std::pair<int, int> positive = longestRun(profile.positive), negative = longestRun(profile.negative);
+    auto [first, last] = positive.second - positive.first >= negative.second - negative.first ? positive : negative;
+    if (last - first + 1 < minLength) continue;
+    double ux = -line.ny, uy = line.nx;
+    auto at = [&](double s) { return Point{line.d * line.nx + s * ux, line.d * line.ny + s * uy}; };
+    Point a = at(profile.start + first), b = at(profile.start + last + 1);
+    Line fitted;
+    if (refineSide(g, line, a, b, fitted)) {
+      auto onto = [&](Point p) {
+        double off = fitted.nx * p.x + fitted.ny * p.y - fitted.d;
+        return Point{p.x - off * fitted.nx, p.y - off * fitted.ny};
+      };
+      a = onto(a);
+      b = onto(b);
+    }
+    for (Point* p : {&a, &b}) {
+      p->x = std::clamp(p->x, 0.0, static_cast<double>(image.width));
+      p->y = std::clamp(p->y, 0.0, static_cast<double>(image.height));
+    }
+    segments.push_back({a, b});
+  }
+  return segments;
+}
+
+std::vector<Segment> findSegments(const Photo& photo) {
+  GrayImage gray = detectionImage(photo.image);
+  std::vector<Segment> segments = findSegments(gray);
+  double sx = static_cast<double>(photo.source.width) / gray.width;
+  double sy = static_cast<double>(photo.source.height) / gray.height;
+  for (Segment& s : segments) {
+    for (Point* p : {&s.start, &s.end}) {
+      p->x = std::min(p->x * sx, static_cast<double>(photo.source.width));
+      p->y = std::min(p->y * sy, static_cast<double>(photo.source.height));
+    }
+  }
+  return segments;
 }
 
 

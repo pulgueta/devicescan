@@ -15,6 +15,8 @@ class HybridImagePipeline : public HybridImagePipelineSpec {
                                                 const std::string& outputPath) override;
   std::shared_ptr<Promise<ResizeRun>> resize(const std::string& inputPath, const std::string& outputPath,
                                              double maxEdge) override;
+  std::shared_ptr<Promise<CropAid>> prepareCrop(const std::string& inputPath, const std::string& displayPath,
+                                                double displayEdge) override;
 };
 
 }  // namespace margelo::nitro::imagepipeline

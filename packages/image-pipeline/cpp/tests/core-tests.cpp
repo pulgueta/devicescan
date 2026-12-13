@@ -536,6 +536,48 @@ static bool sameDetection(const Detection& a, const Detection& b) {
          a.corners.bottomLeft.y == b.corners.bottomLeft.y;
 }
 
+// True when a segment lies along the side from `a` to `b`: each end is `tolerance` pixels or less
+// from the line of the side, and the segment covers the side from 10 % to 90 % of its length but
+// does not go past a corner by more than 5 % of it.
+static bool hasSegmentOnSide(const std::vector<Segment>& segments, Point a, Point b, double tolerance) {
+  double length = std::hypot(b.x - a.x, b.y - a.y);
+  double ux = (b.x - a.x) / length, uy = (b.y - a.y) / length;
+  return std::any_of(segments.begin(), segments.end(), [&](const Segment& s) {
+    auto offset = [&](Point p) { return std::abs((p.x - a.x) * uy - (p.y - a.y) * ux); };
+    auto along = [&](Point p) { return ((p.x - a.x) * ux + (p.y - a.y) * uy) / length; };
+    double first = std::min(along(s.start), along(s.end)), last = std::max(along(s.start), along(s.end));
+    return offset(s.start) <= tolerance && offset(s.end) <= tolerance && first <= 0.1 && last >= 0.9 &&
+           first >= -0.05 && last <= 1.05;
+  });
+}
+
+// A gray image with the level 225 where `isPage` is true and 70 elsewhere.
+static GrayImage grayScene(int width, int height, const std::function<bool(int, int)>& isPage) {
+  GrayImage image{width, height, std::vector<uint8_t>(static_cast<size_t>(width) * height, 70)};
+  for (int y = 0; y < height; y++) {
+    for (int x = 0; x < width; x++) {
+      if (isPage(x, y)) image.pixels[static_cast<size_t>(y) * width + x] = 225;
+    }
+  }
+  return image;
+}
+
+// The segments with the two ends 1 pixel or less from the row `y`.
+static std::vector<Segment> segmentsOnRow(const std::vector<Segment>& segments, double y) {
+  std::vector<Segment> row;
+  for (const Segment& s : segments) {
+    if (std::abs(s.start.y - y) <= 1 && std::abs(s.end.y - y) <= 1) row.push_back(s);
+  }
+  return row;
+}
+
+// True when the segment goes from x = `a` to x = `b` (in one of the two directions), each end
+// `tolerance` pixels or less from its place.
+static bool spans(const Segment& s, double a, double b, double tolerance) {
+  double first = std::min(s.start.x, s.end.x), last = std::max(s.start.x, s.end.x);
+  return std::abs(first - a) <= tolerance && std::abs(last - b) <= tolerance;
+}
+
 int main() {
   test("an identity quadrilateral keeps the pixels", [] {
     Image source = makeImage(64, 48);
@@ -1688,6 +1730,137 @@ int main() {
     for (int i = 0; i < 20; i++) detectPage(gray);
     long long ms = msSince(start);
     std::printf("  info: 20 detections on 384 x 288 pixels: %lld ms\n", ms);
+  });
+
+  // Line segments for the snap of the crop editor.
+
+  test("the segments lie along the four sides of a page, with sub-pixel positions", [] {
+    // At 8.5 degrees the nearest Hough line is 0.5 degrees wrong: up to 1 pixel from the side at its
+    // ends. Only the fit puts the ends in a quarter of a pixel.
+    Quad page = turnedRectangle(192, 144, 240, 170, 8.5);
+    Image image = pageScene(kDetectEdge, 288, page, 21);
+    std::vector<Segment> segments = findSegments(detectionImage(image));
+    std::printf("  info: %zu segments\n", segments.size());
+    CHECK(hasSegmentOnSide(segments, page.topLeft, page.topRight, 0.25));
+    CHECK(hasSegmentOnSide(segments, page.topRight, page.bottomRight, 0.25));
+    CHECK(hasSegmentOnSide(segments, page.bottomRight, page.bottomLeft, 0.25));
+    CHECK(hasSegmentOnSide(segments, page.bottomLeft, page.topLeft, 0.25));
+    for (const Segment& s : segments) {
+      for (Point p : {s.start, s.end}) CHECK(p.x >= 0 && p.y >= 0 && p.x <= kDetectEdge && p.y <= 288);
+    }
+  });
+
+  test("the segments do not change the outline of the detector", [] {
+    Quad page = turnedRectangle(192, 144, 240, 170, 8);
+    Image image = pageScene(kDetectEdge, 288, page, 21);
+    GrayImage gray = detectionImage(image);
+    Detection before = detectPage(gray);
+    findSegments(gray);
+    CHECK(sameDetection(before, detectPage(gray)));
+  });
+
+  test("a flat image gives no segment", [] {
+    Image blank = makeImage(640, 480);
+    fill(blank, 0, 0, 640, 480, 128, 128, 128);
+    CHECK(findSegments(detectionImage(blank)).empty());
+    GrayImage small{20, 20, std::vector<uint8_t>(400, 0)};
+    for (int y = 5; y < 15; y++) std::memset(small.pixels.data() + y * 20 + 5, 255, 10);
+    CHECK(findSegments(small).empty());
+  });
+
+  test("a segment ends at the true ends of the side", [] {
+    GrayImage image = grayScene(kDetectEdge, 288, [](int x, int y) { return x >= 40 && x < 340 && y >= 100 && y < 200; });
+    std::vector<Segment> top = segmentsOnRow(findSegments(image), 100);
+    CHECK(top.size() == 1);
+    CHECK(!top.empty() && spans(top[0], 40, 340, 0.5));
+  });
+
+  test("a gap of more than 3 steps along a side gives the longer part only", [] {
+    // A slit of 4 pixels at x = 200 across the page. Measured: it leaves a gap of 4 steps with no
+    // edge pixel along the top side. The left part (160 pixels) is longer than the right part.
+    GrayImage image = grayScene(kDetectEdge, 288, [](int x, int y) {
+      return x >= 40 && x < 340 && !(x >= 200 && x < 204) && y >= 100 && y < 200;
+    });
+    std::vector<Segment> top = segmentsOnRow(findSegments(image), 100);
+    CHECK(top.size() == 1);
+    CHECK(!top.empty() && spans(top[0], 40, 200, 0.5));
+  });
+
+  test("a gap of 3 steps or less along a side gives one segment", [] {
+    // A slit of 5 pixels. Measured: the blur gives edge pixels in the slit, which leave a gap of only 2
+    // steps along the top side.
+    GrayImage image = grayScene(kDetectEdge, 288, [](int x, int y) {
+      return x >= 40 && x < 340 && !(x >= 200 && x < 205) && y >= 100 && y < 200;
+    });
+    std::vector<Segment> top = segmentsOnRow(findSegments(image), 100);
+    CHECK(top.size() == 1);
+    CHECK(!top.empty() && spans(top[0], 40, 340, 0.5));
+  });
+
+  test("a line with no run of the minimum length gives no segment", [] {
+    // Two pages of 24 pixels with a gap of 10 pixels on one row. Their top sides give one line of the
+    // Hough transform, but its longest run (24 steps) is shorter than the minimum length: a tenth of
+    // the short edge (28 pixels). The vertical sides (100 pixels) give segments.
+    GrayImage image = grayScene(kDetectEdge, 288, [](int x, int y) {
+      return ((x >= 100 && x < 124) || (x >= 134 && x < 158)) && y >= 100 && y < 200;
+    });
+    std::vector<Segment> segments = findSegments(image);
+    CHECK(segmentsOnRow(segments, 100).empty());
+    CHECK(!segments.empty());
+  });
+
+  test("the segment ends stay in the image", [] {
+    // A page edge at 54 degrees that goes out of the image. Measured: the fit puts one end 0.8 pixels
+    // outside the image.
+    double a = 54 * M_PI / 180;
+    GrayImage image = grayScene(kDetectEdge, 288, [&](int x, int y) {
+      return -(x + 0.5 - 192) * std::sin(a) + (y + 0.5 - 144) * std::cos(a) > -113;
+    });
+    std::vector<Segment> segments = findSegments(image);
+    CHECK(!segments.empty());
+    for (const Segment& s : segments) {
+      for (Point p : {s.start, s.end}) CHECK(p.x >= 0 && p.y >= 0 && p.x <= kDetectEdge && p.y <= 288);
+    }
+  });
+
+  test("the segments are 40 or less", [] {
+    // findSegments gives at most one segment for each line of the Hough transform, which gives the 40
+    // strongest lines. 45 short dark strokes, each in its own cell and at its own angle (4 degrees
+    // apart, more than the peak window of the Hough transform), give 45 lines: more than the limit.
+    // Most of the image is flat, thus the edge threshold stays low.
+    std::vector<Quad> strokes;
+    for (int k = 0; k < 45; k++) {
+      double cx = (k % 8 + 0.5) * kDetectEdge / 8.0, cy = (k / 8 + 0.5) * 288 / 6.0;
+      strokes.push_back(turnedRectangle(cx, cy, 44, 2, k * 4));
+    }
+    Image image = sceneImage(kDetectEdge, 288, strokes, 40, 220);
+    std::vector<Segment> segments = findSegments(detectionImage(image));
+    std::printf("  info: %zu segments for 45 strokes\n", segments.size());
+    CHECK(segments.size() == 40);
+  });
+
+  test("findSegments refuses a gray image as detectPage does", [] {
+    GrayImage large{kDetectEdge + 1, 10, std::vector<uint8_t>(static_cast<size_t>(kDetectEdge + 1) * 10)};
+    CHECK(errorOf([&] { findSegments(large); }) ==
+          "The gray image 385 x 10 is too large for the detector. The maximum edge is 384 pixels.");
+    GrayImage partial{10, 10, std::vector<uint8_t>(99)};
+    CHECK(errorOf([&] { findSegments(partial); }) == "The gray image 10 x 10 has 99 pixels. It must have 100.");
+  });
+
+  test("the segments of a photo are in the pixels of the upright source photo", [] {
+    // A photo of 5801 x 4307 pixels, read with a long edge of 384 pixels: 384 x 285 pixels.
+    Quad page{{77, 46}, {307, 54}, {300, 246}, {88, 238}};
+    Photo photo{pageScene(kDetectEdge, 285, page, 22), {5801, 4307}};
+    std::vector<Segment> small = findSegments(detectionImage(photo.image));
+    std::vector<Segment> segments = findSegments(photo);
+    CHECK(!segments.empty() && segments.size() == small.size());
+    double sx = 5801.0 / kDetectEdge, sy = 4307.0 / 285;
+    for (size_t i = 0; i < std::min(segments.size(), small.size()); i++) {
+      CHECK(std::abs(segments[i].start.x - small[i].start.x * sx) < 1e-6);
+      CHECK(std::abs(segments[i].start.y - small[i].start.y * sy) < 1e-6);
+      CHECK(std::abs(segments[i].end.x - small[i].end.x * sx) < 1e-6);
+      CHECK(std::abs(segments[i].end.y - small[i].end.y * sy) < 1e-6);
+    }
   });
 
   // One decode for the detector and the page.

@@ -19,6 +19,8 @@ namespace margelo::nitro::imagepipeline { struct Quad; }
 namespace margelo::nitro::imagepipeline { struct PipelineRun; }
 // Forward declaration of `ResizeRun` to properly resolve imports.
 namespace margelo::nitro::imagepipeline { struct ResizeRun; }
+// Forward declaration of `CropAid` to properly resolve imports.
+namespace margelo::nitro::imagepipeline { struct CropAid; }
 
 #include "Quad.hpp"
 #include <NitroModules/Promise.hpp>
@@ -26,6 +28,7 @@ namespace margelo::nitro::imagepipeline { struct ResizeRun; }
 #include "PipelineRun.hpp"
 #include <optional>
 #include "ResizeRun.hpp"
+#include "CropAid.hpp"
 
 namespace margelo::nitro::imagepipeline {
 
@@ -61,6 +64,7 @@ namespace margelo::nitro::imagepipeline {
       virtual std::shared_ptr<Promise<Quad>> writeTestPhoto(const std::string& path, double orientation) = 0;
       virtual std::shared_ptr<Promise<PipelineRun>> process(const std::string& inputPath, const std::optional<Quad>& corners, const std::string& outputPath) = 0;
       virtual std::shared_ptr<Promise<ResizeRun>> resize(const std::string& inputPath, const std::string& outputPath, double maxEdge) = 0;
+      virtual std::shared_ptr<Promise<CropAid>> prepareCrop(const std::string& inputPath, const std::string& displayPath, double displayEdge) = 0;
 
     protected:
       // Hybrid Setup

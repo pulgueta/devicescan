@@ -61,6 +61,29 @@ export interface ResizeRun {
   totalMs: number;
 }
 
+/** A straight edge in the upright source photo, from `start` to `end`, in pixels. */
+export interface Segment {
+  start: Point;
+  end: Point;
+}
+
+/** What the manual crop needs for one photo. All sizes are in pixels. */
+export interface CropAid {
+  /** The upright size of the source photo: the corners of a crop are in these pixels. */
+  sourceWidth: number;
+  sourceHeight: number;
+  /** The size of the display copy that `prepareCrop` wrote. */
+  displayWidth: number;
+  displayHeight: number;
+  /**
+   * The straight edges that the classic detector found, in the upright source photo, for the snap
+   * of the corners and the edges. 40 or less, the strongest first. Empty for a flat photo.
+   */
+  segments: Segment[];
+  /** The outline of the page that the classic detector found. Absent when it found no clear outline. */
+  outline?: Quad;
+}
+
 export interface ImagePipeline extends HybridObject<{ ios: "c++"; android: "c++" }> {
   /**
    * Writes a synthetic 4032 x 3024 photo of a page to a JPEG file. Gives the corners of the page in
@@ -85,6 +108,13 @@ export interface ImagePipeline extends HybridObject<{ ios: "c++"; android: "c++"
    * pixels or less (never larger), and writes it to a JPEG file in the same way as `process`.
    */
   resize(inputPath: string, outputPath: string, maxEdge: number): Promise<ResizeRun>;
+  /**
+   * Decodes a JPEG or PNG photo one time, as `process` does, for the manual crop. Writes an upright
+   * display copy to `displayPath` as `resize` does, with a long edge of `displayEdge` pixels or less
+   * (never larger than the photo). Gives the sizes, the straight edges and the outline of the classic
+   * detector (on the two systems; not Apple Vision). Runs one heavy job at a time, as `process` does.
+   */
+  prepareCrop(inputPath: string, displayPath: string, displayEdge: number): Promise<CropAid>;
 }
 
 /**

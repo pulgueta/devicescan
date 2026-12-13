@@ -3,6 +3,7 @@ import { NitroModules } from "react-native-nitro-modules";
 import type { FrameDetector, ImagePipeline } from "./specs/image-pipeline.nitro";
 
 export type {
+  CropAid,
   DetectRun,
   FrameDetector,
   FrameOutline,
@@ -11,6 +12,7 @@ export type {
   Point,
   Quad,
   ResizeRun,
+  Segment,
 } from "./specs/image-pipeline.nitro";
 
 let imagePipeline: ImagePipeline | undefined;

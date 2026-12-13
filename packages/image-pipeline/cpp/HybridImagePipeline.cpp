@@ -1,13 +1,16 @@
 #include "HybridImagePipeline.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <mutex>
 #include <stdexcept>
 
 #include "core/choose-outline.hpp"
 #include "core/codec.hpp"
+#include "core/detect.hpp"
 #include "core/photo.hpp"
 #include "core/process.hpp"
+#include "core/resize.hpp"
 #include "core/test-photo.hpp"
 
 #ifdef __APPLE__
@@ -103,6 +106,38 @@ std::shared_ptr<Promise<ResizeRun>> HybridImagePipeline::resize(const std::strin
     pipeline::Photo photo = pipeline::loadPhoto(inputPath, maxEdge);
     pipeline::encodeJpeg(photo.image, outputPath, kJpegQuality);
     return ResizeRun(photo.image.width, photo.image.height, millisecondsSince(time));
+  });
+}
+
+std::shared_ptr<Promise<CropAid>> HybridImagePipeline::prepareCrop(const std::string& inputPath,
+                                                                  const std::string& displayPath,
+                                                                  double displayEdge) {
+  return Promise<CropAid>::async([inputPath, displayPath, displayEdge]() {
+    // The negated form also refuses NaN.
+    if (!(displayEdge >= 1)) throw std::invalid_argument("The display edge must be 1 pixel or more.");
+    std::lock_guard<std::mutex> lock(heavyJob);
+    // One decode: the working photo for the display copy, and the small copy for the detector.
+    pipeline::PhotoAndPreview both = pipeline::loadPhotoAndPreview(inputPath, pipeline::kDetectEdge);
+    std::vector<Segment> segments;
+    for (const pipeline::Segment& s : pipeline::findSegments(both.preview)) {
+      segments.emplace_back(fromCore(s.start), fromCore(s.end));
+    }
+    // The classic detector only. On iOS, process can choose the outline of Apple Vision instead.
+    pipeline::Detection detection = pipeline::detectPage(both.preview);
+    std::optional<Quad> outline;
+    if (detection.found) {
+      const pipeline::Quad& c = detection.corners;
+      outline = Quad(fromCore(c.topLeft), fromCore(c.topRight), fromCore(c.bottomRight), fromCore(c.bottomLeft));
+    }
+    // The display copy is the last step: a step that throws before it leaves no plain file.
+    const pipeline::Image& working = both.photo.image;
+    pipeline::Size size = pipeline::fitSize({working.width, working.height}, INT64_MAX, displayEdge);
+    if (size.width == working.width && size.height == working.height) {
+      pipeline::encodeJpeg(working, displayPath, kJpegQuality);
+    } else {
+      pipeline::encodeJpeg(pipeline::downscale(working, size), displayPath, kJpegQuality);
+    }
+    return CropAid(both.photo.source.width, both.photo.source.height, size.width, size.height, segments, outline);
   });
 }
 

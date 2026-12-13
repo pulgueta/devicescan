@@ -91,4 +91,23 @@ FrameDetection detectFrame(const GrayFrame& frame);
 // cropPage accepts them for the full photo.
 Detection detectPage(const Photo& photo);
 
+// A straight edge in the image, from `start` to `end`, in pixels.
+struct Segment {
+  Point start;
+  Point end;
+};
+
+// The straight edges that the detector finds, for the snap of the manual crop. Each line of the
+// Hough transform of detectPage gives one segment along its longest run of edge pixels with one
+// polarity, fitted to the edge with sub-pixel positions when the fit succeeds. The strongest lines
+// come first. A line with a run shorter than a tenth of the short edge gives no segment. There are 40
+// segments or less, because the Hough transform gives the 40 strongest lines or less. The ends are
+// in the pixels of `image`. A flat image gives no segment. Does not change the result of detectPage.
+// Throws std::invalid_argument as detectPage(const GrayImage&) does.
+std::vector<Segment> findSegments(const GrayImage& image);
+
+// findSegments on detectionImage(photo.image). The ends are in the pixels of the upright source photo
+// (Photo::source), as the corners of detectPage(const Photo&).
+std::vector<Segment> findSegments(const Photo& photo);
+
 }  // namespace pipeline
