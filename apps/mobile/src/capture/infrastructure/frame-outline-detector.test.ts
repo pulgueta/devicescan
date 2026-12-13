@@ -16,6 +16,7 @@ const outline = {
   confidence: 0.92,
   uprightWidth: 480,
   uprightHeight: 640,
+  sharpness: 0.62,
   detectMs: 4.5,
 };
 
@@ -98,6 +99,7 @@ describe("frameOutlineDetector", () => {
       frameWidth: 480,
       frameHeight: 640,
       timeMs: 2000,
+      sharpness: 0.62,
       detectMs: 4.5,
     });
   });
@@ -138,13 +140,20 @@ describe("frameOutlineDetector", () => {
     expect(result.corners).toBeNull();
     expect(result.frameWidth).toBe(480);
     expect(result.frameHeight).toBe(640);
+    expect(result.sharpness).toBe(0);
   });
 
   test("gives no outline when the detector found none", () => {
     const calls: Call[] = [];
     const detector = {
       ...fakeDetector(calls),
-      detectLuma: () => ({ confidence: 0, uprightWidth: 480, uprightHeight: 640, detectMs: 1 }),
+      detectLuma: () => ({
+        confidence: 0,
+        uprightWidth: 480,
+        uprightHeight: 640,
+        sharpness: 0,
+        detectMs: 1,
+      }),
     };
     const result = frameOutlineDetector({ detector, os: "android" })(fakeFrame(calls));
     expect(result.corners).toBeNull();

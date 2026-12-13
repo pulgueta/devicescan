@@ -173,6 +173,7 @@ export function useLiveOutline({
             rotation: rotationOf(frame.orientation),
             uprightWidth: result.frameWidth,
             uprightHeight: result.frameHeight,
+            sharpness: result.sharpness,
           });
         }
       } catch (error) {

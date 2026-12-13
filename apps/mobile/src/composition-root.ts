@@ -1,5 +1,6 @@
 import { randomUUID } from "expo-crypto";
 
+import { readAutoCapture, writeAutoCapture } from "@/capture/application/auto-capture-setting";
 import { importCameraPhoto, importPickedPhoto } from "@/capture/application/import-photo";
 import type { ImportPhotoDeps, ImportResult } from "@/capture/application/import-photo";
 import type { OutlineCheckResult } from "@/capture/application/outline-rate";
@@ -36,6 +37,7 @@ import { storageCheckDatabase } from "@/security/infrastructure/storage-check-da
 import { systemBackupExclusion } from "@/shared/infrastructure/backup-exclusion";
 import { databaseFolder, openEncryptedDatabase } from "@/shared/infrastructure/encrypted-database";
 import { migrate } from "@/shared/infrastructure/migrations";
+import { sqliteSettingStore } from "@/shared/infrastructure/sqlite-settings";
 
 // The one place that connects the adapters to the use cases. The UI imports only from this file
 // and from the application layer.
@@ -95,6 +97,7 @@ let library:
   | Promise<{
       documents: ReturnType<typeof sqliteDocumentRepository>;
       events: ReturnType<typeof sqliteDocumentEventLog>;
+      settings: ReturnType<typeof sqliteSettingStore>;
     }>
   | undefined;
 
@@ -110,7 +113,11 @@ function libraryOnce() {
     open: async () => {
       const db = await openEncryptedDatabase(LIBRARY_DATABASE, await databaseKey());
       await migrate(db);
-      return { documents: sqliteDocumentRepository(db), events: sqliteDocumentEventLog(db) };
+      return {
+        documents: sqliteDocumentRepository(db),
+        events: sqliteDocumentEventLog(db),
+        settings: sqliteSettingStore(db),
+      };
     },
   });
   return library;
@@ -231,6 +238,20 @@ export function useScanOutline(options: {
 }
 
 export { DocumentCameraView, useCameraAccess } from "@/capture/infrastructure/document-camera";
+
+/**
+ * The kept auto-capture switch of the scan screen. It is on for a new installation, and also when
+ * the library did not open (the capture then shows its own failure).
+ */
+export async function getAutoCaptureSetting(): Promise<boolean> {
+  return readAutoCapture({ read: async (key) => (await libraryOnce()).settings.read(key) });
+}
+
+/** Keeps the auto-capture switch for the next sessions. */
+export async function setAutoCaptureSetting(isOn: boolean): Promise<void> {
+  const { settings } = await libraryOnce();
+  await writeAutoCapture(settings, isOn);
+}
 
 export function getScanDestination() {
   return getScanDestinationLine(sampleRouteRepository);

@@ -2,7 +2,7 @@
 // uses, and the rule that tells when the scan screen detects. The UI imports them from here, not
 // from `domain`.
 
-export { outlineInView, polygonPoints } from "../domain/frame-outline";
+export { FULL_FRAME, outlineInView, polygonPoints, visibleArea } from "../domain/frame-outline";
 export type { FrameOutline, FrameQuad, Size } from "../domain/frame-outline";
 export { NO_SHOWN_OUTLINE, shownAfterResult } from "../domain/outline-hold";
 export type { ShownOutline } from "../domain/outline-hold";

@@ -24,6 +24,9 @@ const AnimatedCircle = createAnimatedComponent(Circle);
 
 // DESIGN.md, Scan: a 3 px edge outline and 4 round corner handles in the marker colour.
 const EDGE_WIDTH = 3;
+// While auto-capture waits for the stable time ("Hold still"), the edge is thicker: the photo comes
+// soon.
+const HOLD_EDGE_WIDTH = 6;
 const HANDLE_RADIUS = 6;
 const NO_POINTS = "0,0 0,0 0,0 0,0";
 
@@ -51,14 +54,16 @@ function Handle({
  * as the preview does (resize mode "cover"). With no outline, and while the detection is off
  * (`isDetecting`), it draws nothing. It takes no touches and the screen reader does not read it. The
  * UI thread updates it for each detector result, with the hold rule (`shownAfterResult`) and no
- * animation (thus no change for reduced motion).
+ * animation (thus no change for reduced motion). While `isHolding` is true, the edge is thicker.
  */
 export function PageOutline({
   outline,
   isDetecting,
+  isHolding,
 }: {
   outline: SharedValue<FrameOutline | null>;
   isDetecting: SharedValue<boolean>;
+  isHolding?: SharedValue<boolean>;
 }) {
   const color = String(useCSSVariable("--color-marker"));
   const view = useSharedValue<Size>({ width: 0, height: 0 });
@@ -81,7 +86,10 @@ export function PageOutline({
 
   const edgeProps = useAnimatedProps(() => {
     const quad = corners.get();
-    return quad ? { points: polygonPoints(quad), opacity: 1 } : { points: NO_POINTS, opacity: 0 };
+    const strokeWidth = isHolding?.get() ? HOLD_EDGE_WIDTH : EDGE_WIDTH;
+    return quad
+      ? { points: polygonPoints(quad), opacity: 1, strokeWidth }
+      : { points: NO_POINTS, opacity: 0, strokeWidth };
   });
 
   const onLayout = (event: LayoutChangeEvent) => {

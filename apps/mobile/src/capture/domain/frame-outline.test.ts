@@ -6,6 +6,7 @@ import {
   outlineInView,
   polygonPoints,
   rotationOf,
+  visibleArea,
 } from "./frame-outline";
 import type { FrameQuad } from "./frame-outline";
 
@@ -145,5 +146,40 @@ describe("outlineInView", () => {
 describe("polygonPoints", () => {
   test("gives the SVG points of the four corners", () => {
     expect(polygonPoints(quad([1, 2], [3.25, 4], [5, 6], [7, 8.5]))).toBe("1,2 3.25,4 5,6 7,8.5");
+  });
+});
+
+describe("visibleArea", () => {
+  test("gives the part of the frame that the view shows with the resize mode cover", () => {
+    // A 480 x 640 frame on a phone view of 390 x 844 points: the preview fills the height, and the
+    // two sides of the frame are cut equally.
+    const area = visibleArea({ width: 480, height: 640 }, { width: 390, height: 844 });
+    const shownWidth = 390 / (844 / 640) / 480;
+    expect(area.top).toBe(0);
+    expect(area.bottom).toBe(1);
+    expect(area.left).toBeCloseTo((1 - shownWidth) / 2, 6);
+    expect(area.right).toBeCloseTo(1 - (1 - shownWidth) / 2, 6);
+    // It is the inverse of `outlineInView`: the visible area fills the view.
+    const corners = quad(
+      [area.left, area.top],
+      [area.right, area.top],
+      [area.right, area.bottom],
+      [area.left, area.bottom],
+    );
+    expect(
+      rounded(outlineInView(corners, { width: 480, height: 640 }, { width: 390, height: 844 })),
+    ).toEqual([
+      [0, 0],
+      [390, 0],
+      [390, 844],
+      [0, 844],
+    ]);
+  });
+
+  test("gives the full frame for a view of the same aspect and for a view with no size", () => {
+    const full = { left: 0, top: 0, right: 1, bottom: 1 };
+    expect(visibleArea({ width: 480, height: 640 }, { width: 300, height: 400 })).toEqual(full);
+    expect(visibleArea({ width: 480, height: 640 }, { width: 0, height: 0 })).toEqual(full);
+    expect(visibleArea({ width: 0, height: 0 }, { width: 390, height: 844 })).toEqual(full);
   });
 });

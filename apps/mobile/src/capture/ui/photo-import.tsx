@@ -7,6 +7,7 @@ import { AccessibilityInfo, View } from "react-native";
 import { importPhotoFromLibrary, takePhotoWithCamera } from "@/composition-root";
 import { LIBRARY_NOT_OPEN } from "@/library/ui/library-messages";
 
+import { QUEUED_ANNOUNCEMENT } from "../application/guidance-speech";
 import type { ImportFailure, ImportResult } from "../application/import-photo";
 import { pageJobs } from "../application/page-jobs";
 import type { PhotoCamera } from "../application/ports";
@@ -23,6 +24,7 @@ type ImportState =
 const WORKING = "Making your page…";
 const FAILED = "The photo was not added";
 const SAVED = "Page saved.";
+const CAPTURED = "Page captured.";
 const failureText: Record<ImportFailure, string> = {
   unsupported: "The app cannot open this type of photo. Choose a different photo.",
   "too-large": "This photo is too large to open. Choose a smaller photo.",
@@ -34,6 +36,17 @@ const failureText: Record<ImportFailure, string> = {
 // Android reads the live region around the status. iOS needs an announcement.
 function announce(text: string) {
   if (process.env.EXPO_OS === "ios") AccessibilityInfo.announceForAccessibility(text);
+}
+
+// The camera took the photo (with the shutter or auto-capture). The live region of Android reads
+// only the status after it, thus the two systems get the announcement. On iOS a second announcement
+// stops the first, thus iOS gets the two lines in one announcement. The announcement waits until the
+// screen reader stops what it speaks (`QUEUED_ANNOUNCEMENT`), thus it does not interrupt VoiceOver.
+function announceCaptured() {
+  AccessibilityInfo.announceForAccessibilityWithOptions(
+    process.env.EXPO_OS === "ios" ? `${CAPTURED} ${WORKING}` : CAPTURED,
+    QUEUED_ANNOUNCEMENT,
+  );
 }
 
 /**
@@ -63,7 +76,8 @@ export function usePhotoImport() {
         return job(() => {
           if (!jobs.isMounted()) return;
           setState({ step: "working" });
-          announce(WORKING);
+          if (first === "taking") announceCaptured();
+          else announce(WORKING);
         });
       },
       (result) => {

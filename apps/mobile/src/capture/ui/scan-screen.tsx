@@ -5,8 +5,12 @@ import { Typography } from "heroui-native/text";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { AppState, View } from "react-native";
+import type { LayoutChangeEvent } from "react-native";
+import { useSharedValue } from "react-native-reanimated";
 
+import { canTakeAutoPhoto, guidanceText } from "@/capture/application/auto-capture";
 import { shouldDetectOutline } from "@/capture/application/live-outline";
+import type { Size } from "@/capture/application/live-outline";
 import {
   TORCH_AT_START,
   nextTorch,
@@ -26,6 +30,7 @@ import { ThemedSymbol } from "@/shared/ui/themed-symbol";
 
 import { PageOutline } from "./page-outline";
 import { ImportStatus, usePhotoImport } from "./photo-import";
+import { useAutoCapture, useAutoCaptureSetting } from "./use-auto-capture";
 
 type PageJob = ReturnType<typeof usePhotoImport>;
 type CameraAccess = ReturnType<typeof useCameraAccess>;
@@ -119,6 +124,29 @@ function ScanWithCamera({ job, access }: { job: PageJob; access: CameraAccess })
   const { frameOutput, outline, isDetecting } = useScanOutline({
     isEnabled: shouldDetectOutline({ isReady, isActive, isStarted, isBusy: job.isBusy }),
   });
+  // Auto-capture (F01) uses the function of the shutter. The one-job rule of the page jobs stays the
+  // only guard: a second start while a job runs does nothing.
+  const autoCapture = useAutoCaptureSetting();
+  const view = useSharedValue<Size>({ width: 0, height: 0 });
+  const takePicture = () => void job.takePicture(camera);
+  // The automatic capture comes some time after the decision on the UI thread: it checks the gate
+  // again, with the app state of this time. The shutter path does not need this check.
+  const takeAutoPicture = () => {
+    const gate = { isReady, isFocused, isStarted, isBusy: job.isBusy };
+    if (canTakeAutoPhoto({ ...gate, appState: AppState.currentState })) takePicture();
+  };
+  const { guidance, isHolding } = useAutoCapture({
+    outline,
+    isDetecting,
+    view,
+    isOn: autoCapture.isOn === true,
+    isBusy: job.isBusy,
+    onCapture: takeAutoPicture,
+  });
+  const onCameraLayout = (event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout;
+    view.set({ width, height });
+  };
 
   // The torch goes off when the screen is hidden. The state changes during the render (not in an
   // effect), when `isActive` changes.
@@ -135,7 +163,7 @@ function ScanWithCamera({ job, access }: { job: PageJob; access: CameraAccess })
       cameraState={cameraState}
       cameraView={
         device !== undefined && !hasFailed ? (
-          <>
+          <View className="absolute inset-0" onLayout={onCameraLayout}>
             <DocumentCameraView
               device={device}
               photoOutput={photoOutput}
@@ -152,20 +180,24 @@ function ScanWithCamera({ job, access }: { job: PageJob; access: CameraAccess })
                 setHasFailed(true);
               }}
             />
-            {isReady ? <PageOutline outline={outline} isDetecting={isDetecting} /> : null}
-          </>
+            {isReady ? (
+              <PageOutline outline={outline} isDetecting={isDetecting} isHolding={isHolding} />
+            ) : null}
+          </View>
         ) : null
       }
+      autoCapture={
+        isReady && autoCapture.isOn !== undefined
+          ? { isOn: autoCapture.isOn, onToggle: autoCapture.toggle }
+          : undefined
+      }
+      hint={isReady && guidance !== null ? guidanceText[guidance] : undefined}
       torch={
         isReady && hasTorch
           ? { isOn: isTorchOn, onToggle: () => setIsTorchOn((isOn) => nextTorch(isOn, "toggle")) }
           : undefined
       }
-      shutter={
-        isReady
-          ? { isEnabled: isStarted && !job.isBusy, onPress: () => void job.takePicture(camera) }
-          : undefined
-      }
+      shutter={isReady ? { isEnabled: isStarted && !job.isBusy, onPress: takePicture } : undefined}
     />
   );
 }
@@ -176,12 +208,18 @@ function ScanLayout({
   cameraState,
   cameraView,
   torch,
+  autoCapture,
+  hint,
   shutter,
 }: {
   job: PageJob;
   access: CameraAccess;
   cameraState: ScanCameraState;
   cameraView?: ReactNode;
+  /** The auto-capture switch. Absent when the camera does not show or the setting is not read. */
+  autoCapture?: { isOn: boolean; onToggle: () => void } | undefined;
+  /** The guidance for the person ("Hold still"), or absent for no hint. */
+  hint?: string | undefined;
   /** Absent when the device has no torch or the camera does not show. */
   torch?: { isOn: boolean; onToggle: () => void } | undefined;
   /** Absent when the camera does not show. */
@@ -209,27 +247,51 @@ function ScanLayout({
               tintColorClassName="accent-on-camera"
             />
           </Button>
-          {torch ? (
-            <Button
-              isIconOnly
-              variant="ghost"
-              accessibilityRole="switch"
-              accessibilityLabel="Torch"
-              accessibilityState={{ checked: torch.isOn }}
-              className={`rounded-full ${torch.isOn ? "bg-on-camera" : "bg-camera-control"}`}
-              onPress={torch.onToggle}
-            >
-              <ThemedSymbol
-                name={
-                  torch.isOn
-                    ? { ios: "flashlight.on.fill", android: "flashlight_on" }
-                    : { ios: "flashlight.off.fill", android: "flashlight_off" }
-                }
-                size={22}
-                tintColorClassName={torch.isOn ? "accent-camera" : "accent-on-camera"}
-              />
-            </Button>
-          ) : null}
+          <View className="flex-row gap-2">
+            {autoCapture ? (
+              <Button
+                isIconOnly
+                variant="ghost"
+                accessibilityRole="switch"
+                accessibilityLabel="Auto-capture"
+                accessibilityHint="Takes the picture when the page does not move."
+                accessibilityState={{ checked: autoCapture.isOn }}
+                className={`rounded-full ${autoCapture.isOn ? "bg-on-camera" : "bg-camera-control"}`}
+                onPress={autoCapture.onToggle}
+              >
+                <ThemedSymbol
+                  name={
+                    autoCapture.isOn
+                      ? { ios: "a.circle.fill", android: "motion_photos_auto" }
+                      : { ios: "a.circle", android: "motion_photos_off" }
+                  }
+                  size={22}
+                  tintColorClassName={autoCapture.isOn ? "accent-camera" : "accent-on-camera"}
+                />
+              </Button>
+            ) : null}
+            {torch ? (
+              <Button
+                isIconOnly
+                variant="ghost"
+                accessibilityRole="switch"
+                accessibilityLabel="Torch"
+                accessibilityState={{ checked: torch.isOn }}
+                className={`rounded-full ${torch.isOn ? "bg-on-camera" : "bg-camera-control"}`}
+                onPress={torch.onToggle}
+              >
+                <ThemedSymbol
+                  name={
+                    torch.isOn
+                      ? { ios: "flashlight.on.fill", android: "flashlight_on" }
+                      : { ios: "flashlight.off.fill", android: "flashlight_off" }
+                  }
+                  size={22}
+                  tintColorClassName={torch.isOn ? "accent-camera" : "accent-on-camera"}
+                />
+              </Button>
+            ) : null}
+          </View>
         </View>
 
         {/* The camera image is the background in each scheme, thus the strip is light paper in each. */}
@@ -250,6 +312,18 @@ function ScanLayout({
         <View className="flex-1 justify-center gap-4 px-6">
           <CameraMessage state={cameraState} access={access} />
         </View>
+
+        {/* DESIGN.md, Scan: the hint pill in the marker colour. A screen reader speaks the same
+            guidance (`useAutoCapture`), thus the pill is not a live region. */}
+        {hint ? (
+          <View className="items-center px-4">
+            <View className="rounded-full bg-marker px-4 py-2">
+              <Typography weight="bold" className="text-center text-on-marker">
+                {hint}
+              </Typography>
+            </View>
+          </View>
+        ) : null}
 
         <ImportStatus state={job.state} />
 

@@ -17,8 +17,8 @@ import { PageOutline } from "./page-outline";
 /**
  * The live outline measure (development only): the camera with the outline, and each second the
  * rate of the detector results and of the outlines, the median and maximum detection time of the
- * last 3 seconds, and the size and the orientation of the last frame. The Metro log gets the same
- * numbers on an "OUTLINE_CHECK" line. No image and no corner goes to the log.
+ * last 3 seconds, and the size, the orientation and the sharpness of the last frame. The Metro log
+ * gets the same numbers on an "OUTLINE_CHECK" line. No image and no corner goes to the log.
  */
 function useOutlineRate() {
   const samples = useRef<OutlineSample[]>([]);
@@ -37,7 +37,10 @@ function useOutlineRate() {
   useEffect(() => {
     const timer = setInterval(() => {
       const next = outlineRate(samples.current, performance.now(), startedAt);
-      if (__DEV__ && next) console.log(`OUTLINE_CHECK ${JSON.stringify(next)}`);
+      if (__DEV__ && next) {
+        const sharpness = lastResult.current?.sharpness;
+        console.log(`OUTLINE_CHECK ${JSON.stringify({ ...next, lastSharpness: sharpness })}`);
+      }
       setRate(next);
       setLastFrame(lastResult.current);
     }, 1000);
@@ -99,7 +102,8 @@ function CameraWithOutline() {
           <Typography type="body-sm" className="text-muted">
             Last frame: {lastFrame.frameWidth} × {lastFrame.frameHeight} from the camera ·
             orientation {lastFrame.orientation} · turn {lastFrame.rotation}° clockwise · upright{" "}
-            {lastFrame.uprightWidth} × {lastFrame.uprightHeight}
+            {lastFrame.uprightWidth} × {lastFrame.uprightHeight} · sharpness{" "}
+            {lastFrame.found ? lastFrame.sharpness.toFixed(2) : "none"}
           </Typography>
         ) : null}
       </View>

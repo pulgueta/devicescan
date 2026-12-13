@@ -193,12 +193,14 @@ disk.set("cache/ImagePicker/left-photo.jpg", bytesOf("left"));
 disk.set("app/tmp/0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9.jpeg", bytesOf("left"));
 
 const {
+  getAutoCaptureSetting,
   getDocument,
   getPageImage,
   getScanDestination,
   getThumbnail,
   importPhotoFromLibrary,
   listRows,
+  setAutoCaptureSetting,
   startApp,
   takePhotoWithCamera,
 } = await import("./composition-root");
@@ -350,6 +352,14 @@ describe("the app with the encrypted database", () => {
 
     expect(result).toMatchObject({ outcome: "failed", reason: "camera" });
     expect([...disk.keys()].filter((path) => path.startsWith("app/tmp/"))).toEqual([]);
+  });
+
+  test("keeps the auto-capture switch in the library database, on for a new installation", async () => {
+    expect(await getAutoCaptureSetting()).toBe(true);
+    await setAutoCaptureSetting(false);
+    expect(await getAutoCaptureSetting()).toBe(false);
+    await setAutoCaptureSetting(true);
+    expect(await getAutoCaptureSetting()).toBe(true);
   });
 
   test("removes the copy of the picker when the move into the work folder fails", async () => {

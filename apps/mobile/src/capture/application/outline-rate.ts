@@ -20,6 +20,8 @@ export type OutlineCheckResult = {
   /** The size of the upright frame in the detector result. */
   uprightWidth: number;
   uprightHeight: number;
+  /** The sharpness of the page in the outline (0 with no outline). */
+  sharpness: number;
 };
 
 /** One detector result, at the time of the app clock when it arrived. */

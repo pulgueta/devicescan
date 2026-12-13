@@ -21,6 +21,7 @@ const result = (corners: FrameQuad | null, timeMs: number): FrameOutline => ({
   confidence: corners ? 0.9 : 0,
   frameWidth: 480,
   frameHeight: 640,
+  sharpness: corners ? 0.6 : 0,
   timeMs,
   detectMs: 4,
 });

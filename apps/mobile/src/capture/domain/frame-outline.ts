@@ -25,6 +25,12 @@ export type FrameOutline = {
   /** The size of the upright frame in pixels. */
   frameWidth: number;
   frameHeight: number;
+  /**
+   * The sharpness of the page in the outline: about 1 for a sharp edge, lower for a blurred page. The
+   * same C++ function on the two platforms (`frameSharpness` in `packages/image-pipeline`). 0 with no
+   * outline.
+   */
+  sharpness: number;
   /** The time of the frame in milliseconds, on the clock of the camera (not the clock of the app). */
   timeMs: number;
   /** The time of the detection in milliseconds. */
@@ -122,4 +128,30 @@ export function polygonPoints(quad: FrameQuad): string {
   return [quad.topLeft, quad.topRight, quad.bottomRight, quad.bottomLeft]
     .map((p) => `${p.x},${p.y}`)
     .join(" ");
+}
+
+/** A part of the upright frame, from 0 to 1 of its width and of its height. */
+export type FrameArea = { left: number; top: number; right: number; bottom: number };
+
+export const FULL_FRAME: FrameArea = { left: 0, top: 0, right: 1, bottom: 1 };
+
+/**
+ * The part of the upright frame that the camera preview view shows. The preview fills the view with
+ * the resize mode "cover" (see `outlineInView`): the frame is cut equally on the two sides that go
+ * out of the view. With no size of the view or of the frame, it gives the full frame.
+ */
+export function visibleArea(frame: Size, view: Size): FrameArea {
+  "worklet";
+  if (frame.width <= 0 || frame.height <= 0 || view.width <= 0 || view.height <= 0) {
+    return FULL_FRAME;
+  }
+  const scale = Math.max(view.width / frame.width, view.height / frame.height);
+  const width = Math.min(1, view.width / scale / frame.width);
+  const height = Math.min(1, view.height / scale / frame.height);
+  return {
+    left: (1 - width) / 2,
+    top: (1 - height) / 2,
+    right: (1 + width) / 2,
+    bottom: (1 + height) / 2,
+  };
 }
