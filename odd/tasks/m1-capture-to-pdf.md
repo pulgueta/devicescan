@@ -92,7 +92,7 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T8a Batch: a draft document for the open batch (migration 2), the thumbnail strip on the camera, a review screen with Save, the batch and single mode switch (Q19), the offer of an interrupted batch in the Library, the auto-capture rule after a return to the camera. Depends on T7, Q19. Route: one writer. Test first: the batch use cases, the SQLite draft rules. Device check.
 - [x] T8b Review actions: retake, rotate, delete with undo, move buttons and screen reader actions for the order. Depends on T8a. Route: one writer. Test first: the batch reducer, the rotation of the crop corners. Device check.
 - [x] T8c Long-press and drag to reorder in the strip. Depends on T8b. Route: one writer. Test first: the index after a drag. Device check on the two systems.
-- [ ] T9a Crop data and rules: the native `prepareCrop` method (display copy, source size, line segments of the detector), the pure rules for a corner move, an edge move, the snap and the screen to source mapping with rotation (F05). Depends on T8. Route: one writer (delegated; more than 2 non-trivial files). Test first: C++ segments, snap mathematics, convex rule, mapping.
+- [x] T9a Crop data and rules: the native `prepareCrop` method (display copy, source size, line segments of the detector), the pure rules for a corner move, an edge move, the snap and the screen to source mapping with rotation (F05). Depends on T8. Route: one writer (delegated; more than 2 non-trivial files). Test first: C++ segments, snap mathematics, convex rule, mapping.
 - [ ] T9b Crop editor for a page of the batch: the screen with 8 handles, "Crop" in the review, Apply (the page is made again from the original), the path for a page with no outline (F02, Q20). Depends on T9a, Q20. Route: one writer (delegated). Test first: the crop use case, the review state. Device check on the two systems.
 - [ ] T9c Magnifier and screen reader values for the crop editor (F05, Q21). Depends on T9b, Q21. Route: one writer (delegated). Test first: the value text, the steps, the edge announcement. Device check with VoiceOver and TalkBack.
 - [ ] T10 Filters (F03, F36) with intensity for each page; render again from the original (F35). Depends on T4, T8. Route: one writer. Test first: the 10-edit quality test. Device check (500 ms).
@@ -539,6 +539,31 @@ Decisions of the parent (scope order, not product decisions):
 
 Forecast: approximately 1,750 authored lines (T9a 650, T9b 750, T9c 350). Delivery strategy `exception-ok` stays.
 
+### T9a Crop data and rules (done 2026-12-13)
+
+Route: delegated writer, independent review (risk tier high: new files), one delegated correction pass. Commits: `bb762bd` (pipeline), `f6f50af` (imaging), `4ed17f8` (capture rules).
+
+Result:
+
+- C++ `findSegments` (`detect.cpp`): each Hough line gives its longest supported run (gaps of 3 steps or less stay in one run; a run shorter than a tenth of the short edge gives no segment), fitted to sub-pixel position, clamped to the image. 40 segments at most (the limit of the Hough lines). The detect path did not change: `bun run accuracy` gives the same figures before and after (43.6 %, 54 no outline, 3 wrong, app figure 64.3 %).
+- Nitro method `prepareCrop(inputPath, displayPath, displayEdge)`: one decode; gives the upright source size, the display size, the segments and the outline in source pixels; writes the display JPEG as the last step, thus a failure leaves no plain file. It uses the classic detector on the two systems. On an iOS device, `process` can use the Apple Vision outline: the editor (T9b) must start from the stored `crop_quad` and use `outline` only for "Use detected outline".
+- Pure worklet rules in `capture/domain`: `crop-quad.ts` (`isValidQuad`, `moveCorner`, `moveEdge`, `fullQuad`; coordinates of the photo, origin at 0; a positive edge distance moves the edge out; adjacent sides at 10 degrees or less to the edge make the corner move along the normal), `crop-snap.ts` (`snapCorner`, `snapEdge`; the limits are inclusive; `snapEdge` gives a distance or `null`), `crop-view.ts` (`shownRect`, `toView`, `toSource`, `quadToView`, `quadToSource`, `segmentsToView`; `toSource` clamps to the photo), `inverseRotation` in `page-rotation.ts`.
+- No `capture/application/index.ts` exists. The T9b use-case module re-exports the crop rules for the screen, as `review-state.ts` does.
+- The development screen `/dev/pipeline-check` has a "Crop data" part. It is not part of the 1.5 s total.
+
+Review: one blocking defect. `quadToSource` gave a corner one float step outside the photo (for example 1000.0000000000002), and `isValidQuad` or the native corner check then refused the quad. Corrected: `toSource` clamps. The correction pass also closed 9 test gaps from the mutation table (49 of 59 mutations killed before it) and removed a limit check that could not run. One mutation still passes: a gap limit of 2 in place of 3 (no synthetic image gives a gap of exactly 3 steps).
+
+Checks (parent, after the correction pass): `bun run test` 574 + 14 + 41 pass, 0 fail; `bun run test:native` and the ASan run pass (writer); typecheck, lint, format exit 0; Android and iOS debug builds exit 0.
+
+Device check (2026-12-13, synthetic 12-megapixel photo, 5 runs):
+
+| Device | Median | Maximum | Sides with a segment | Segments | Outline | Turned photo (EXIF 6) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Android Emulator (Pixel 10 Pro image) | 156 ms | 213.8 ms | 4 of 4 | 20 | correct | 4032 x 3024, outline correct |
+| iOS Simulator (iPhone 18 Pro) | 78.3 ms | 81.9 ms | 4 of 4 | 20 | correct | 4032 x 3024, outline correct |
+
+Display copy 2048 x 1536 on the two devices. Not proved: the time on a slow Android phone; segments on real photos with text (T9b device check).
+
 ## Next step
 
-T9a (writer): `prepareCrop` and the pure crop rules. T9b follows T9a, then T9c. Q20 and Q21 are answered; no owner question is open for T9.
+T9b (writer): the crop editor for a page of the batch, "Crop" in the review, Apply, the path for a page with no outline (Q20). Then T9c (Q21). No owner question is open for T9.
