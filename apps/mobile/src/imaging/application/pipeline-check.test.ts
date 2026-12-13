@@ -2,19 +2,22 @@ import { describe, expect, test } from "bun:test";
 
 import { removePipelineCheckFiles, runPipelineCheck } from "./pipeline-check";
 import type {
+  CropAid,
   DetectRun,
   ImagePipeline,
   PipelineRun,
+  Point,
   Quad,
   ResizeRun,
+  Segment,
   TemporaryFiles,
 } from "./ports";
 
 const CORNERS: Quad = {
-  topLeft: { x: 1, y: 2 },
-  topRight: { x: 3, y: 4 },
-  bottomRight: { x: 5, y: 6 },
-  bottomLeft: { x: 7, y: 8 },
+  topLeft: { x: 400, y: 300 },
+  topRight: { x: 3600, y: 350 },
+  bottomRight: { x: 3500, y: 2700 },
+  bottomLeft: { x: 500, y: 2650 },
 };
 
 // No time, so that the totals are the totals of the other stages.
@@ -41,6 +44,35 @@ function run(
 
 const THUMBNAIL: ResizeRun = { width: 400, height: 300, totalMs: 40 };
 
+/** The part of the side from `a` to `b` from 10 % to 90 % of its length, moved by `offset` in y. */
+function onSide(a: Point, b: Point, offset = 0): Segment {
+  const at = (t: number) => ({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) + offset });
+  return { start: at(0.1), end: at(0.9) };
+}
+
+/** A segment on each side of the test page, and the outline of the test page. */
+const CROP_AID: CropAid = {
+  sourceWidth: 4032,
+  sourceHeight: 3024,
+  displayWidth: 2048,
+  displayHeight: 1536,
+  segments: [
+    onSide(CORNERS.topLeft, CORNERS.topRight),
+    onSide(CORNERS.topRight, CORNERS.bottomRight),
+    onSide(CORNERS.bottomRight, CORNERS.bottomLeft),
+    onSide(CORNERS.bottomLeft, CORNERS.topLeft),
+  ],
+  outline: CORNERS,
+};
+
+/** Five crop data of the upright photo with `upright`, then the crop data of the turned photo. */
+function crops(upright: Partial<CropAid> = {}, turned: Partial<CropAid> = {}): CropAid[] {
+  return [
+    ...Array.from({ length: 5 }, () => ({ ...CROP_AID, ...upright })),
+    { ...CROP_AID, ...turned },
+  ];
+}
+
 /** Five page runs with the outline `detect`, then the run of the photo with EXIF orientation 6. */
 function pageRuns(turned: Partial<PipelineRun> = {}, detect: DetectRun = DETECTION) {
   return [
@@ -52,6 +84,7 @@ function pageRuns(turned: Partial<PipelineRun> = {}, detect: DetectRun = DETECTI
 function fakes(
   runs: PipelineRun[],
   resizes: ResizeRun[] = Array.from({ length: 5 }, () => THUMBNAIL),
+  cropAids: CropAid[] = crops(),
 ) {
   const calls: string[] = [];
   const pipeline: ImagePipeline = {
@@ -69,6 +102,12 @@ function fakes(
       calls.push(`resize ${inputPath} ${outputPath} ${maxEdge}`);
       const next = resizes.shift();
       if (next === undefined) throw new Error("No more resizes.");
+      return next;
+    },
+    prepareCrop: async (inputPath, displayPath, displayEdge) => {
+      calls.push(`crop ${inputPath} ${displayPath} ${displayEdge}`);
+      const next = cropAids.shift();
+      if (next === undefined) throw new Error("No more crop data.");
       return next;
     },
   };
@@ -162,19 +201,24 @@ describe("runPipelineCheck", () => {
     const output = "/cache/pipeline-check-output.jpg";
     const thumbnail = "/cache/pipeline-check-thumbnail.jpg";
     const turnedOutput = "/cache/pipeline-check-turned-output.jpg";
+    const display = "/cache/pipeline-check-crop-display.jpg";
     expect(calls).toEqual([
       "remove pipeline-check-input.jpg",
       "remove pipeline-check-output.jpg",
       "remove pipeline-check-thumbnail.jpg",
       "remove pipeline-check-turned-output.jpg",
+      "remove pipeline-check-crop-display.jpg",
       `write ${input} 1`,
       // The path of the import: one call that finds the outline and makes the page.
       ...Array.from({ length: 5 }, () => `process ${input} ${output} null`),
       ...Array.from({ length: 5 }, () => `resize ${input} ${thumbnail} 400`),
+      ...Array.from({ length: 5 }, () => `crop ${input} ${display} 2048`),
       `write ${input} 6`,
       // The corners that the last run used, so that the two pages can have the same size.
       `process ${input} ${turnedOutput} ${JSON.stringify(CORNERS)}`,
+      `crop ${input} ${display} 2048`,
       "remove pipeline-check-input.jpg",
+      "remove pipeline-check-crop-display.jpg",
     ]);
   });
 
@@ -228,7 +272,10 @@ describe("runPipelineCheck", () => {
   });
 
   test("accepts an outline with each corner 20 pixels or less from the corner of the 12-megapixel test photo", async () => {
-    const near = { ...CORNERS, bottomRight: { x: 5 + 12, y: 6 + 16 } };
+    const near = {
+      ...CORNERS,
+      bottomRight: { x: CORNERS.bottomRight.x + 12, y: CORNERS.bottomRight.y + 16 },
+    };
     const { deps } = fakes(pageRuns({}, { ...DETECTION, corners: near }));
 
     const result = await runPipelineCheck(deps);
@@ -238,7 +285,7 @@ describe("runPipelineCheck", () => {
   });
 
   test("tells that the outline is wrong when a corner is more than 20 pixels from the corner of the test photo", async () => {
-    const far = { ...CORNERS, topLeft: { x: 1 + 15, y: 2 + 15 } };
+    const far = { ...CORNERS, topLeft: { x: CORNERS.topLeft.x + 15, y: CORNERS.topLeft.y + 15 } };
     const { deps } = fakes(pageRuns({}, { ...DETECTION, corners: far }));
 
     const result = await runPipelineCheck(deps);
@@ -250,7 +297,7 @@ describe("runPipelineCheck", () => {
   test("scales the 20 pixels with the size of the test photo", async () => {
     // A photo with two times the width and the height of a 12-megapixel photo: 40 pixels.
     const large = { sourceWidth: 8064, sourceHeight: 6048 };
-    const far = { ...CORNERS, topLeft: { x: 1 + 21, y: 2 + 21 } };
+    const far = { ...CORNERS, topLeft: { x: CORNERS.topLeft.x + 21, y: CORNERS.topLeft.y + 21 } };
     const runs = [
       ...Array.from({ length: 5 }, () => ({
         ...run(1, 1, 1, 1, { ...DETECTION, corners: far }),
@@ -326,7 +373,10 @@ describe("runPipelineCheck", () => {
     const failure = await runPipelineCheck(deps).catch((error: unknown) => error);
 
     expect(failure).toEqual(new Error("No more runs."));
-    expect(calls.at(-1)).toBe("remove pipeline-check-input.jpg");
+    expect(calls.slice(-2)).toEqual([
+      "remove pipeline-check-input.jpg",
+      "remove pipeline-check-crop-display.jpg",
+    ]);
   });
 
   test("removes the photo when a resize fails", async () => {
@@ -335,7 +385,10 @@ describe("runPipelineCheck", () => {
     const failure = await runPipelineCheck(deps).catch((error: unknown) => error);
 
     expect(failure).toEqual(new Error("No more resizes."));
-    expect(calls.at(-1)).toBe("remove pipeline-check-input.jpg");
+    expect(calls.slice(-2)).toEqual([
+      "remove pipeline-check-input.jpg",
+      "remove pipeline-check-crop-display.jpg",
+    ]);
   });
 
   test("rejects and removes the photo when the photo cannot be written", async () => {
@@ -356,13 +409,115 @@ describe("runPipelineCheck", () => {
       "remove pipeline-check-output.jpg",
       "remove pipeline-check-thumbnail.jpg",
       "remove pipeline-check-turned-output.jpg",
+      "remove pipeline-check-crop-display.jpg",
       "remove pipeline-check-input.jpg",
+      "remove pipeline-check-crop-display.jpg",
+    ]);
+  });
+});
+
+describe("runPipelineCheck: crop data", () => {
+  test("passes when the crop data of the two photos agree with the test page", async () => {
+    const { deps } = fakes(pageRuns());
+
+    const { crop, pass } = await runPipelineCheck(deps);
+
+    expect(crop).toMatchObject({
+      displayEdge: 2048,
+      sourceWidth: 4032,
+      sourceHeight: 3024,
+      displayWidth: 2048,
+      displayHeight: 1536,
+      segments: 4,
+      sidesCovered: 4,
+      outlineFound: true,
+      outlineCorrect: true,
+      turned: { sourceWidth: 4032, sourceHeight: 3024, outlineCorrect: true },
+      pass: true,
+    });
+    expect(crop.time.label).toBe("Crop data");
+    expect(crop.time.medianMs).toBeGreaterThanOrEqual(0);
+    expect(crop.time.maxMs).toBeGreaterThanOrEqual(crop.time.medianMs);
+    expect(pass).toBe(true);
+  });
+
+  test("counts a side with a segment that is 20 pixels or less from it", async () => {
+    const segments = [
+      onSide(CORNERS.topLeft, CORNERS.topRight, 19),
+      ...CROP_AID.segments.slice(1),
+      // Near the line of the top side, but past its end: it covers no side.
+      { start: { x: 3700, y: 352 }, end: { x: 3900, y: 356 } },
+    ];
+    const { deps } = fakes(pageRuns(), undefined, crops({ segments }));
+
+    const { crop } = await runPipelineCheck(deps);
+
+    expect(crop).toMatchObject({ segments: 5, sidesCovered: 4, pass: true });
+  });
+
+  test("fails when a side of the test page has no segment near it", async () => {
+    const segments = [onSide(CORNERS.topLeft, CORNERS.topRight, 25), ...CROP_AID.segments.slice(1)];
+    const { deps } = fakes(pageRuns(), undefined, crops({ segments }));
+
+    const result = await runPipelineCheck(deps);
+
+    expect(result.crop).toMatchObject({ sidesCovered: 3, pass: false });
+    // The M0 gate does not change.
+    expect(result.pass).toBe(true);
+  });
+
+  test("fails when the source size differs from the size of the page run", async () => {
+    const swapped = { sourceWidth: 3024, sourceHeight: 4032 };
+    const upright = fakes(pageRuns(), undefined, crops(swapped));
+    expect((await runPipelineCheck(upright.deps)).crop.pass).toBe(false);
+
+    const turned = fakes(pageRuns(), undefined, crops({}, swapped));
+    const { crop } = await runPipelineCheck(turned.deps);
+    expect(crop.turned).toMatchObject({ sourceWidth: 3024, sourceHeight: 4032 });
+    expect(crop.pass).toBe(false);
+  });
+
+  test("fails when the display copy is larger than 2,048 pixels or has another shape", async () => {
+    const large = fakes(pageRuns(), undefined, crops({ displayWidth: 2049, displayHeight: 1537 }));
+    expect((await runPipelineCheck(large.deps)).crop.pass).toBe(false);
+
+    // 1,536 pixels is the height for a width of 2,048: 1 pixel more is accepted, 2 are not.
+    const near = fakes(pageRuns(), undefined, crops({ displayHeight: 1537 }));
+    expect((await runPipelineCheck(near.deps)).crop.pass).toBe(true);
+    const far = fakes(pageRuns(), undefined, crops({ displayHeight: 1538 }));
+    expect((await runPipelineCheck(far.deps)).crop.pass).toBe(false);
+  });
+
+  test("fails when the outline of a photo is not found or is wrong", async () => {
+    const missing = fakes(pageRuns(), undefined, crops({ outline: null }));
+    expect((await runPipelineCheck(missing.deps)).crop).toMatchObject({
+      outlineFound: false,
+      outlineCorrect: false,
+      pass: false,
+    });
+
+    const wrong = { ...CORNERS, topLeft: { x: CORNERS.topLeft.x + 25, y: CORNERS.topLeft.y } };
+    const turned = fakes(pageRuns(), undefined, crops({}, { outline: wrong }));
+    const { crop } = await runPipelineCheck(turned.deps);
+    expect(crop).toMatchObject({ outlineCorrect: true, turned: { outlineCorrect: false } });
+    expect(crop.pass).toBe(false);
+  });
+
+  test("removes the photo and the display copy when the crop data fail", async () => {
+    const { calls, deps } = fakes(pageRuns(), undefined, []);
+
+    const failure = await runPipelineCheck(deps).catch((error: unknown) => error);
+
+    expect(failure).toEqual(new Error("No more crop data."));
+    expect(calls.slice(-2)).toEqual([
+      "remove pipeline-check-input.jpg",
+      "remove pipeline-check-crop-display.jpg",
     ]);
   });
 });
 
 describe("removePipelineCheckFiles", () => {
-  test("removes the photo, the pages and the thumbnail", async () => {
+  test("removes the photo, the pages, the thumbnail and the display copy", async () => {
     const { calls, deps } = fakes([]);
 
     await removePipelineCheckFiles(deps.files);
@@ -372,6 +527,7 @@ describe("removePipelineCheckFiles", () => {
       "remove pipeline-check-output.jpg",
       "remove pipeline-check-thumbnail.jpg",
       "remove pipeline-check-turned-output.jpg",
+      "remove pipeline-check-crop-display.jpg",
     ]);
   });
 });

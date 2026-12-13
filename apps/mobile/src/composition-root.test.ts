@@ -153,6 +153,24 @@ void mock.module("image-pipeline", () => ({
       disk.set(output, bytesOf("thumbnail"));
       return { width: 400, height: 300, totalMs: 1 };
     },
+    prepareCrop: async (input: string, _display: string, displayEdge: number) => ({
+      sourceWidth: 4032,
+      sourceHeight: 3024,
+      displayWidth: displayEdge,
+      displayHeight: (displayEdge * 3) / 4,
+      segments: [{ start: { x: 0, y: 10 }, end: { x: 4032, y: 10 } }],
+      // Nitro gives no outline property when the detector found no outline.
+      ...(input === "page.jpg"
+        ? {
+            outline: {
+              topLeft: { x: 1, y: 2 },
+              topRight: { x: 30, y: 2 },
+              bottomRight: { x: 30, y: 40 },
+              bottomLeft: { x: 1, y: 40 },
+            },
+          }
+        : {}),
+    }),
   }),
 }));
 const picked = { canceled: false, assets: [{ uri: "cache/ImagePicker/photo.jpg" }] };
@@ -319,6 +337,28 @@ describe("the app with the encrypted database", () => {
 
     expect(nativeCorners.at(-1)).toBe(corners);
     expect(run.detect).toBeNull();
+  });
+
+  test("gives the crop aid with a null outline, not undefined, when the native detector found none", async () => {
+    expect(await nitroImagePipeline.prepareCrop("flat.jpg", "display.jpg", 2048)).toEqual({
+      sourceWidth: 4032,
+      sourceHeight: 3024,
+      displayWidth: 2048,
+      displayHeight: 1536,
+      segments: [{ start: { x: 0, y: 10 }, end: { x: 4032, y: 10 } }],
+      outline: null,
+    });
+  });
+
+  test("gives the outline of the native detector in the crop aid", async () => {
+    const aid = await nitroImagePipeline.prepareCrop("page.jpg", "display.jpg", 2048);
+
+    expect(aid.outline).toEqual({
+      topLeft: { x: 1, y: 2 },
+      topRight: { x: 30, y: 2 },
+      bottomRight: { x: 30, y: 40 },
+      bottomLeft: { x: 1, y: 40 },
+    });
   });
 
   test("makes a new document from a photo of the camera, with the step Captured", async () => {

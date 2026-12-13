@@ -1,4 +1,13 @@
-import type { ImagePipeline, PipelineRun, Quad, ResizeRun, TemporaryFiles } from "./ports";
+import type {
+  CropAid,
+  ImagePipeline,
+  PipelineRun,
+  Point,
+  Quad,
+  ResizeRun,
+  Segment,
+  TemporaryFiles,
+} from "./ports";
 
 export type PipelineCheckDeps = {
   pipeline: ImagePipeline;
@@ -57,6 +66,32 @@ export type PipelineCheckResult = {
     height: number;
     imageUri: string;
   };
+  /**
+   * The crop data (`prepareCrop`) of the upright test photo, 5 times, and of the turned test photo.
+   * The time is measured in JavaScript, thus it includes the call to the native code.
+   */
+  crop: {
+    time: StageTime;
+    displayEdge: number;
+    sourceWidth: number;
+    sourceHeight: number;
+    displayWidth: number;
+    displayHeight: number;
+    /** The number of segments of the last crop data of the upright photo. */
+    segments: number;
+    /** The number of sides of the test page (0 to 4) with a segment near them. */
+    sidesCovered: number;
+    outlineFound: boolean;
+    /** True when each corner of the outline is near the same corner of the test photo. */
+    outlineCorrect: boolean;
+    turned: { sourceWidth: number; sourceHeight: number; outlineCorrect: boolean };
+    /**
+     * True when the source sizes of the two photos are the size of the page run, the display copy
+     * has a long edge of `displayEdge` or less and the shape of the photo, the two outlines are
+     * correct, and the 4 sides have a segment.
+     */
+    pass: boolean;
+  };
 };
 
 const RUNS = 5;
@@ -66,6 +101,9 @@ const INPUT = "pipeline-check-input.jpg";
 const OUTPUT = "pipeline-check-output.jpg";
 const THUMBNAIL = "pipeline-check-thumbnail.jpg";
 const TURNED_OUTPUT = "pipeline-check-turned-output.jpg";
+const CROP_DISPLAY = "pipeline-check-crop-display.jpg";
+// The long edge of the display copy of the crop editor.
+const DISPLAY_EDGE = 2048;
 const THUMBNAIL_EDGE = 400;
 // The largest distance between a detected corner and the corner of the test photo, for a long edge
 // of 4,032 pixels (12 megapixels). The distance changes with the long edge of the photo.
@@ -102,6 +140,45 @@ function isNear(found: Quad, known: Quad, maxError: number): boolean {
   );
 }
 
+/**
+ * True when a segment is near the side from `a` to `b`: each end is `maxError` pixels or less from
+ * the line of the side, and the segment overlaps the side.
+ */
+function isNearSide(segment: Segment, a: Point, b: Point, maxError: number): boolean {
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  const ux = (b.x - a.x) / length;
+  const uy = (b.y - a.y) / length;
+  const offset = (p: Point) => Math.abs((p.x - a.x) * uy - (p.y - a.y) * ux);
+  const along = (p: Point) => (p.x - a.x) * ux + (p.y - a.y) * uy;
+  const first = Math.min(along(segment.start), along(segment.end));
+  const last = Math.max(along(segment.start), along(segment.end));
+  return (
+    offset(segment.start) <= maxError &&
+    offset(segment.end) <= maxError &&
+    last > 0 &&
+    first < length
+  );
+}
+
+/** The number of sides of `page` with a segment near them. */
+function sidesCovered(segments: readonly Segment[], page: Quad, maxError: number): number {
+  const corners = [page.topLeft, page.topRight, page.bottomRight, page.bottomLeft];
+  return corners.filter((a, index) => {
+    const b = corners[(index + 1) % 4] ?? a;
+    return segments.some((segment) => isNearSide(segment, a, b, maxError));
+  }).length;
+}
+
+/** Gives the crop data and the time of the call in milliseconds. */
+async function timedCrop(
+  pipeline: ImagePipeline,
+  files: TemporaryFiles,
+): Promise<{ aid: CropAid; ms: number }> {
+  const start = performance.now();
+  const aid = await pipeline.prepareCrop(files.path(INPUT), files.path(CROP_DISPLAY), DISPLAY_EDGE);
+  return { aid, ms: performance.now() - start };
+}
+
 /** The four corners of the full photo. */
 function fullFrame(width: number, height: number): Quad {
   return {
@@ -116,9 +193,10 @@ function fullFrame(width: number, height: number): Quad {
  * Proves on the device that the native pipeline is fast enough, finds the page and reads photos
  * upright: writes a synthetic 12-megapixel photo, processes it 5 times as the import does (one call
  * that finds the outline and makes the page), measures each stage and compares the outline with the
- * known corners, makes a 400-pixel thumbnail of it 5 times, then processes the same photo stored
- * turned with EXIF orientation 6. The photo is removed at the end. The pages and the thumbnail stay
- * for the screen to show, until `removePipelineCheckFiles` removes them.
+ * known corners, makes a 400-pixel thumbnail of it 5 times, gets the crop data of the manual crop 5
+ * times, then processes the same photo stored turned with EXIF orientation 6 and gets its crop data.
+ * The photo and the display copy of the crop are removed at the end. The pages and the thumbnail
+ * stay for the screen to show, until `removePipelineCheckFiles` removes them.
  */
 export async function runPipelineCheck(deps: PipelineCheckDeps): Promise<PipelineCheckResult> {
   const { pipeline, files } = deps;
@@ -126,6 +204,9 @@ export async function runPipelineCheck(deps: PipelineCheckDeps): Promise<Pipelin
 
   const runs: PipelineRun[] = [];
   const resizes: ResizeRun[] = [];
+  const cropTimes: number[] = [];
+  let cropAid: CropAid | undefined;
+  let turnedCropAid: CropAid;
   let turned: PipelineRun;
   let corners: Quad;
   try {
@@ -139,13 +220,21 @@ export async function runPipelineCheck(deps: PipelineCheckDeps): Promise<Pipelin
       // oxlint-disable-next-line no-await-in-loop -- One run at a time.
       resizes.push(await pipeline.resize(files.path(INPUT), files.path(THUMBNAIL), THUMBNAIL_EDGE));
     }
+    for (let index = 0; index < RUNS; index++) {
+      // oxlint-disable-next-line no-await-in-loop -- One run at a time.
+      const { aid, ms } = await timedCrop(pipeline, files);
+      cropAid = aid;
+      cropTimes.push(ms);
+    }
     const lastRun = runs.at(-1);
     const usedCorners =
       lastRun?.detect?.corners ?? fullFrame(lastRun?.sourceWidth ?? 0, lastRun?.sourceHeight ?? 0);
     await pipeline.writeTestPhoto(files.path(INPUT), TURNED_ORIENTATION);
     turned = await pipeline.process(files.path(INPUT), usedCorners, files.path(TURNED_OUTPUT));
+    turnedCropAid = (await timedCrop(pipeline, files)).aid;
   } finally {
     await files.remove(INPUT);
+    await files.remove(CROP_DISPLAY);
   }
 
   const totals = runs.map(
@@ -163,6 +252,24 @@ export async function runPipelineCheck(deps: PipelineCheckDeps): Promise<Pipelin
   const maxError =
     (MAX_CORNER_ERROR * Math.max(last?.sourceWidth ?? 0, last?.sourceHeight ?? 0)) / TWELVE_MP_EDGE;
   const isCorrect = lastCorners !== null && isNear(lastCorners, corners, maxError);
+
+  // RUNS is more than 0, thus `cropAid` is set: the turned photo is only for the type.
+  const crop = cropAid ?? turnedCropAid;
+  const isSameSource = (aid: CropAid) =>
+    aid.sourceWidth === last?.sourceWidth && aid.sourceHeight === last.sourceHeight;
+  const { sourceWidth, sourceHeight, displayWidth, displayHeight } = crop;
+  // The display copy has the shape of the photo: each edge is 1 pixel or less from the edge of the
+  // photo at the scale of the long edge.
+  const displayLong = Math.max(displayWidth, displayHeight);
+  const scale = displayLong / Math.max(sourceWidth, sourceHeight);
+  const isDisplaySize =
+    displayLong <= DISPLAY_EDGE &&
+    Math.abs(displayWidth - sourceWidth * scale) <= 1 &&
+    Math.abs(displayHeight - sourceHeight * scale) <= 1;
+  const covered = sidesCovered(crop.segments, corners, maxError);
+  const isOutlineCorrect = crop.outline !== null && isNear(crop.outline, corners, maxError);
+  const isTurnedOutlineCorrect =
+    turnedCropAid.outline !== null && isNear(turnedCropAid.outline, corners, maxError);
 
   return {
     runs: runs.length,
@@ -201,6 +308,30 @@ export async function runPipelineCheck(deps: PipelineCheckDeps): Promise<Pipelin
       height: turned.height,
       imageUri: files.uri(TURNED_OUTPUT),
     },
+    crop: {
+      time: stageTime("Crop data", cropTimes),
+      displayEdge: DISPLAY_EDGE,
+      sourceWidth,
+      sourceHeight,
+      displayWidth,
+      displayHeight,
+      segments: crop.segments.length,
+      sidesCovered: covered,
+      outlineFound: crop.outline !== null,
+      outlineCorrect: isOutlineCorrect,
+      turned: {
+        sourceWidth: turnedCropAid.sourceWidth,
+        sourceHeight: turnedCropAid.sourceHeight,
+        outlineCorrect: isTurnedOutlineCorrect,
+      },
+      pass:
+        isSameSource(crop) &&
+        isSameSource(turnedCropAid) &&
+        isDisplaySize &&
+        isOutlineCorrect &&
+        isTurnedOutlineCorrect &&
+        covered === 4,
+    },
   };
 }
 
@@ -210,4 +341,5 @@ export async function removePipelineCheckFiles(files: TemporaryFiles): Promise<v
   await files.remove(OUTPUT);
   await files.remove(THUMBNAIL);
   await files.remove(TURNED_OUTPUT);
+  await files.remove(CROP_DISPLAY);
 }

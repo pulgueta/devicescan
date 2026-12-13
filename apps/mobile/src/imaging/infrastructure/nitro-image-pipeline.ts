@@ -30,4 +30,13 @@ export const nitroImagePipeline: ImagePipeline = {
   },
   resize: (inputPath, outputPath, maxEdge) =>
     getImagePipeline().resize(inputPath, outputPath, maxEdge),
+  prepareCrop: async (inputPath, displayPath, displayEdge) => {
+    const { outline, ...aid } = await getImagePipeline().prepareCrop(
+      inputPath,
+      displayPath,
+      displayEdge,
+    );
+    // Nitro gives no `outline` property when the detector found no outline.
+    return { ...aid, outline: outline ?? null };
+  },
 };

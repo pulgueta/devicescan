@@ -85,12 +85,19 @@ function PageImage({
 }
 
 function Result({ result }: { result: PipelineCheckResult }) {
-  const { total, pass, limitMs, width, height, runs, detect, thumbnail, orientation } = result;
+  const { total, pass, limitMs, width, height, runs, detect, thumbnail, orientation, crop } =
+    result;
   const outline = !detect.found
     ? "No outline found"
     : detect.correct
       ? "Outline correct"
       : "Outline wrong";
+  const cropOutline = !crop.outlineFound
+    ? "No outline found"
+    : crop.outlineCorrect
+      ? "Outline correct"
+      : "Outline wrong";
+  const turnedCropOutline = crop.turned.outlineCorrect ? "Outline correct" : "Outline not correct";
 
   return (
     <>
@@ -182,6 +189,35 @@ function Result({ result }: { result: PipelineCheckResult }) {
         width={orientation.width}
         height={orientation.height}
       />
+      <View
+        accessible
+        accessibilityLabel={`Crop data. ${crop.pass ? "Pass" : "Fail"}. Median ${crop.time.medianMs} ms. Maximum ${crop.time.maxMs} ms. ${crop.sidesCovered} of 4 sides. ${cropOutline}. Turned photo: ${turnedCropOutline}. This check is not part of the total for one page.`}
+        className="gap-1 rounded-md bg-surface p-4"
+      >
+        <View className="flex-row items-center justify-between gap-3">
+          <Typography weight="semibold" className="flex-1">
+            Crop data
+          </Typography>
+          <PassChip pass={crop.pass} />
+        </View>
+        <Typography type="body-sm" className="text-muted">
+          Median {crop.time.medianMs} ms · Maximum {crop.time.maxMs} ms
+        </Typography>
+        <Typography type="body-sm" className="text-muted">
+          {crop.sidesCovered} of 4 sides · {crop.segments} segments · {cropOutline}
+        </Typography>
+        <Typography type="body-sm" className="text-muted">
+          Photo {crop.sourceWidth} × {crop.sourceHeight} px · Display {crop.displayWidth} ×{" "}
+          {crop.displayHeight} px · Maximum edge {crop.displayEdge.toLocaleString("en")} px
+        </Typography>
+        <Typography type="body-sm" className="text-muted">
+          Turned photo {crop.turned.sourceWidth} × {crop.turned.sourceHeight} px ·{" "}
+          {turnedCropOutline}
+        </Typography>
+        <Typography type="body-sm" className="text-muted">
+          This check is not part of the total for one page.
+        </Typography>
+      </View>
     </>
   );
 }

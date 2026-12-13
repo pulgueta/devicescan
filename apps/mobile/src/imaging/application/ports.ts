@@ -37,6 +37,25 @@ export type DetectRun = {
 /** The size of the resized image in pixels, and the time of the full resize in milliseconds. */
 export type ResizeRun = { width: number; height: number; totalMs: number };
 
+/** A straight edge in the upright source photo, from `start` to `end`, in pixels. */
+export type Segment = { start: Point; end: Point };
+
+/**
+ * What the manual crop needs for one photo, in pixels. `sourceWidth` and `sourceHeight` are the
+ * upright size of the source photo (the unit of the crop corners). `displayWidth` and
+ * `displayHeight` are the size of the display copy. `segments` are the straight edges that the
+ * classic detector found, in the source photo, for the snap (40 or less). `outline` is the page that
+ * the classic detector found, or `null` when it found no clear outline.
+ */
+export type CropAid = {
+  sourceWidth: number;
+  sourceHeight: number;
+  displayWidth: number;
+  displayHeight: number;
+  segments: Segment[];
+  outline: Quad | null;
+};
+
 /**
  * The native image pipeline. Each method runs off the JavaScript thread. The methods run one at a
  * time in the app: a call waits until the call before it ends, because each call can use up to
@@ -59,6 +78,13 @@ export type ImagePipeline = {
   process(inputPath: string, corners: Quad | null, outputPath: string): Promise<PipelineRun>;
   /** Reads a JPEG or PNG photo upright and writes a smaller JPEG copy with a long edge of `maxEdge` or less. */
   resize(inputPath: string, outputPath: string, maxEdge: number): Promise<ResizeRun>;
+  /**
+   * Reads a JPEG or PNG photo upright one time, writes a display copy as `resize` does (a long edge
+   * of `displayEdge` or less), and gives the sizes and the aids of the classic detector for the
+   * manual crop. On iOS the outline can differ from the outline of `process`, which can use Apple
+   * Vision.
+   */
+  prepareCrop(inputPath: string, displayPath: string, displayEdge: number): Promise<CropAid>;
 };
 
 /** Temporary files, by name. */
