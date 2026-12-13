@@ -12,6 +12,7 @@ import { ThemedSymbol } from "@/shared/ui/themed-symbol";
 import type { LibraryFilter, LibraryRow } from "../application/library-rows";
 import { DocumentRow } from "./document-row";
 import { LIBRARY_NOT_OPEN } from "./library-messages";
+import { UnsavedBatch } from "./unsaved-batch";
 
 type DocTypeFilter = LibraryFilter["docType"];
 
@@ -86,6 +87,7 @@ type HeaderProps = {
 function LibraryHeader({ docType, onDocTypeChange, query, onQueryChange }: HeaderProps) {
   return (
     <View className="gap-4 px-4 pb-4 android:pt-2">
+      <UnsavedBatch />
       {isAndroid ? (
         <SearchField value={query} onChange={onQueryChange}>
           <SearchField.Group>

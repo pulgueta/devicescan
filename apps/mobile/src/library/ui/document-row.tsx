@@ -22,7 +22,7 @@ const pageBox = "h-13 w-10 rounded-sm border border-border bg-page";
  * The data URI of the thumbnail. `undefined` while it loads or when there is none. The URI is kept
  * with its name, thus a row never shows the thumbnail of an earlier name (or of no name).
  */
-function useThumbnail(name: string | null) {
+export function useThumbnail(name: string | null) {
   const [loaded, setLoaded] = useState<{ name: string; uri: string | undefined }>();
 
   useEffect(() => {

@@ -34,7 +34,7 @@ function useDocument(id: string) {
 
 // The data URI of the page image, `null` when the page file does not read, or `undefined` while it
 // loads or when the document has no page. The URI is kept with its name.
-function usePageImage(name: string | null) {
+export function usePageImage(name: string | null) {
   const [loaded, setLoaded] = useState<{ name: string; uri: string | null }>();
 
   useEffect(() => {

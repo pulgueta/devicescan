@@ -6,6 +6,7 @@ import {
   formatPageCount,
   formatScanTitle,
   formatTime,
+  formatUnsavedPages,
   isSameDay,
 } from "./format";
 
@@ -112,5 +113,12 @@ describe("formatScanTitle", () => {
     expect(formatScanTitle(new Date("2027-01-01T02:00:00Z"), bogota)).toBe(
       "Scan 31 Dec 2026, 21:00",
     );
+  });
+});
+
+describe("formatUnsavedPages", () => {
+  test("says how many pages are not saved, with the singular for one page", () => {
+    expect(formatUnsavedPages(1)).toBe("1 page is not saved.");
+    expect(formatUnsavedPages(3)).toBe("3 pages are not saved.");
   });
 });

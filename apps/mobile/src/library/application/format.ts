@@ -13,6 +13,11 @@ export function formatPageCount(pageCount: number) {
   return pageCount === 1 ? "1 page" : `${pageCount} pages`;
 }
 
+/** The Library message for an interrupted batch, for example "3 pages are not saved." */
+export function formatUnsavedPages(pageCount: number) {
+  return pageCount === 1 ? "1 page is not saved." : `${pageCount} pages are not saved.`;
+}
+
 export function formatDayMonth(instant: Date, utcOffsetAt: UtcOffsetAt) {
   const local = toLocal(instant, utcOffsetAt);
   const month = local.getUTCMonth() * 3;
