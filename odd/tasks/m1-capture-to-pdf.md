@@ -76,7 +76,7 @@ The parent asks one question at a time. The numbers continue from M0.
 | Q18 | Which value does auto-capture start with in a new installation? | T7b | On. The scan screen has a switch and the app keeps the setting. Answered 2026-12-11. |
 | Q19 | What does the camera do after it takes a page? (The spec names a "batch/single mode" control but does not say how it works.) | T8 | Batch at the start. The camera stays open after each page and shows the pages in a strip. "Done" opens the review screen. A switch changes to single mode (one page, then the review screen). The app keeps the setting. Answered 2026-12-12. |
 | Q20 | What does the app do when it finds no page outline in a photo (F02: "keeps the full photo and shows the manual crop")? | T9b | The mode decides. Single mode: the crop editor opens at once. Batch mode: the camera continues, the page gets a mark in the strip, and the review shows "The app did not find the page edges. Set the crop." with a "Crop" button. Save stays available. Answered 2026-12-13. |
-| Q21 | What is "the magnifier as an adjustable value" for a screen reader (F05)? | T9c | Open. |
+| Q21 | What is "the magnifier as an adjustable value" for a screen reader (F05)? | T9c | Each of the 8 handles is an adjustable control. A swipe up or down moves it by 1 % of the photo. The spoken value gives the position and the edge state, for example "12 % from the left, 9 % from the top. On a detected edge." Answered 2026-12-13. |
 
 ## Tasks
 
@@ -541,4 +541,4 @@ Forecast: approximately 1,750 authored lines (T9a 650, T9b 750, T9c 350). Delive
 
 ## Next step
 
-T9a (writer): `prepareCrop` and the pure crop rules. T9b follows T9a (Q20 is answered). T9c waits for the answer to Q21.
+T9a (writer): `prepareCrop` and the pure crop rules. T9b follows T9a, then T9c. Q20 and Q21 are answered; no owner question is open for T9.
