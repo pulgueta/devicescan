@@ -1,4 +1,8 @@
+import { moveItem } from "../domain/page-order";
 import type { BatchPage } from "./batch";
+
+// The rules of a drag in the strip, for the ui folder (it does not import the domain).
+export { dropIndex, slotAfterMove } from "../domain/page-order";
 
 // The plain state of the review screen. A deleted page is hidden at once, and the delete is
 // committed later (when the undo message goes, or before the next change). Thus the person can
@@ -80,4 +84,25 @@ export function hidePage(
 export function undoHide(state: ReviewState): ReviewState {
   if (state.hiddenId === null) return state;
   return { selectedId: state.hiddenId, hiddenId: null };
+}
+
+/**
+ * The pages in the order of a drag that is not stored yet: the page `pageId` at the place `to`
+ * among the pages that show. The hidden page does not show and has no place in the drag; it goes
+ * to the end. Gives the pages in their order when the page or the place is not there.
+ */
+export function dropPage(
+  pages: readonly BatchPage[],
+  state: ReviewState,
+  pageId: string,
+  to: number,
+): BatchPage[] {
+  const { visible } = reviewView(pages, state);
+  const moved = moveItem(
+    visible,
+    visible.findIndex((page) => page.id === pageId),
+    to,
+  );
+  if (moved === null) return [...pages];
+  return [...moved, ...pages.filter((page) => page.id === state.hiddenId)];
 }

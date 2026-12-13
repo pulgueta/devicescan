@@ -324,6 +324,25 @@ describe("moveBatchPage", () => {
     expect(calls).toEqual(["reorder draft p2 p1 p3", "reorder draft p2 p3 p1"]);
   });
 
+  test("moves a page over more than one place: first to last, last to first, from the middle", async () => {
+    const { deps, calls } = fakes(draftOf(["camera", "camera", "camera", "camera"]));
+
+    // The fake keeps each new order.
+    await moveBatchPage(deps, "draft", "p1", 3);
+    await moveBatchPage(deps, "draft", "p1", -3);
+    await moveBatchPage(deps, "draft", "p2", 2);
+
+    expect(calls).toEqual([
+      "reorder draft p2 p3 p4 p1",
+      "reorder draft p1 p2 p3 p4",
+      "reorder draft p1 p3 p4 p2",
+    ]);
+    expect(await failure(moveBatchPage(deps, "draft", "p3", 3))).toBe(
+      "Error: The page p3 cannot move to that place.",
+    );
+    expect(calls).toHaveLength(3);
+  });
+
   test("refuses a move past an end, and writes nothing", async () => {
     const { deps, calls } = fakes(draftOf(["camera", "camera"]));
 

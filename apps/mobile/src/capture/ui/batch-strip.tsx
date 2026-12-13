@@ -1,15 +1,31 @@
 import { useFocusEffect } from "expo-router";
 import { PressableFeedback } from "heroui-native/pressable-feedback";
 import { Typography } from "heroui-native/text";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { Image, ScrollView, View } from "react-native";
 import type { AccessibilityActionEvent } from "react-native";
+import {
+  GestureDetector,
+  ScrollView as GestureScrollView,
+  usePanGesture,
+} from "react-native-gesture-handler";
+import Animated, {
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+import type { SharedValue } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 
 import { getBatch } from "@/composition-root";
 import { formatPageCount } from "@/library/application/format";
 import { useThumbnail } from "@/library/ui/document-row";
 
 import type { Batch, BatchPage } from "../application/batch";
+import { dropIndex, slotAfterMove } from "../application/review-state";
 
 /**
  * The open batch. It is read each time the screen gets the focus, because the other scan screen can
@@ -51,6 +67,7 @@ function PageTile({
   label,
   hint,
   isSelected,
+  isLifted = false,
   isDisabled,
   moves,
   onPress,
@@ -60,6 +77,8 @@ function PageTile({
   label: string;
   hint: string | undefined;
   isSelected: boolean;
+  /** The person drags the page. */
+  isLifted?: boolean;
   isDisabled: boolean;
   /** The screen reader actions that move the page. Empty for none. */
   moves: { name: string; label: string; offset: number }[];
@@ -84,7 +103,7 @@ function PageTile({
       }))}
       onAccessibilityAction={onAction}
       isDisabled={isDisabled}
-      className={`rounded-md border-2 p-0.5 ${isSelected ? "border-marker" : "border-transparent"}`}
+      className={`rounded-md border-2 p-0.5 ${borderOf(isSelected, isLifted)}`}
       onPress={onPress}
     >
       {uri === undefined ? (
@@ -96,6 +115,202 @@ function PageTile({
   );
 }
 
+function borderOf(isSelected: boolean, isLifted: boolean) {
+  if (isLifted) return "border-on-camera";
+  return isSelected ? "border-marker" : "border-transparent";
+}
+
+// The size of a tile: `tileBox` (48 x 64) in the frame of `PageTile` (`p-0.5` and `border-2`). The
+// strip with drag places each tile with these numbers. Change them with the class names.
+const TILE_WIDTH = 56;
+const TILE_HEIGHT = 72;
+const GAP = 8;
+const STEP = TILE_WIDTH + GAP;
+// The press time before a tile lifts. A swipe before this time scrolls the strip (a movement of
+// more than about 10 points stops the drag), and a short press selects the page.
+const LIFT_MS = 300;
+const SHIFT_MS = 150;
+// A lifted tile is this much larger. The row has space above and below it for that.
+const LIFT_SCALE = 1.08;
+
+/** The drag of the strip, on the UI thread. `id` is the page that the person drags, or null. */
+type Drag = {
+  id: SharedValue<string | null>;
+  from: SharedValue<number>;
+  distance: SharedValue<number>;
+};
+
+/**
+ * A tile that a long press lifts. The tile then follows the finger, and the other tiles move to
+ * show the place where it goes. At the release the place of each tile changes in `places` (on the
+ * UI thread, thus with no jump), then `onDrop` gets the move on the JS thread. Without "reduce
+ * motion", the tiles move with a short timing and no spring.
+ */
+function DraggableTile({
+  pageId,
+  index,
+  count,
+  drag,
+  places,
+  isDisabled,
+  onLift,
+  onDrop,
+  children,
+}: {
+  pageId: string;
+  index: number;
+  count: number;
+  drag: Drag;
+  /** The place of each page in the strip, by its id. */
+  places: SharedValue<Record<string, number>>;
+  isDisabled: boolean;
+  onLift: (pageId: string | null) => void;
+  onDrop: (pageId: string, offset: number) => void;
+  children: ReactNode;
+}) {
+  const reduceMotion = useReducedMotion();
+  const x = useSharedValue(index * STEP);
+
+  useAnimatedReaction(
+    () => {
+      const slot = places.get()[pageId] ?? index;
+      const draggedId = drag.id.get();
+      if (draggedId === pageId) return { x: slot * STEP + drag.distance.get(), follows: true };
+      if (draggedId === null) return { x: slot * STEP, follows: false };
+      const from = drag.from.get();
+      const to = dropIndex(from, drag.distance.get(), STEP, count);
+      return { x: slotAfterMove(slot, from, to) * STEP, follows: false };
+    },
+    (next, previous) => {
+      if (next.follows || reduceMotion) x.set(next.x);
+      else if (next.x !== previous?.x) x.set(withTiming(next.x, { duration: SHIFT_MS }));
+    },
+  );
+
+  const style = useAnimatedStyle(() => {
+    const isLifted = drag.id.get() === pageId;
+    return {
+      zIndex: isLifted ? 1 : 0,
+      transform: [{ translateX: x.get() }, { scale: isLifted ? LIFT_SCALE : 1 }],
+    };
+  });
+
+  // The lift renders the row again during the drag. A config that stays the same object does not
+  // change the gesture handler then.
+  const config = useMemo(
+    () => ({
+      activateAfterLongPress: LIFT_MS,
+      enabled: !isDisabled,
+      onActivate: () => {
+        "worklet";
+        drag.from.set(places.get()[pageId] ?? index);
+        drag.distance.set(0);
+        drag.id.set(pageId);
+        scheduleOnRN(onLift, pageId);
+      },
+      onUpdate: (event: { translationX: number }) => {
+        "worklet";
+        drag.distance.set(event.translationX);
+      },
+      onDeactivate: (event: { canceled: boolean }) => {
+        "worklet";
+        const from = drag.from.get();
+        const to = event.canceled ? from : dropIndex(from, drag.distance.get(), STEP, count);
+        if (to !== from) {
+          const before = places.get();
+          const after: Record<string, number> = {};
+          for (const placedId of Object.keys(before)) {
+            after[placedId] = slotAfterMove(before[placedId] ?? 0, from, to);
+          }
+          places.set(after);
+        }
+        drag.id.set(null);
+        scheduleOnRN(onLift, null);
+        if (to !== from) scheduleOnRN(onDrop, pageId, to - from);
+      },
+    }),
+    [count, drag, index, isDisabled, onDrop, onLift, pageId, places],
+  );
+  const pan = usePanGesture(config);
+
+  return (
+    <GestureDetector gesture={pan}>
+      {/* oxlint-disable-next-line react/forbid-component-props -- The animated place of the drag. */}
+      <Animated.View className="absolute top-1 left-0" style={style}>
+        {children}
+      </Animated.View>
+    </GestureDetector>
+  );
+}
+
+/**
+ * The row of tiles with drag. Each tile has an absolute place from `places`, not from the order of
+ * the list: thus the order on the screen can change on the UI thread at the release, before the
+ * new order of the pages comes back as props. `places` follows the order of `pages` each time it
+ * changes while no change of the batch runs, and when a change ends (also back to the stored order
+ * after a failure, or after a drop that the screen did not take).
+ */
+function DraggableRow({
+  pages,
+  isDisabled,
+  onDrop,
+  renderTile,
+}: {
+  pages: BatchPage[];
+  isDisabled: boolean;
+  onDrop: (pageId: string, offset: number) => void;
+  renderTile: (page: BatchPage, index: number, isLifted: boolean) => ReactNode;
+}) {
+  const [liftedId, setLiftedId] = useState<string | null>(null);
+  const id = useSharedValue<string | null>(null);
+  const from = useSharedValue(0);
+  const distance = useSharedValue(0);
+  const drag = useMemo<Drag>(() => ({ id, from, distance }), [id, from, distance]);
+  const places = useSharedValue<Record<string, number>>({});
+  const order = pages.map((page) => page.id).join(" ");
+  // The parent gives a new function at each render. The tiles get one that does not change.
+  const latestDrop = useRef(onDrop);
+  useEffect(() => {
+    latestDrop.current = onDrop;
+  }, [onDrop]);
+  const drop = useCallback(
+    (pageId: string, offset: number) => latestDrop.current(pageId, offset),
+    [],
+  );
+
+  useEffect(() => {
+    // While a change runs, the places stay as the drop put them.
+    if (isDisabled) return;
+    places.set(Object.fromEntries(order.split(" ").map((pageId, index) => [pageId, index])));
+  }, [isDisabled, order, places]);
+
+  return (
+    <GestureScrollView horizontal showsHorizontalScrollIndicator={false}>
+      <View
+        className="mx-4"
+        // oxlint-disable-next-line react/forbid-component-props -- The tiles have absolute places: the row size comes from the page count.
+        style={{ width: pages.length * STEP - GAP, height: TILE_HEIGHT + 8 }}
+      >
+        {pages.map((page, index) => (
+          <DraggableTile
+            key={page.id}
+            pageId={page.id}
+            index={index}
+            count={pages.length}
+            drag={drag}
+            places={places}
+            isDisabled={isDisabled}
+            onLift={setLiftedId}
+            onDrop={drop}
+          >
+            {renderTile(page, index, page.id === liftedId)}
+          </DraggableTile>
+        ))}
+      </View>
+    </GestureScrollView>
+  );
+}
+
 const MOVE_LEFT = { name: "moveLeft", label: "Move left", offset: -1 };
 const MOVE_RIGHT = { name: "moveRight", label: "Move right", offset: 1 };
 
@@ -103,7 +318,9 @@ const MOVE_RIGHT = { name: "moveRight", label: "Move right", offset: 1 };
  * The pages of the batch in their order, with the page count. Each thumbnail has the label "Page 2
  * of 5". `selectedId` marks the page that the review screen shows. `isDisabled` disables each
  * thumbnail (for example while a page job runs). With `onMove`, each thumbnail has the screen reader
- * actions "Move left" and "Move right" (not at the ends).
+ * actions "Move left" and "Move right" (not at the ends). With `onDrop`, a long press lifts a
+ * thumbnail and a drag moves it along the strip (an extra for touch: the actions stay the way for
+ * screen reader users).
  */
 export function BatchStrip({
   pages,
@@ -112,6 +329,7 @@ export function BatchStrip({
   isDisabled = false,
   onSelect,
   onMove,
+  onDrop,
 }: {
   pages: BatchPage[];
   selectedId?: string | undefined;
@@ -121,38 +339,44 @@ export function BatchStrip({
   onSelect: (pageId: string) => void;
   /** Moves the page `offset` places: -1 to the left, 1 to the right. */
   onMove?: (pageId: string, offset: number) => void;
+  /** A drag put the page `offset` places from its place: negative to the left. */
+  onDrop?: (pageId: string, offset: number) => void;
 }) {
+  const tile = (page: BatchPage, index: number, isLifted = false) => (
+    <PageTile
+      key={page.id}
+      page={page}
+      label={`Page ${index + 1} of ${pages.length}`}
+      hint={hint}
+      isSelected={page.id === selectedId}
+      isLifted={isLifted}
+      isDisabled={isDisabled}
+      moves={
+        onMove === undefined || isDisabled
+          ? []
+          : [...(index > 0 ? [MOVE_LEFT] : []), ...(index < pages.length - 1 ? [MOVE_RIGHT] : [])]
+      }
+      onPress={() => onSelect(page.id)}
+      onMove={(offset) => onMove?.(page.id, offset)}
+    />
+  );
+
   return (
     <View className="gap-2">
       <Typography type="body-sm" className="px-4 text-on-camera">
         {formatPageCount(pages.length)}
       </Typography>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerClassName="gap-2 px-4"
-      >
-        {pages.map((page, index) => (
-          <PageTile
-            key={page.id}
-            page={page}
-            label={`Page ${index + 1} of ${pages.length}`}
-            hint={hint}
-            isSelected={page.id === selectedId}
-            isDisabled={isDisabled}
-            moves={
-              onMove === undefined || isDisabled
-                ? []
-                : [
-                    ...(index > 0 ? [MOVE_LEFT] : []),
-                    ...(index < pages.length - 1 ? [MOVE_RIGHT] : []),
-                  ]
-            }
-            onPress={() => onSelect(page.id)}
-            onMove={(offset) => onMove?.(page.id, offset)}
-          />
-        ))}
-      </ScrollView>
+      {onDrop === undefined ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerClassName="gap-2 px-4"
+        >
+          {pages.map((page, index) => tile(page, index))}
+        </ScrollView>
+      ) : (
+        <DraggableRow pages={pages} isDisabled={isDisabled} onDrop={onDrop} renderTile={tile} />
+      )}
     </View>
   );
 }

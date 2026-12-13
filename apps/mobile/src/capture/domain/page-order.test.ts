@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { moveItem } from "./page-order";
+import { dropIndex, moveItem, slotAfterMove } from "./page-order";
 
 describe("moveItem", () => {
   const pages = ["p1", "p2", "p3", "p4"];
@@ -30,5 +30,53 @@ describe("moveItem", () => {
   test("does not change the list that it gets", () => {
     moveItem(pages, 0, 1);
     expect(pages).toEqual(["p1", "p2", "p3", "p4"]);
+  });
+});
+
+describe("dropIndex", () => {
+  // A thumbnail of the strip is 56 points wide, with a gap of 8 points.
+  const step = 64;
+
+  test("does not move the page for a distance less than half of a step", () => {
+    expect(dropIndex(1, 0, step, 4)).toBe(1);
+    expect(dropIndex(1, 31, step, 4)).toBe(1);
+    expect(dropIndex(1, -31, step, 4)).toBe(1);
+  });
+
+  test("moves the page one place after half of a step", () => {
+    expect(dropIndex(1, 33, step, 4)).toBe(2);
+    expect(dropIndex(1, -33, step, 4)).toBe(0);
+    expect(dropIndex(1, step, step, 4)).toBe(2);
+  });
+
+  test("moves the page over many places", () => {
+    expect(dropIndex(0, 2 * step + 10, step, 4)).toBe(2);
+    expect(dropIndex(3, -3 * step, step, 4)).toBe(0);
+    expect(dropIndex(0, 3 * step - 20, step, 4)).toBe(3);
+  });
+
+  test("stops at the first and at the last place", () => {
+    expect(dropIndex(2, 1000, step, 4)).toBe(3);
+    expect(dropIndex(1, -1000, step, 4)).toBe(0);
+    expect(dropIndex(3, step, step, 4)).toBe(3);
+    expect(dropIndex(0, -step, step, 4)).toBe(0);
+  });
+
+  test("does not move the page of a strip with one page", () => {
+    expect(dropIndex(0, 500, step, 1)).toBe(0);
+    expect(dropIndex(0, -500, step, 1)).toBe(0);
+  });
+});
+
+describe("slotAfterMove", () => {
+  test("gives the place of each item after a move, as moveItem", () => {
+    const items = ["p1", "p2", "p3", "p4"];
+    for (let from = 0; from < items.length; from++) {
+      for (let to = 0; to < items.length; to++) {
+        const moved = moveItem(items, from, to) ?? [];
+        const slots = items.map((_, slot) => slotAfterMove(slot, from, to));
+        expect(items.map((item) => moved.indexOf(item))).toEqual(slots);
+      }
+    }
   });
 });

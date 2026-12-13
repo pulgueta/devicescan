@@ -553,6 +553,33 @@ describe("the review actions with the encrypted database (T8b)", () => {
   });
 });
 
+describe("a reorder of the review", () => {
+  test("a move over two places that starts while a delete runs gives an order that agrees with the rows", async () => {
+    const before = new Set(disk.keys());
+    const { documentId, pageIds } = await batchOf(4);
+    const [first = "", second = "", third = "", fourth = ""] = pageIds;
+
+    // The review commits the open delete, then moves the last page of the pages that show (first,
+    // third, fourth) to the first place: two places to the left.
+    const deleted = deletePage(documentId, second);
+    const moved = movePage(documentId, fourth, -2);
+    await Promise.all([deleted, moved]);
+
+    expect((await pageRows(documentId)).map((row) => [row.id, row.position])).toEqual([
+      [fourth, 0],
+      [first, 1],
+      [third, 2],
+    ]);
+    expect((await getBatch())?.pages.map((item) => item.id)).toEqual([fourth, first, third]);
+    // A reorder writes no event: the draft has none.
+    expect(
+      await db.getAllAsync("SELECT kind FROM document_events WHERE document_id = ?", [documentId]),
+    ).toEqual([]);
+    await discardCurrentBatch(documentId);
+    expect(new Set(disk.keys())).toEqual(before);
+  });
+});
+
 /** A batch of `count` pages from the camera. Gives the document id and the page ids. */
 async function batchOf(count: number) {
   let result: Awaited<ReturnType<typeof takePhotoWithCamera>> | undefined;

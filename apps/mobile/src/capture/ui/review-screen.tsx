@@ -14,6 +14,7 @@ import { ThemedSymbol } from "@/shared/ui/themed-symbol";
 import type { Batch, BatchPage } from "../application/batch";
 import { QUEUED_ANNOUNCEMENT } from "../application/guidance-speech";
 import {
+  dropPage,
   hidePage,
   pageLabel,
   pageLabelOf,
@@ -190,8 +191,12 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
   // second.
   const busy = useRef(false);
   const pending = useRef<PendingDelete | null>(null);
+  // The order of a drag while its change runs: the screen shows it at once. The screen then shows
+  // the stored order again (the new order, or the old order after a failure).
+  const [dropped, setDropped] = useState<{ pageId: string; to: number } | null>(null);
 
-  const pages = batch?.pages ?? [];
+  let pages = batch?.pages ?? [];
+  if (dropped !== null) pages = dropPage(pages, state, dropped.pageId, dropped.to);
   const view = reviewView(pages, state);
   const { page } = view;
 
@@ -324,6 +329,16 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
       return "reload";
     }, NOT_MOVED);
 
+  // A drag in the strip ended at a new place. It is the same change as a move with the buttons:
+  // the open delete is committed first, then the order is stored, and the screen reader hears the
+  // new place.
+  const onDrop = (documentId: string, droppedId: string, offset: number) => {
+    if (busy.current) return;
+    const from = view.visible.findIndex((item) => item.id === droppedId);
+    setDropped({ pageId: droppedId, to: from + offset });
+    void onMove(documentId, droppedId, offset).finally(() => setDropped(null));
+  };
+
   const onRetake = (retakenId: string) =>
     runChange(async () => {
       router.push({ pathname: "/scan/retake", params: { pageId: retakenId } });
@@ -435,6 +450,7 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
           isDisabled={isBusy}
           onSelect={(selectedId) => setState((current) => ({ ...current, selectedId }))}
           onMove={(movedId, offset) => void onMove(batch.documentId, movedId, offset)}
+          onDrop={(droppedId, offset) => onDrop(batch.documentId, droppedId, offset)}
         />
       ) : null}
 

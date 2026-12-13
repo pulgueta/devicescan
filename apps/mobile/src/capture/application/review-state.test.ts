@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
 import type { BatchPage } from "./batch";
-import { REVIEW_AT_START, hidePage, pageLabelOf, reviewView, undoHide } from "./review-state";
+import {
+  REVIEW_AT_START,
+  dropPage,
+  hidePage,
+  pageLabelOf,
+  reviewView,
+  undoHide,
+} from "./review-state";
 
 const page = (id: string, hasOriginal = true): BatchPage => ({
   id,
@@ -133,5 +140,52 @@ describe("pageLabelOf", () => {
 
   test("gives nothing for a page that is not in the pages", () => {
     expect(pageLabelOf([page("p2"), page("p3")], "p1")).toBeUndefined();
+  });
+});
+
+describe("dropPage", () => {
+  const four = [page("p1"), page("p2"), page("p3"), page("p4")];
+
+  test("puts the page at its new place, and the other pages keep their order", () => {
+    expect(ids(dropPage(four, REVIEW_AT_START, "p1", 3))).toEqual(["p2", "p3", "p4", "p1"]);
+    expect(ids(dropPage(four, REVIEW_AT_START, "p4", 0))).toEqual(["p4", "p1", "p2", "p3"]);
+    expect(ids(dropPage(four, REVIEW_AT_START, "p2", 2))).toEqual(["p1", "p3", "p2", "p4"]);
+  });
+
+  test("does not count the hidden page: the place is among the pages that show", () => {
+    const state = { selectedId: "p4", hiddenId: "p2" };
+
+    const dropped = dropPage(four, state, "p4", 0);
+
+    expect(ids(reviewView(dropped, state).visible)).toEqual(["p4", "p1", "p3"]);
+    // The last place of the pages that show is 2, not 3.
+    expect(ids(reviewView(dropPage(four, state, "p1", 2), state).visible)).toEqual([
+      "p3",
+      "p4",
+      "p1",
+    ]);
+    // The hidden page stays in the list, for an undo.
+    expect(ids(dropped)).toContain("p2");
+  });
+
+  test("keeps the selected page selected", () => {
+    const state = { selectedId: "p3", hiddenId: null };
+
+    expect(reviewView(dropPage(four, state, "p3", 0), state)).toMatchObject({
+      index: 0,
+      label: "Page 1 of 4",
+      page: { id: "p3" },
+    });
+  });
+
+  test("changes nothing for a page that is not there or a place outside the pages", () => {
+    expect(ids(dropPage(four, REVIEW_AT_START, "gone", 0))).toEqual(["p1", "p2", "p3", "p4"]);
+    expect(ids(dropPage(four, REVIEW_AT_START, "p1", 4))).toEqual(["p1", "p2", "p3", "p4"]);
+    expect(ids(dropPage(four, { selectedId: undefined, hiddenId: "p2" }, "p1", 3))).toEqual([
+      "p1",
+      "p2",
+      "p3",
+      "p4",
+    ]);
   });
 });
