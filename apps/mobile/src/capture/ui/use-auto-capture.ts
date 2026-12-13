@@ -6,7 +6,11 @@ import { scheduleOnRN } from "react-native-worklets";
 
 import { getAutoCaptureSetting, setAutoCaptureSetting } from "@/composition-root";
 
-import { NO_AUTO_CAPTURE, nextAutoCapture } from "../application/auto-capture";
+import {
+  AUTO_CAPTURE_AFTER_RETURN,
+  NO_AUTO_CAPTURE,
+  nextAutoCapture,
+} from "../application/auto-capture";
 import type { Guidance } from "../application/auto-capture";
 import { AUTO_CAPTURE_AT_START } from "../application/auto-capture-setting";
 import { guidanceSpeaker } from "../application/guidance-speech";
@@ -66,6 +70,10 @@ async function speakWithScreenReader(text: string, options: AnnouncementOptions)
  * The JavaScript thread gets the guidance only when it changes: the hint pill shows it, and a screen
  * reader speaks it with the rate rule (`guidanceSpeaker`). `isHolding` is true on the UI thread while
  * the guidance is "Hold still" (the outline then has a thicker edge).
+ *
+ * Each time the screen gets the focus, the controller starts again: armed with an empty batch, not
+ * armed (`AUTO_CAPTURE_AFTER_RETURN`) with one page or more. It does not fire while the batch is not
+ * read.
  */
 export function useAutoCapture({
   outline,
@@ -73,6 +81,8 @@ export function useAutoCapture({
   view,
   isOn,
   isBusy,
+  isFocused,
+  startsArmed,
   onCapture,
 }: {
   outline: SharedValue<FrameOutline | null>;
@@ -81,18 +91,28 @@ export function useAutoCapture({
   view: SharedValue<Size>;
   isOn: boolean;
   isBusy: boolean;
+  isFocused: boolean;
+  /** True when the batch is empty. `undefined` while the batch is not read. */
+  startsArmed: boolean | undefined;
   onCapture: () => void;
 }): { guidance: Guidance | null; isHolding: SharedValue<boolean> } {
-  const isOnValue = useSharedValue(isOn);
+  const isOnValue = useSharedValue(isOn && startsArmed !== undefined);
   const isBusyValue = useSharedValue(isBusy);
   useEffect(() => {
-    isOnValue.set(isOn);
-  }, [isOn, isOnValue]);
+    isOnValue.set(isOn && startsArmed !== undefined);
+  }, [isOn, startsArmed, isOnValue]);
   useEffect(() => {
     isBusyValue.set(isBusy);
   }, [isBusy, isBusyValue]);
 
   const state = useSharedValue(NO_AUTO_CAPTURE);
+  // A start when the screen gets the focus, and when the batch changes from empty to one page or
+  // more. After a page job the controller is already not armed for the page in view, thus a start
+  // after the first page gives the same result.
+  useEffect(() => {
+    if (!isFocused || startsArmed === undefined) return;
+    state.set(startsArmed ? NO_AUTO_CAPTURE : AUTO_CAPTURE_AFTER_RETURN);
+  }, [isFocused, startsArmed, state]);
   const lastGuidance = useSharedValue<Guidance | null>(null);
   const isHolding = useSharedValue(false);
   const [guidance, setGuidance] = useState<Guidance | null>(null);

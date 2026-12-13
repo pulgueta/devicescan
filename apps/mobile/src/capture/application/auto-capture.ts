@@ -74,6 +74,11 @@ export type AutoCaptureState = {
   heldWidth: number;
   heldHeight: number;
   wasBusy: boolean;
+  /**
+   * True after a return to the camera with pages in the batch, until the first outline: that outline
+   * becomes the reference of the re-arm rule (`capturedCorners`).
+   */
+  needsReference: boolean;
 };
 
 export const NO_AUTO_CAPTURE: AutoCaptureState = {
@@ -87,6 +92,19 @@ export const NO_AUTO_CAPTURE: AutoCaptureState = {
   heldWidth: 0,
   heldHeight: 0,
   wasBusy: false,
+  needsReference: false,
+};
+
+/**
+ * The start when the scan screen gets the focus with one page or more in the batch: not armed. The
+ * page in view can be a page of the batch. The first outline is the reference, and the re-arm rule
+ * applies to it (the page is gone for `REARM_ABSENT_MS` or moves more than `REARM_MOVE`). With an
+ * empty batch, the start is `NO_AUTO_CAPTURE` (armed).
+ */
+export const AUTO_CAPTURE_AFTER_RETURN: AutoCaptureState = {
+  ...NO_AUTO_CAPTURE,
+  isArmed: false,
+  needsReference: true,
 };
 
 export type AutoCaptureStep = {
@@ -120,13 +138,29 @@ function hasMoved(state: AutoCaptureState, result: FrameOutline): boolean {
 function rearmed(state: AutoCaptureState, result: FrameOutline): AutoCaptureState {
   "worklet";
   if (state.isArmed) return state;
+  if (state.needsReference && result.corners !== null) {
+    return {
+      ...state,
+      needsReference: false,
+      capturedCorners: result.corners,
+      capturedWidth: result.frameWidth,
+      capturedHeight: result.frameHeight,
+      absentSinceMs: null,
+    };
+  }
   if (result.corners === null) {
     const since =
       state.absentSinceMs === null || result.timeMs < state.absentSinceMs
         ? result.timeMs
         : state.absentSinceMs;
     if (result.timeMs - since >= REARM_ABSENT_MS) {
-      return { ...state, isArmed: true, capturedCorners: null, absentSinceMs: null };
+      return {
+        ...state,
+        isArmed: true,
+        capturedCorners: null,
+        absentSinceMs: null,
+        needsReference: false,
+      };
     }
     return { ...state, absentSinceMs: since };
   }
@@ -200,6 +234,7 @@ export function nextAutoCapture(state: AutoCaptureState, input: AutoCaptureInput
         heldWidth: 0,
         heldHeight: 0,
         wasBusy: true,
+        needsReference: false,
       },
       shouldCapture: false,
       guidance: null,

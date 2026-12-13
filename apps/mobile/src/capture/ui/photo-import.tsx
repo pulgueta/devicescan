@@ -1,4 +1,3 @@
-import { useRouter } from "expo-router";
 import { Alert } from "heroui-native/alert";
 import { Spinner } from "heroui-native/spinner";
 import { useEffect, useState } from "react";
@@ -7,6 +6,7 @@ import { AccessibilityInfo, View } from "react-native";
 import { importPhotoFromLibrary, takePhotoWithCamera } from "@/composition-root";
 import { LIBRARY_NOT_OPEN } from "@/library/ui/library-messages";
 
+import type { Batch } from "../application/batch";
 import { QUEUED_ANNOUNCEMENT } from "../application/guidance-speech";
 import type { ImportFailure, ImportResult } from "../application/import-photo";
 import { pageJobs } from "../application/page-jobs";
@@ -23,7 +23,6 @@ type ImportState =
 
 const WORKING = "Making your page…";
 const FAILED = "The photo was not added";
-const SAVED = "Page saved.";
 const CAPTURED = "Page captured.";
 const failureText: Record<ImportFailure, string> = {
   unsupported: "The app cannot open this type of photo. Choose a different photo.",
@@ -50,13 +49,12 @@ function announceCaptured() {
 }
 
 /**
- * Makes a new page from one photo, from the photo library (`importPhoto`) or from the camera
- * (`takePicture`), then opens the new document. One job runs at a time: a second tap while a job
- * runs does nothing. When the person leaves the screen during a job, the job completes and the
- * document is in the Library, but the app does not open it.
+ * Adds a page to the open batch from one photo, from the photo library (`importPhoto`) or from the
+ * camera (`takePicture`), then gives the batch to `onAdded`. One job runs at a time: a second tap
+ * while a job runs does nothing. When the person leaves the screen during a job, the job completes
+ * and the page is in the batch, but the screen does not get the result.
  */
-export function usePhotoImport() {
-  const router = useRouter();
+export function usePhotoImport(onAdded: (batch: Batch) => void) {
   const [state, setState] = useState<ImportState>({ step: "idle" });
   // The rules "one job at a time" and "open the document only while the screen is mounted".
   const [jobs] = useState(pageJobs);
@@ -81,9 +79,15 @@ export function usePhotoImport() {
         });
       },
       (result) => {
-        if (result.outcome === "imported") {
-          announce(SAVED);
-          router.replace({ pathname: "/document/[id]", params: { id: result.documentId } });
+        if (result.outcome === "added") {
+          setState({ step: "idle" });
+          // The two systems get it: the status after a page is empty, thus Android has no live
+          // region text to read.
+          AccessibilityInfo.announceForAccessibilityWithOptions(
+            `Page ${result.batch.pages.length} added.`,
+            QUEUED_ANNOUNCEMENT,
+          );
+          onAdded(result.batch);
         } else if (result.outcome === "cancelled") {
           // The person closed the picker. No message.
           setState({ step: "idle" });

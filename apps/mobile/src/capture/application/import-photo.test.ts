@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Quad } from "@/imaging/application/ports";
-import type { DocumentEvent } from "@/library/domain/document-event";
+import type { Draft, NewDocument } from "@/library/application/ports";
+import type { CaptureSource } from "@/library/domain/document-event";
+import type { Page } from "@/library/domain/page";
 
 import {
+  addPageToBatch,
   importCameraPhoto,
   importErrorReason,
-  importPhoto,
   importPickedPhoto,
 } from "./import-photo";
 import type { ImportPhotoDeps } from "./import-photo";
@@ -30,9 +32,13 @@ const outline: Quad = {
  */
 function fakes(detected: Quad | null = outline) {
   const calls: string[] = [];
-  const work = new Map<string, Uint8Array>([["photo-0.jpg", bytesOf("photo")]]);
+  const work = new Map<string, Uint8Array>([
+    ["photo-0.jpg", bytesOf("photo")],
+    ["photo-1.jpg", bytesOf("photo")],
+  ]);
   const stored = new Map<string, Uint8Array>();
-  const created: unknown[][] = [];
+  const created: [NewDocument, Page, CaptureSource][] = [];
+  let draft: Draft | null = null;
   const failAt = new Set<string>();
   let ids = 0;
   let clock = Date.UTC(2026, 11, 9, 13, 2);
@@ -99,13 +105,27 @@ function fakes(detected: Quad | null = outline) {
       },
       removeTemporaryFiles: async () => 0,
     },
-    documents: {
-      create: async (...args) => {
-        calls.push("create");
-        fail("create");
-        created.push(args);
+    // The draft store in memory. Only the writes are in `calls`.
+    drafts: {
+      findDraft: async () => draft,
+      createDraft: async (document, page, source) => {
+        calls.push("create draft");
+        fail("create draft");
+        created.push([document, page, source]);
+        draft = { id: document.id, createdAt: document.createdAt, pages: [{ ...page, source }] };
       },
-      pagesOf: async () => [],
+      addDraftPage: async (documentId, page, source) => {
+        calls.push(`add page to ${documentId}`);
+        fail("add page");
+        if (draft?.id !== documentId) throw new Error("Not the draft.");
+        draft = { ...draft, pages: [...draft.pages, { ...page, source }] };
+      },
+      saveDraft: async () => {
+        throw new Error("A page job does not save the batch.");
+      },
+      discardDraft: async () => {
+        throw new Error("A page job does not discard the batch.");
+      },
     },
     newId: () => `id${++ids}`,
     // Each reading of the clock is one minute after the reading before it.
@@ -113,7 +133,7 @@ function fakes(detected: Quad | null = outline) {
     utcOffsetAt: () => 60,
   };
 
-  return { deps, calls, work, stored, created, failAt };
+  return { deps, calls, work, stored, created, failAt, draft: () => draft };
 }
 
 const fullFrame: Quad = {
@@ -125,93 +145,102 @@ const fullFrame: Quad = {
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 9, 13, minute));
 
-describe("importPhoto", () => {
-  test("makes the page in one pipeline call that finds the outline, then the thumbnail, stores the files, then writes the rows", async () => {
+/** The batch with one page, as the first page of a batch gives it. */
+const firstBatch = {
+  documentId: "id5",
+  pages: [{ id: "id1", imageFile: "page-id3", thumbnailFile: "page-id3.thumbnail" }],
+};
+
+describe("addPageToBatch", () => {
+  test("makes the page in one pipeline call that finds the outline, then the thumbnail, stores the files, then writes the row", async () => {
     const { deps, calls } = fakes();
 
-    await importPhoto(deps, "photo-0.jpg", "import");
+    await addPageToBatch(deps, "photo-0.jpg", "import");
 
-    // id1 is the document, id2 the page, id3 the work files, id4 and id5 the page files. The
-    // photo is decoded one time: the call with no corners finds the outline and makes the page.
+    // id1 is the page, id2 the work files, id3 and id4 the page files, id5 the draft. The photo is
+    // decoded one time: the call with no corners finds the outline and makes the page.
     expect(calls).toEqual([
-      "process photo-0.jpg null id3-page.jpg",
-      "resize id3-page.jpg id3-thumbnail.jpg 400",
-      "write page-id4",
-      "write original-id5",
-      "write page-id4.thumbnail",
-      "create",
+      "process photo-0.jpg null id2-page.jpg",
+      "resize id2-page.jpg id2-thumbnail.jpg 400",
+      "write page-id3",
+      "write original-id4",
+      "write page-id3.thumbnail",
+      "create draft",
     ]);
   });
 
   test("stores the page, the original photo and the thumbnail, each encrypted by the page files", async () => {
     const { deps, stored } = fakes();
 
-    await importPhoto(deps, "photo-0.jpg", "import");
+    await addPageToBatch(deps, "photo-0.jpg", "import");
 
     expect([...stored].map(([name, bytes]) => [name, textOf(bytes)])).toEqual([
-      ["page-id4", "page"],
-      ["original-id5", "photo"],
-      ["page-id4.thumbnail", "thumbnail"],
+      ["page-id3", "page"],
+      ["original-id4", "photo"],
+      ["page-id3.thumbnail", "thumbnail"],
     ]);
   });
 
-  test("writes the document, its page and its first events in one call", async () => {
+  test("makes the draft document with the first page, and gives the batch", async () => {
     const { deps, created } = fakes();
 
-    const documentId = await importPhoto(deps, "photo-0.jpg", "import");
+    const batch = await addPageToBatch(deps, "photo-0.jpg", "import");
 
-    expect(documentId).toBe("id1");
-    const events: DocumentEvent[] = [
-      { kind: "captured", documentId: "id1", occurredAt: at(2), pageCount: 1, source: "import" },
-      // No text recognition ran, thus the event has no word count.
-      { kind: "processed", documentId: "id1", occurredAt: at(3), shadowsRemoved: false },
-      { kind: "encrypted", documentId: "id1", occurredAt: at(4) },
-    ];
+    expect(batch).toEqual(firstBatch);
+    // The time of the draft is the start of the first page. A draft has no event.
     expect(created).toEqual([
       [
-        { id: "id1", title: "Scan 9 Dec 2026, 14:02", docType: "other", createdAt: at(2) },
-        [
-          {
-            id: "id2",
-            imageFile: "page-id4",
-            originalFile: "original-id5",
-            filter: "auto",
-            filterIntensity: 1,
-            removeShadows: false,
-            cropQuad: outline,
-            rotation: 0,
-            width: 2480,
-            height: 3508,
-          },
-        ],
-        events,
+        { id: "id5", title: "Scan 9 Dec 2026, 14:02", docType: "other", createdAt: at(2) },
+        {
+          id: "id1",
+          imageFile: "page-id3",
+          originalFile: "original-id4",
+          filter: "auto",
+          filterIntensity: 1,
+          removeShadows: false,
+          cropQuad: outline,
+          rotation: 0,
+          width: 2480,
+          height: 3508,
+        },
+        "import",
       ],
     ]);
+  });
+
+  test("adds each next page after the last page of the draft", async () => {
+    const { deps, calls } = fakes();
+    await addPageToBatch(deps, "photo-0.jpg", "import");
+
+    const batch = await addPageToBatch(deps, "photo-1.jpg", "camera");
+
+    expect(calls.at(-1)).toBe("add page to id5");
+    expect(batch).toEqual({
+      documentId: "id5",
+      pages: [
+        ...firstBatch.pages,
+        { id: "id6", imageFile: "page-id8", thumbnailFile: "page-id8.thumbnail" },
+      ],
+    });
   });
 
   test("keeps the full photo and records it when the detector finds no outline", async () => {
     const { deps, calls, created } = fakes(null);
 
-    await importPhoto(deps, "photo-0.jpg", "import");
+    await addPageToBatch(deps, "photo-0.jpg", "import");
 
-    expect(calls[0]).toBe("process photo-0.jpg null id3-page.jpg");
-    const [, pages, events] = created[0] ?? [];
-    expect(pages).toEqual([expect.objectContaining({ cropQuad: fullFrame, noOutlineFound: true })]);
-    // The page is cleaned but not cropped: the processed event does not say more than that.
-    expect(events).toContainEqual({
-      kind: "processed",
-      documentId: "id1",
-      occurredAt: at(3),
-      shadowsRemoved: false,
-    });
+    expect(calls[0]).toBe("process photo-0.jpg null id2-page.jpg");
+    expect(created[0]?.[1]).toEqual(
+      expect.objectContaining({ cropQuad: fullFrame, noOutlineFound: true }),
+    );
   });
 
   test("leaves no plain file in the work folder", async () => {
     const { deps, work } = fakes();
 
-    await importPhoto(deps, "photo-0.jpg", "import");
+    await addPageToBatch(deps, "photo-0.jpg", "import");
 
-    expect([...work.keys()]).toEqual([]);
+    expect([...work.keys()]).toEqual(["photo-1.jpg"]);
   });
 
   for (const step of ["process", "resize"]) {
@@ -219,51 +248,63 @@ describe("importPhoto", () => {
       const { deps, calls, work, stored, created, failAt } = fakes();
       failAt.add(step);
 
-      expect(await failure(importPhoto(deps, "photo-0.jpg", "import"))).toBe(
+      expect(await failure(addPageToBatch(deps, "photo-0.jpg", "import"))).toBe(
         `Error: The step ${step} failed.`,
       );
 
       expect(calls.filter((call) => call.startsWith("write"))).toEqual([]);
       expect([...stored.keys()]).toEqual([]);
       expect(created).toEqual([]);
-      expect([...work.keys()]).toEqual([]);
+      expect([...work.keys()]).toEqual(["photo-1.jpg"]);
     });
   }
 
   test("removes the page files of this call when a page file write fails", async () => {
-    const { deps, calls, work, stored, created, failAt } = fakes();
-    failAt.add("write page-id4.thumbnail");
+    const { deps, calls, stored, created, failAt } = fakes();
+    failAt.add("write page-id3.thumbnail");
 
-    expect(await failure(importPhoto(deps, "photo-0.jpg", "import"))).toBe(
-      `Error: The step write page-id4.thumbnail failed.`,
+    expect(await failure(addPageToBatch(deps, "photo-0.jpg", "import"))).toBe(
+      `Error: The step write page-id3.thumbnail failed.`,
     );
 
-    expect(calls.slice(-2)).toEqual(["remove page-id4", "remove original-id5"]);
+    expect(calls.slice(-2)).toEqual(["remove page-id3", "remove original-id4"]);
     expect([...stored.keys()]).toEqual([]);
     expect(created).toEqual([]);
-    expect([...work.keys()]).toEqual([]);
   });
 
   test("removes the page files of this call when the database write fails", async () => {
     const { deps, calls, work, stored, failAt } = fakes();
-    failAt.add("create");
+    failAt.add("create draft");
 
-    expect(await failure(importPhoto(deps, "photo-0.jpg", "import"))).toBe(
-      `Error: The step create failed.`,
+    expect(await failure(addPageToBatch(deps, "photo-0.jpg", "import"))).toBe(
+      `Error: The step create draft failed.`,
     );
 
     expect(calls.slice(-3)).toEqual([
-      "remove page-id4",
-      "remove original-id5",
-      "remove page-id4.thumbnail",
+      "remove page-id3",
+      "remove original-id4",
+      "remove page-id3.thumbnail",
     ]);
     expect([...stored.keys()]).toEqual([]);
-    expect([...work.keys()]).toEqual([]);
+    expect([...work.keys()]).toEqual(["photo-1.jpg"]);
+  });
+
+  test("keeps the earlier pages of the batch when a next page fails", async () => {
+    const { deps, stored, failAt, draft } = fakes();
+    await addPageToBatch(deps, "photo-0.jpg", "camera");
+    failAt.add("add page");
+
+    expect(await failure(addPageToBatch(deps, "photo-1.jpg", "camera"))).toBe(
+      `Error: The step add page failed.`,
+    );
+
+    expect([...stored.keys()]).toEqual(["page-id3", "original-id4", "page-id3.thumbnail"]);
+    expect(draft()?.pages.map((draftPage) => draftPage.id)).toEqual(["id1"]);
   });
 
   test("reports the first error when a clean-up step also fails", async () => {
     const { deps, failAt } = fakes();
-    failAt.add("create");
+    failAt.add("create draft");
     deps.pageFiles.remove = async () => {
       throw new Error("The remove failed.");
     };
@@ -271,8 +312,8 @@ describe("importPhoto", () => {
       throw new Error("The remove failed.");
     };
 
-    expect(await failure(importPhoto(deps, "photo-0.jpg", "import"))).toBe(
-      `Error: The step create failed.`,
+    expect(await failure(addPageToBatch(deps, "photo-0.jpg", "import"))).toBe(
+      `Error: The step create draft failed.`,
     );
   });
 });
@@ -300,7 +341,7 @@ describe("importErrorReason", () => {
   });
 
   test("gives other for all other errors", () => {
-    expect(importErrorReason(new Error("The step create failed."))).toBe("other");
+    expect(importErrorReason(new Error("The step create draft failed."))).toBe("other");
     expect(importErrorReason("not an error")).toBe("other");
   });
 });
@@ -315,7 +356,7 @@ describe("importPickedPhoto", () => {
     expect(calls).toEqual([]);
   });
 
-  test("imports the picked photo and gives the new document", async () => {
+  test("adds the picked photo to the batch and gives the batch", async () => {
     const { deps } = fakes();
 
     const result = await importPickedPhoto({
@@ -323,7 +364,7 @@ describe("importPickedPhoto", () => {
       picker: { pickPhoto: async () => "photo-0.jpg" },
     });
 
-    expect(result).toEqual({ outcome: "imported", documentId: "id1" });
+    expect(result).toEqual({ outcome: "added", batch: firstBatch });
   });
 
   test("tells the caller after the pick and before the import", async () => {
@@ -337,7 +378,7 @@ describe("importPickedPhoto", () => {
 
     await importPickedPhoto({ ...deps, picker }, () => calls.push("picked"));
 
-    expect(calls.slice(0, 3)).toEqual(["pick", "picked", "process photo-0.jpg null id3-page.jpg"]);
+    expect(calls.slice(0, 3)).toEqual(["pick", "picked", "process photo-0.jpg null id2-page.jpg"]);
   });
 
   test("does not tell the caller when the person cancels", async () => {
@@ -353,7 +394,7 @@ describe("importPickedPhoto", () => {
 
   test("gives the reason when the import fails", async () => {
     const { deps, failAt } = fakes();
-    failAt.add("create");
+    failAt.add("create draft");
 
     const result = await importPickedPhoto({
       ...deps,
@@ -363,7 +404,7 @@ describe("importPickedPhoto", () => {
     expect(result).toEqual({
       outcome: "failed",
       reason: "other",
-      message: "The step create failed.",
+      message: "The step create draft failed.",
     });
   });
 
@@ -411,13 +452,8 @@ describe("importCameraPhoto", () => {
 
     const result = await importCameraPhoto(withCamera(deps, calls));
 
-    expect(result).toEqual({ outcome: "imported", documentId: "id1" });
-    const events = created[0]?.[2];
-    expect(events).toEqual([
-      { kind: "captured", documentId: "id1", occurredAt: at(2), pageCount: 1, source: "camera" },
-      { kind: "processed", documentId: "id1", occurredAt: at(3), shadowsRemoved: false },
-      { kind: "encrypted", documentId: "id1", occurredAt: at(4) },
-    ]);
+    expect(result).toEqual({ outcome: "added", batch: firstBatch });
+    expect(created[0]?.[2]).toBe("camera");
   });
 
   test("makes the page from the photo of the camera, in the same steps as an import", async () => {
@@ -427,12 +463,12 @@ describe("importCameraPhoto", () => {
 
     expect(calls).toEqual([
       "take",
-      "process photo-0.jpg null id3-page.jpg",
-      "resize id3-page.jpg id3-thumbnail.jpg 400",
-      "write page-id4",
-      "write original-id5",
-      "write page-id4.thumbnail",
-      "create",
+      "process photo-0.jpg null id2-page.jpg",
+      "resize id2-page.jpg id2-thumbnail.jpg 400",
+      "write page-id3",
+      "write original-id4",
+      "write page-id3.thumbnail",
+      "create draft",
     ]);
   });
 
@@ -441,7 +477,7 @@ describe("importCameraPhoto", () => {
 
     await importCameraPhoto(withCamera(deps, calls), () => calls.push("taken"));
 
-    expect(calls.slice(0, 3)).toEqual(["take", "taken", "process photo-0.jpg null id3-page.jpg"]);
+    expect(calls.slice(0, 3)).toEqual(["take", "taken", "process photo-0.jpg null id2-page.jpg"]);
   });
 
   test("gives the camera failure and makes no page when the camera fails", async () => {
@@ -460,7 +496,7 @@ describe("importCameraPhoto", () => {
     expect(created).toEqual([]);
   });
 
-  for (const step of ["process", "resize", "write original-id5", "create"]) {
+  for (const step of ["process", "resize", "write original-id4", "create draft"]) {
     test(`removes the photo and the page files of this call when the step ${step} fails`, async () => {
       const { deps, calls, work, stored, failAt } = fakes();
       failAt.add(step);
@@ -468,7 +504,7 @@ describe("importCameraPhoto", () => {
       const result = await importCameraPhoto(withCamera(deps, calls));
 
       expect(result).toMatchObject({ outcome: "failed", reason: "other" });
-      expect([...work.keys()]).toEqual([]);
+      expect([...work.keys()]).toEqual(["photo-1.jpg"]);
       expect([...stored.keys()]).toEqual([]);
       expect(calls.at(-1)).toBe("remove camera files");
     });

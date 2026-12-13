@@ -1,0 +1,216 @@
+import { describe, expect, test } from "bun:test";
+
+import type { Draft, DraftStore } from "@/library/application/ports";
+import type { DocumentEvent } from "@/library/domain/document-event";
+import type { Page } from "@/library/domain/page";
+
+import { discardBatch, openBatch, saveBatch } from "./batch";
+
+const at = (minute: number) => new Date(Date.UTC(2026, 11, 9, 13, minute));
+const failure = (promise: Promise<unknown>) => promise.then(() => "no error", String);
+
+function page(id: string): Page {
+  return {
+    id,
+    imageFile: `page-${id}`,
+    originalFile: `original-${id}`,
+    filter: "auto",
+    filterIntensity: 1,
+    removeShadows: false,
+    cropQuad: {
+      topLeft: { x: 0, y: 0 },
+      topRight: { x: 10, y: 0 },
+      bottomRight: { x: 10, y: 10 },
+      bottomLeft: { x: 0, y: 10 },
+    },
+    rotation: 0,
+    width: 10,
+    height: 10,
+  };
+}
+
+/**
+ * A draft store in memory, the page files and the clock. `calls` has each write in its order.
+ * `pagesAtDiscard`: the pages that the store has when the discard starts, when they are not the
+ * pages of `draft` (a page job can add a page after a read).
+ */
+function fakes(draft: Draft | null, pagesAtDiscard?: Draft["pages"]) {
+  const calls: string[] = [];
+  const failAt = new Set<string>();
+  const saved: [string, readonly DocumentEvent[]][] = [];
+  let open = draft;
+  const fail = (step: string) => {
+    if (failAt.has(step)) throw new Error(`The step ${step} failed.`);
+  };
+
+  const drafts: DraftStore = {
+    findDraft: async () => open,
+    createDraft: async () => {
+      throw new Error("The batch use cases do not make a draft.");
+    },
+    addDraftPage: async () => {
+      throw new Error("The batch use cases do not add a page.");
+    },
+    saveDraft: async (documentId, eventsFor) => {
+      calls.push(`save ${documentId}`);
+      fail("save");
+      if (open?.id !== documentId)
+        throw new Error(`The document ${documentId} is not the open batch.`);
+      saved.push([documentId, eventsFor(open)]);
+      open = null;
+    },
+    discardDraft: async (documentId) => {
+      calls.push(`discard ${documentId}`);
+      fail("discard");
+      if (open?.id !== documentId) return [];
+      const pages = pagesAtDiscard ?? open.pages;
+      open = null;
+      return pages.map(({ imageFile, originalFile }) => ({ imageFile, originalFile }));
+    },
+  };
+  const pageFiles = {
+    remove: async (name: string) => {
+      calls.push(`remove ${name}`);
+      fail(`remove ${name}`);
+    },
+  };
+
+  return {
+    deps: { drafts, pageFiles, now: () => at(30) },
+    calls,
+    failAt,
+    saved,
+    draft: () => open,
+  };
+}
+
+const draftOf = (sources: Draft["pages"][number]["source"][]): Draft => ({
+  id: "draft",
+  createdAt: at(2),
+  pages: sources.map((source, index) => ({ ...page(`p${index + 1}`), source })),
+});
+
+describe("openBatch", () => {
+  test("gives nothing when no batch is open", async () => {
+    expect(await openBatch(fakes(null).deps)).toBeNull();
+  });
+
+  test("gives the pages of the open batch in their order, with their thumbnail files", async () => {
+    expect(await openBatch(fakes(draftOf(["camera", "import"])).deps)).toEqual({
+      documentId: "draft",
+      pages: [
+        { id: "p1", imageFile: "page-p1", thumbnailFile: "page-p1.thumbnail" },
+        { id: "p2", imageFile: "page-p2", thumbnailFile: "page-p2.thumbnail" },
+      ],
+    });
+  });
+});
+
+describe("saveBatch", () => {
+  test("saves the batch with the events captured, processed and encrypted", async () => {
+    const { deps, saved } = fakes(draftOf(["camera", "import", "camera"]));
+
+    await saveBatch(deps, "draft");
+
+    expect(saved).toEqual([
+      [
+        "draft",
+        [
+          // The time of the capture is the start of the batch; the other steps are at the save.
+          {
+            kind: "captured",
+            documentId: "draft",
+            occurredAt: at(2),
+            pageCount: 3,
+            source: "camera",
+          },
+          { kind: "processed", documentId: "draft", occurredAt: at(30), shadowsRemoved: false },
+          { kind: "encrypted", documentId: "draft", occurredAt: at(30) },
+        ],
+      ],
+    ]);
+  });
+
+  test("records the source import when each page is an import", async () => {
+    const { deps, saved } = fakes(draftOf(["import", "import"]));
+
+    await saveBatch(deps, "draft");
+
+    expect(saved[0]?.[1][0]).toMatchObject({ kind: "captured", pageCount: 2, source: "import" });
+  });
+
+  test("saves nothing when the document is not the open batch", async () => {
+    const { deps, saved, draft } = fakes(draftOf(["camera"]));
+
+    expect(await failure(saveBatch(deps, "other"))).toBe(
+      "Error: The document other is not the open batch.",
+    );
+    expect(await failure(saveBatch(fakes(null).deps, "draft"))).toBe(
+      "Error: The document draft is not the open batch.",
+    );
+    expect(saved).toEqual([]);
+    expect(draft()?.id).toBe("draft");
+  });
+});
+
+describe("discardBatch", () => {
+  test("removes the rows of the batch first, then the three page files of each page", async () => {
+    const { deps, calls, draft } = fakes(draftOf(["camera", "import"]));
+
+    await discardBatch(deps, "draft");
+
+    expect(calls).toEqual([
+      "discard draft",
+      "remove page-p1",
+      "remove original-p1",
+      "remove page-p1.thumbnail",
+      "remove page-p2",
+      "remove original-p2",
+      "remove page-p2.thumbnail",
+    ]);
+    expect(draft()).toBeNull();
+  });
+
+  test("removes the other files when the remove of one file fails", async () => {
+    const { deps, calls, failAt } = fakes(draftOf(["camera", "camera"]));
+    failAt.add("remove page-p1");
+
+    await discardBatch(deps, "draft");
+
+    expect(calls.filter((call) => call.startsWith("remove"))).toHaveLength(6);
+  });
+
+  test("removes no file when the rows are not removed", async () => {
+    const { deps, calls, failAt } = fakes(draftOf(["camera"]));
+    failAt.add("discard");
+
+    expect(await failure(discardBatch(deps, "draft"))).toBe("Error: The step discard failed.");
+    expect(calls).toEqual(["discard draft"]);
+  });
+
+  test("removes only the files that the store gave back with the removed rows", async () => {
+    // The store removed the row of a page p2 that a read before the discard did not show.
+    const { deps, calls } = fakes(draftOf(["camera"]), draftOf(["camera", "import"]).pages);
+
+    await discardBatch(deps, "draft");
+
+    expect(calls).toEqual([
+      "discard draft",
+      "remove page-p1",
+      "remove original-p1",
+      "remove page-p1.thumbnail",
+      "remove page-p2",
+      "remove original-p2",
+      "remove page-p2.thumbnail",
+    ]);
+  });
+
+  test("removes no file when the document is not the open batch", async () => {
+    const { deps, calls, draft } = fakes(draftOf(["camera"]));
+
+    await discardBatch(deps, "other");
+
+    expect(calls).toEqual(["discard other"]);
+    expect(draft()?.id).toBe("draft");
+  });
+});

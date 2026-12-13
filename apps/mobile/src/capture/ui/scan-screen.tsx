@@ -9,6 +9,9 @@ import type { LayoutChangeEvent } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 
 import { canTakeAutoPhoto, guidanceText } from "@/capture/application/auto-capture";
+import type { Batch } from "@/capture/application/batch";
+import { CAPTURE_MODE_AT_START } from "@/capture/application/capture-mode-setting";
+import type { CaptureMode } from "@/capture/application/capture-mode-setting";
 import { shouldDetectOutline } from "@/capture/application/live-outline";
 import type { Size } from "@/capture/application/live-outline";
 import {
@@ -28,12 +31,25 @@ import {
 import type { DestinationLine } from "@/export/application/destination-line";
 import { ThemedSymbol } from "@/shared/ui/themed-symbol";
 
+import { BatchStrip, useBatch } from "./batch-strip";
 import { PageOutline } from "./page-outline";
 import { ImportStatus, usePhotoImport } from "./photo-import";
 import { useAutoCapture, useAutoCaptureSetting } from "./use-auto-capture";
+import { useCaptureModeSetting } from "./use-capture-mode";
 
 type PageJob = ReturnType<typeof usePhotoImport>;
 type CameraAccess = ReturnType<typeof useCameraAccess>;
+
+/** The open batch and the capture mode, for the strip, "Done" and the mode switch. */
+type BatchControls = {
+  /** `undefined` while the batch is not read, `null` when no batch is open. */
+  batch: Batch | null | undefined;
+  /** `undefined` until the setting is read. */
+  mode: CaptureMode | undefined;
+  onToggleMode: () => void;
+  /** Opens the review screen at the page. */
+  onOpenReview: (pageId: string) => void;
+};
 
 /** The text in place of the camera image, for each state that has no image. */
 const cameraMessage: Record<Exclude<ScanCameraState, "ready" | "starting">, string> = {
@@ -80,12 +96,31 @@ function useIsForeground() {
  * The scan screen. It asks for the camera permission one time when it opens. The camera image and
  * the shutter show only when the person gave the permission and the device has a back camera. In
  * each state, "Import a photo" stays available.
+ *
+ * Each page goes into the open batch (Q19), also the pages of an earlier, interrupted batch. In
+ * batch mode the camera stays open and the strip shows the pages; "Done" opens the review screen.
+ * In single mode the review screen opens after each page. Close keeps the batch.
  */
 export function ScanScreen() {
+  const router = useRouter();
   const access = useCameraAccess();
-  const job = usePhotoImport();
+  const [batch, setBatch] = useBatch();
+  const captureMode = useCaptureModeSetting();
+  const openReview = (pageId: string) =>
+    router.push({ pathname: "/scan/review", params: { pageId } });
+  const job = usePhotoImport((next) => {
+    setBatch(next);
+    const added = next.pages[next.pages.length - 1];
+    if ((captureMode.mode ?? CAPTURE_MODE_AT_START) === "single" && added) openReview(added.id);
+  });
   const hasAsked = useRef(false);
   const { permission, request } = access;
+  const controls: BatchControls = {
+    batch,
+    mode: captureMode.mode,
+    onToggleMode: captureMode.toggle,
+    onOpenReview: openReview,
+  };
 
   useEffect(() => {
     if (!shouldAskForCamera(permission, hasAsked.current)) return;
@@ -93,18 +128,29 @@ export function ScanScreen() {
     void request();
   }, [permission, request]);
 
-  if (permission === "authorized") return <ScanWithCamera job={job} access={access} />;
+  if (permission === "authorized") {
+    return <ScanWithCamera job={job} access={access} controls={controls} />;
+  }
   return (
     <ScanLayout
       job={job}
       access={access}
+      controls={controls}
       cameraState={scanCameraState({ permission, camera: "none", failed: false })}
     />
   );
 }
 
 /** The scan screen with the camera. It shows only when the person gave the camera permission. */
-function ScanWithCamera({ job, access }: { job: PageJob; access: CameraAccess }) {
+function ScanWithCamera({
+  job,
+  access,
+  controls,
+}: {
+  job: PageJob;
+  access: CameraAccess;
+  controls: BatchControls;
+}) {
   const { lookup, device, photoOutput, camera, hasTorch } = useScanCamera();
   const isFocused = useIsFocused();
   const isForeground = useIsForeground();
@@ -141,6 +187,9 @@ function ScanWithCamera({ job, access }: { job: PageJob; access: CameraAccess })
     view,
     isOn: autoCapture.isOn === true,
     isBusy: job.isBusy,
+    isFocused,
+    startsArmed:
+      controls.batch === undefined ? undefined : (controls.batch?.pages.length ?? 0) === 0,
     onCapture: takeAutoPicture,
   });
   const onCameraLayout = (event: LayoutChangeEvent) => {
@@ -160,6 +209,7 @@ function ScanWithCamera({ job, access }: { job: PageJob; access: CameraAccess })
     <ScanLayout
       job={job}
       access={access}
+      controls={controls}
       cameraState={cameraState}
       cameraView={
         device !== undefined && !hasFailed ? (
@@ -205,6 +255,7 @@ function ScanWithCamera({ job, access }: { job: PageJob; access: CameraAccess })
 function ScanLayout({
   job,
   access,
+  controls,
   cameraState,
   cameraView,
   torch,
@@ -214,6 +265,7 @@ function ScanLayout({
 }: {
   job: PageJob;
   access: CameraAccess;
+  controls: BatchControls;
   cameraState: ScanCameraState;
   cameraView?: ReactNode;
   /** The auto-capture switch. Absent when the camera does not show or the setting is not read. */
@@ -227,6 +279,8 @@ function ScanLayout({
 }) {
   const router = useRouter();
   const destination = useDestination();
+  const pages = controls.batch?.pages ?? [];
+  const firstPage = pages[0];
 
   return (
     <View className="flex-1 bg-camera">
@@ -248,6 +302,33 @@ function ScanLayout({
             />
           </Button>
           <View className="flex-row gap-2">
+            {controls.mode !== undefined ? (
+              <Button
+                isIconOnly
+                variant="ghost"
+                accessibilityRole="switch"
+                accessibilityLabel="Batch mode"
+                accessibilityHint="Keeps the camera open after each page. When off, the review opens after each page."
+                accessibilityState={{ checked: controls.mode === "batch", disabled: job.isBusy }}
+                className={`rounded-full ${controls.mode === "batch" ? "bg-on-camera" : "bg-camera-control"}`}
+                // The result of a page job uses the mode of its start. Thus the mode cannot change
+                // while a job runs.
+                isDisabled={job.isBusy}
+                onPress={controls.onToggleMode}
+              >
+                <ThemedSymbol
+                  name={
+                    controls.mode === "batch"
+                      ? { ios: "square.stack.fill", android: "stacks" }
+                      : { ios: "square.stack", android: "filter_none" }
+                  }
+                  size={22}
+                  tintColorClassName={
+                    controls.mode === "batch" ? "accent-camera" : "accent-on-camera"
+                  }
+                />
+              </Button>
+            ) : null}
             {autoCapture ? (
               <Button
                 isIconOnly
@@ -348,18 +429,45 @@ function ScanLayout({
           </Button>
         </View>
 
-        {shutter ? (
-          <View className="items-center">
-            <PressableFeedback
-              accessibilityRole="button"
-              accessibilityLabel="Take picture"
-              accessibilityState={{ disabled: !shutter.isEnabled }}
-              isDisabled={!shutter.isEnabled}
-              className="size-20 items-center justify-center rounded-full border-4 border-on-camera"
-              onPress={shutter.onPress}
-            >
-              <View className="size-16 rounded-full bg-on-camera" />
-            </PressableFeedback>
+        {pages.length > 0 ? (
+          <BatchStrip
+            pages={pages}
+            hint="Opens the review at this page."
+            // As "Done": the review and its Save are not available while a page job runs.
+            isDisabled={job.isBusy}
+            onSelect={controls.onOpenReview}
+          />
+        ) : null}
+
+        {/* The shutter in the centre, "Done" at the right. */}
+        {shutter || firstPage ? (
+          <View className="flex-row items-center px-4">
+            <View className="flex-1" />
+            {shutter ? (
+              <PressableFeedback
+                accessibilityRole="button"
+                accessibilityLabel="Take picture"
+                accessibilityState={{ disabled: !shutter.isEnabled }}
+                isDisabled={!shutter.isEnabled}
+                className="size-20 items-center justify-center rounded-full border-4 border-on-camera"
+                onPress={shutter.onPress}
+              >
+                <View className="size-16 rounded-full bg-on-camera" />
+              </PressableFeedback>
+            ) : null}
+            <View className="flex-1 items-end">
+              {firstPage ? (
+                <Button
+                  variant="ghost"
+                  accessibilityHint="Opens the review of the pages."
+                  className="bg-on-camera"
+                  isDisabled={job.isBusy}
+                  onPress={() => controls.onOpenReview(firstPage.id)}
+                >
+                  <Button.Label className="text-camera">Done</Button.Label>
+                </Button>
+              ) : null}
+            </View>
           </View>
         ) : null}
       </View>

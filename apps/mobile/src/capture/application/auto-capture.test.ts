@@ -4,6 +4,7 @@ import type { FrameArea, FrameOutline, FrameQuad } from "../domain/frame-outline
 import { FULL_FRAME } from "../domain/frame-outline";
 import { STEADY_MS } from "../domain/steady-page";
 import {
+  AUTO_CAPTURE_AFTER_RETURN,
   NO_AUTO_CAPTURE,
   REARM_ABSENT_MS,
   REARM_MOVE,
@@ -307,5 +308,52 @@ describe("canTakeAutoPhoto", () => {
     expect(canTakeAutoPhoto({ ...open, isReady: false })).toBe(false);
     expect(canTakeAutoPhoto({ ...open, isStarted: false })).toBe(false);
     expect(canTakeAutoPhoto({ ...open, isBusy: true })).toBe(false);
+  });
+});
+
+describe("the start after a return to the camera with pages in the batch", () => {
+  test("does not fire for the page in view: the first outline is the reference", () => {
+    const after = run(frames(PAGE, 1000, 6000), AUTO_CAPTURE_AFTER_RETURN);
+
+    expect(after.fired).toEqual([]);
+    expect(after.state.isArmed).toBe(false);
+    expect(after.state.capturedCorners).toEqual(PAGE);
+  });
+
+  test("fires after the page was gone for the re-arm time without a break", () => {
+    const steps = [
+      ...frames(PAGE, 1000, 2000),
+      ...frames(null, 2033, 2033 + REARM_ABSENT_MS + 40),
+      ...frames(PAGE, 2700, 5000),
+    ];
+
+    expect(run(steps, AUTO_CAPTURE_AFTER_RETURN).fired).toHaveLength(1);
+  });
+
+  test("does not fire after a short absence of the page", () => {
+    const steps = [
+      ...frames(PAGE, 1000, 2000),
+      ...frames(null, 2033, 2033 + REARM_ABSENT_MS - 40),
+      ...frames(PAGE, 2600, 6000),
+    ];
+
+    expect(run(steps, AUTO_CAPTURE_AFTER_RETURN).fired).toEqual([]);
+  });
+
+  test("fires after the page moved more than the re-arm distance", () => {
+    const moved = square(0.2, 0.25 + REARM_MOVE * 1.2 * (800 / 640), 0.6, 0.5);
+    const steps = [...frames(PAGE, 1000, 2000), ...frames(moved, 2033, 5000)];
+
+    expect(run(steps, AUTO_CAPTURE_AFTER_RETURN).fired).toHaveLength(1);
+  });
+
+  test("fires for the first page that comes into view after the re-arm time with no page", () => {
+    const steps = [...frames(null, 1000, 1000 + REARM_ABSENT_MS + 40), ...frames(PAGE, 1600, 4000)];
+
+    expect(run(steps, AUTO_CAPTURE_AFTER_RETURN).fired).toHaveLength(1);
+  });
+
+  test("with an empty batch it starts armed and fires for the page in view", () => {
+    expect(run(frames(PAGE, 1000, 4000), NO_AUTO_CAPTURE).fired).toHaveLength(1);
   });
 });

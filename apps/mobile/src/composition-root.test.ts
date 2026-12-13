@@ -193,14 +193,19 @@ disk.set("cache/ImagePicker/left-photo.jpg", bytesOf("left"));
 disk.set("app/tmp/0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9.jpeg", bytesOf("left"));
 
 const {
+  discardCurrentBatch,
   getAutoCaptureSetting,
+  getBatch,
+  getCaptureModeSetting,
   getDocument,
   getPageImage,
   getScanDestination,
   getThumbnail,
   importPhotoFromLibrary,
   listRows,
+  saveCurrentBatch,
   setAutoCaptureSetting,
+  setCaptureModeSetting,
   startApp,
   takePhotoWithCamera,
 } = await import("./composition-root");
@@ -212,6 +217,14 @@ setSystemTime(now);
 const localOffset = (instant: Date) => -instant.getTimezoneOffset();
 
 const all = { docType: "all", query: "" } as const;
+
+/** A fake camera that writes a photo into the work folder. */
+const photoCamera = {
+  takePhoto: async () => {
+    disk.set("cache/work/camera-photo", bytesOf("photo"));
+    return "camera-photo";
+  },
+};
 
 describe("the app with the encrypted database", () => {
   test("removes the files that a crash left, excludes the library folders from the backup, then opens the library database once", async () => {
@@ -229,14 +242,21 @@ describe("the app with the encrypted database", () => {
     expect(await getDocument("unknown")).toBeNull();
   });
 
-  test("imports a photo into a new document with a thumbnail and a routing slip", async () => {
+  test("imports a photo into the batch, then saves it as a document with a thumbnail and a routing slip", async () => {
     const result = await importPhotoFromLibrary();
-    if (result.outcome !== "imported") throw new Error(`The import failed: ${result.outcome}.`);
+    if (result.outcome !== "added") throw new Error(`The import failed: ${result.outcome}.`);
+    const { documentId } = result.batch;
+    // The open batch is not in the Library.
+    expect(await listRows(all)).toEqual([]);
+    expect((await getBatch())?.pages).toHaveLength(1);
 
+    await saveCurrentBatch(documentId);
+
+    expect(await getBatch()).toBeNull();
     const rows = await listRows(all);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
-      id: result.documentId,
+      id: documentId,
       title: formatScanTitle(now, localOffset),
       detail: `1 page · ${formatDayMonth(now, localOffset)}`,
       routeTag: "Phone only",
@@ -246,7 +266,7 @@ describe("the app with the encrypted database", () => {
     const thumbnail = rows[0]?.thumbnailFile ?? "";
     expect(await getThumbnail(thumbnail)).toBe(`data:image/jpeg;base64,${base64("thumbnail")}`);
 
-    const detail = await getDocument(result.documentId);
+    const detail = await getDocument(documentId);
     expect(detail?.steps.map((step) => step.title)).toEqual([
       "Imported",
       "Cleaned on this phone",
@@ -299,18 +319,13 @@ describe("the app with the encrypted database", () => {
   });
 
   test("makes a new document from a photo of the camera, with the step Captured", async () => {
-    const camera = {
-      takePhoto: async () => {
-        disk.set("cache/work/camera-photo", bytesOf("photo"));
-        return "camera-photo";
-      },
-    };
     const before = new Set(disk.keys());
 
-    const result = await takePhotoWithCamera(camera);
-    if (result.outcome !== "imported") throw new Error(`The capture failed: ${result.outcome}.`);
+    const result = await takePhotoWithCamera(photoCamera);
+    if (result.outcome !== "added") throw new Error(`The capture failed: ${result.outcome}.`);
+    await saveCurrentBatch(result.batch.documentId);
 
-    const detail = await getDocument(result.documentId);
+    const detail = await getDocument(result.batch.documentId);
     expect(detail?.steps.map((step) => step.title)).toEqual([
       "Captured",
       "Cleaned on this phone",
@@ -320,6 +335,25 @@ describe("the app with the encrypted database", () => {
     const added = [...disk.keys()].filter((path) => !before.has(path));
     expect(added.filter((path) => !path.startsWith("document/pages/"))).toEqual([]);
     expect(added).toHaveLength(3);
+  });
+
+  test("keeps an interrupted batch, and its discard removes its rows and its page files", async () => {
+    const before = new Set(disk.keys());
+    await takePhotoWithCamera(photoCamera);
+    const result = await takePhotoWithCamera(photoCamera);
+    if (result.outcome !== "added") throw new Error(`The capture failed: ${result.outcome}.`);
+    expect(result.batch.pages).toHaveLength(2);
+    expect([...disk.keys()].filter((path) => !before.has(path))).toHaveLength(6);
+
+    // The open batch is in the library, but not in the list.
+    expect(await getBatch()).toEqual(result.batch);
+    expect((await listRows(all)).map((row) => row.id)).not.toContain(result.batch.documentId);
+
+    await discardCurrentBatch(result.batch.documentId);
+
+    expect(await getBatch()).toBeNull();
+    expect(await getDocument(result.batch.documentId)).toBeNull();
+    expect(new Set(disk.keys())).toEqual(before);
   });
 
   test("gives the camera failure when the camera does not take the photo", async () => {
@@ -362,6 +396,14 @@ describe("the app with the encrypted database", () => {
     expect(await getAutoCaptureSetting()).toBe(true);
   });
 
+  test("keeps the capture mode in the library database, batch mode for a new installation", async () => {
+    expect(await getCaptureModeSetting()).toBe("batch");
+    await setCaptureModeSetting("single");
+    expect(await getCaptureModeSetting()).toBe("single");
+    await setCaptureModeSetting("batch");
+    expect(await getCaptureModeSetting()).toBe("batch");
+  });
+
   test("removes the copy of the picker when the move into the work folder fails", async () => {
     moves.fail = true;
     const result = await importPhotoFromLibrary();
@@ -370,4 +412,67 @@ describe("the app with the encrypted database", () => {
     expect(result).toMatchObject({ outcome: "failed", reason: "other" });
     expect([...disk.keys()].filter((path) => !path.startsWith("document/pages/"))).toEqual([]);
   });
+
+  test("saves the batch with the page of a page job that runs when Save starts", async () => {
+    const before = new Set(disk.keys());
+    const first = await takePhotoWithCamera(photoCamera);
+    if (first.outcome !== "added") throw new Error(`The capture failed: ${first.outcome}.`);
+    const { documentId } = first.batch;
+    const held = heldCamera();
+
+    const job = takePhotoWithCamera(held.camera);
+    const save = saveCurrentBatch(documentId);
+    held.release();
+    const [result] = await Promise.all([job, save]);
+
+    expect(result).toMatchObject({ outcome: "added" });
+    expect(await getBatch()).toBeNull();
+    expect((await listRows(all)).find((row) => row.id === documentId)?.detail).toStartWith(
+      "2 pages",
+    );
+    expect(await capturedPayloads(documentId)).toEqual([{ pageCount: 2, source: "camera" }]);
+    // No file is removed: the three encrypted page files of each page stay.
+    expect([...disk.keys()].filter((path) => !before.has(path))).toHaveLength(6);
+  });
+
+  test("discards all pages of the batch, also the page of a page job that runs when Discard starts", async () => {
+    const before = new Set(disk.keys());
+    const first = await takePhotoWithCamera(photoCamera);
+    if (first.outcome !== "added") throw new Error(`The capture failed: ${first.outcome}.`);
+    const { documentId } = first.batch;
+    const held = heldCamera();
+
+    const job = takePhotoWithCamera(held.camera);
+    const discard = discardCurrentBatch(documentId);
+    held.release();
+    const [result] = await Promise.all([job, discard]);
+
+    expect(result).toMatchObject({ outcome: "added" });
+    expect(await getBatch()).toBeNull();
+    expect(await getDocument(documentId)).toBeNull();
+    expect(new Set(disk.keys())).toEqual(before);
+  });
 });
+
+/** A camera that gives its photo only after `release`: a page job that is in work. */
+function heldCamera() {
+  const held = Promise.withResolvers<void>();
+  return {
+    camera: {
+      takePhoto: async () => {
+        await held.promise;
+        return photoCamera.takePhoto();
+      },
+    },
+    release: () => held.resolve(),
+  };
+}
+
+/** The page count and the source of each `captured` event of a document, from the database. */
+async function capturedPayloads(documentId: string) {
+  const rows = await db.getAllAsync<{ payload_json: string }>(
+    "SELECT payload_json FROM document_events WHERE document_id = ? AND kind = 'captured'",
+    [documentId],
+  );
+  return rows.map((row): unknown => JSON.parse(row.payload_json));
+}

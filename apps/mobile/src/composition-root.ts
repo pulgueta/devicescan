@@ -1,6 +1,10 @@
 import { randomUUID } from "expo-crypto";
 
 import { readAutoCapture, writeAutoCapture } from "@/capture/application/auto-capture-setting";
+import { discardBatch, openBatch, saveBatch } from "@/capture/application/batch";
+import { batchQueue } from "@/capture/application/batch-queue";
+import { readCaptureMode, writeCaptureMode } from "@/capture/application/capture-mode-setting";
+import type { CaptureMode } from "@/capture/application/capture-mode-setting";
 import { importCameraPhoto, importPickedPhoto } from "@/capture/application/import-photo";
 import type { ImportPhotoDeps, ImportResult } from "@/capture/application/import-photo";
 import type { OutlineCheckResult } from "@/capture/application/outline-rate";
@@ -151,44 +155,75 @@ export function getPageImage(name: string) {
   return pageImages.get(name);
 }
 
-/**
- * Lets the person pick one photo from the photo library, and makes a new document from it.
- * `onPicked` runs after the pick, before the import.
- */
-export async function importPhotoFromLibrary(onPicked?: () => void): Promise<ImportResult> {
-  const deps = await importDeps();
-  if ("outcome" in deps) return deps;
-  return importPickedPhoto(
-    {
-      ...deps,
-      picker: systemPhotoPicker({
-        moveIn: (uri, name) => workFolder.moveIn(uri, name),
-        newId: randomUUID,
-      }),
-    },
-    onPicked,
-  );
+// The use cases that change the open batch (a page job, Save and Discard) run one after the other:
+// each reads the draft and then writes. A Save or a Discard that starts while a page job runs waits
+// for that job, and thus includes its page.
+const inBatchOrder = batchQueue();
+
+/** Gives the open batch of the scan screen (a draft document), or `null` when none is open. */
+export async function getBatch() {
+  const { documents } = await libraryOnce();
+  return openBatch({ drafts: documents });
+}
+
+/** Saves the open batch as a document with its first events. */
+export function saveCurrentBatch(documentId: string) {
+  return inBatchOrder(async () => {
+    const { documents } = await libraryOnce();
+    await saveBatch({ drafts: documents, now }, documentId);
+  });
+}
+
+/** Removes the open batch: its rows, then its encrypted page files. */
+export function discardCurrentBatch(documentId: string) {
+  return inBatchOrder(async () => {
+    const { documents } = await libraryOnce();
+    await discardBatch({ drafts: documents, pageFiles }, documentId);
+  });
 }
 
 /**
- * Takes one photo with the camera of the scan screen (`useScanCamera`), and makes a new document from
- * it. `onTaken` runs after the photo, before the page is made. When the capture or the import fails,
- * the temporary photo files of the camera are removed.
+ * Lets the person pick one photo from the photo library, and adds it to the open batch (the first
+ * page makes the batch). `onPicked` runs after the pick, before the page is made.
  */
-export async function takePhotoWithCamera(
+export function importPhotoFromLibrary(onPicked?: () => void): Promise<ImportResult> {
+  return inBatchOrder(async () => {
+    const deps = await importDeps();
+    if ("outcome" in deps) return deps;
+    return importPickedPhoto(
+      {
+        ...deps,
+        picker: systemPhotoPicker({
+          moveIn: (uri, name) => workFolder.moveIn(uri, name),
+          newId: randomUUID,
+        }),
+      },
+      onPicked,
+    );
+  });
+}
+
+/**
+ * Takes one photo with the camera of the scan screen (`useScanCamera`), and adds it to the open
+ * batch. `onTaken` runs after the photo, before the page is made. When the capture or the import
+ * fails, the temporary photo files of the camera are removed.
+ */
+export function takePhotoWithCamera(
   camera: PhotoCamera,
   onTaken?: () => void,
 ): Promise<ImportResult> {
-  const deps = await importDeps();
-  if ("outcome" in deps) return deps;
-  return importCameraPhoto(
-    {
-      ...deps,
-      camera,
-      removeCameraFiles: () => cameraTemporaryFiles.empty(process.env.EXPO_OS),
-    },
-    onTaken,
-  );
+  return inBatchOrder(async () => {
+    const deps = await importDeps();
+    if ("outcome" in deps) return deps;
+    return importCameraPhoto(
+      {
+        ...deps,
+        camera,
+        removeCameraFiles: () => cameraTemporaryFiles.empty(process.env.EXPO_OS),
+      },
+      onTaken,
+    );
+  });
 }
 
 /** The ports of an import, or the `library` failure when the library did not open. */
@@ -201,7 +236,7 @@ async function importDeps(): Promise<
       pipeline: nitroImagePipeline,
       workFiles: workFolder,
       pageFiles,
-      documents,
+      drafts: documents,
       newId: randomUUID,
       now,
       utcOffsetAt,
@@ -251,6 +286,20 @@ export async function getAutoCaptureSetting(): Promise<boolean> {
 export async function setAutoCaptureSetting(isOn: boolean): Promise<void> {
   const { settings } = await libraryOnce();
   await writeAutoCapture(settings, isOn);
+}
+
+/**
+ * The kept capture mode of the scan screen. It is batch mode for a new installation, and also when
+ * the library did not open.
+ */
+export async function getCaptureModeSetting(): Promise<CaptureMode> {
+  return readCaptureMode({ read: async (key) => (await libraryOnce()).settings.read(key) });
+}
+
+/** Keeps the capture mode for the next sessions. */
+export async function setCaptureModeSetting(mode: CaptureMode): Promise<void> {
+  const { settings } = await libraryOnce();
+  await writeCaptureMode(settings, mode);
 }
 
 export function getScanDestination() {
