@@ -66,6 +66,26 @@ export type DraftStore = {
    * The caller removes the page files after this.
    */
   discardDraft(documentId: string): Promise<DraftPageFiles[]>;
+  /**
+   * Changes the row of the page with the id of `page` in the draft, in one transaction, and gives
+   * the stored file names that the row had before. The page keeps its place. The caller removes
+   * the old files that the new page does not use, after this. Fails when the document is not the
+   * draft or the page is not in it.
+   */
+  replaceDraftPage(documentId: string, page: Page, source: CaptureSource): Promise<DraftPageFiles>;
+  /**
+   * Deletes the page from the draft and numbers the other pages again with no gap, in one
+   * transaction, and gives the stored file names of the deleted page. With its last page, the
+   * draft goes too. Gives `null`, and deletes nothing, when the document is not the draft or the
+   * page is not in it. The caller removes the page files after this.
+   */
+  deleteDraftPage(documentId: string, pageId: string): Promise<DraftPageFiles | null>;
+  /**
+   * Writes a new order of the pages of the draft, in one transaction. `pageIds` must have each page
+   * of the draft one time. Fails, and changes nothing, when the document is not the draft or the
+   * list is not correct.
+   */
+  reorderDraftPages(documentId: string, pageIds: readonly string[]): Promise<void>;
 };
 
 export type DocumentEventLog = {

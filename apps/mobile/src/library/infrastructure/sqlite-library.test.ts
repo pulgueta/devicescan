@@ -611,3 +611,205 @@ describe("SQLite draft store", () => {
     expect((await documents.findDraft())?.id).toBe("next");
   });
 });
+
+/** The count of all events, to show that a change wrote no event. */
+const eventCount = async () =>
+  (await db.getFirstAsync<{ count: number }>("SELECT count(*) AS count FROM document_events", []))
+    ?.count;
+
+describe("SQLite draft store: changes of a page (T8b)", () => {
+  const scan: NewDocument = {
+    id: "draft",
+    title: "Scan 1 Dec 2026, 14:02",
+    docType: "other",
+    createdAt: at(2),
+  };
+
+  /** A draft with the pages d1, d2 and d3, and a saved document "bill" with the page b1. */
+  async function draftOfThree() {
+    await documents.create(bill, [page("b1")], [captured("bill", 1)]);
+    await documents.createDraft(scan, page("d1"), "camera");
+    await documents.addDraftPage("draft", page("d2"), "import");
+    await documents.addDraftPage("draft", page("d3"), "camera");
+  }
+
+  describe("replaceDraftPage", () => {
+    test("changes the row of the page in its place, and gives the file names that it had", async () => {
+      await draftOfThree();
+      const events = await eventCount();
+      const retaken = page("d2", {
+        imageFile: "d2-new.page",
+        originalFile: "d2-new.original",
+        cropQuad: {
+          topLeft: { x: 1, y: 2 },
+          topRight: { x: 30, y: 3 },
+          bottomRight: { x: 31, y: 40 },
+          bottomLeft: { x: 2, y: 41 },
+        },
+        noOutlineFound: true,
+        width: 1000,
+        height: 1400,
+      });
+
+      expect(await documents.replaceDraftPage("draft", retaken, "camera")).toEqual({
+        imageFile: "d2.page",
+        originalFile: "d2.original",
+      });
+      expect((await documents.findDraft())?.pages).toEqual([
+        { ...page("d1"), source: "camera" },
+        { ...retaken, source: "camera" },
+        { ...page("d3"), source: "camera" },
+      ]);
+      expect(await eventCount()).toBe(events);
+    });
+
+    test("keeps the rotation that the page gets", async () => {
+      await draftOfThree();
+
+      await documents.replaceDraftPage(
+        "draft",
+        page("d1", { imageFile: "d1-turned.page", rotation: 90, width: 3508, height: 2480 }),
+        "camera",
+      );
+
+      expect((await documents.findDraft())?.pages[0]).toMatchObject({
+        imageFile: "d1-turned.page",
+        originalFile: "d1.original",
+        rotation: 90,
+        width: 3508,
+        height: 2480,
+      });
+    });
+
+    test("refuses a page of a saved document or a page that is not in the draft, and changes nothing", async () => {
+      await draftOfThree();
+
+      expect(
+        await failure(documents.replaceDraftPage("bill", page("b1", { rotation: 90 }), "camera")),
+      ).toContain("The page b1 is not in the open batch.");
+      expect(
+        await failure(documents.replaceDraftPage("draft", page("b1", { rotation: 90 }), "camera")),
+      ).toContain("The page b1 is not in the open batch.");
+      expect(await documents.pagesOf("bill")).toEqual([page("b1")]);
+      expect((await documents.findDraft())?.pages.map((item) => item.rotation)).toEqual([0, 0, 0]);
+    });
+  });
+
+  describe("deleteDraftPage", () => {
+    test("deletes the row, numbers the other pages again with no gap, and gives the file names", async () => {
+      await draftOfThree();
+      const events = await eventCount();
+
+      expect(await documents.deleteDraftPage("draft", "d1")).toEqual({
+        imageFile: "d1.page",
+        originalFile: "d1.original",
+      });
+      expect(await positions("draft")).toEqual([
+        { id: "d2", position: 0, source: "import" },
+        { id: "d3", position: 1, source: "camera" },
+      ]);
+      expect(await eventCount()).toBe(events);
+    });
+
+    test("deletes a page in the middle and the last page", async () => {
+      await draftOfThree();
+
+      await documents.deleteDraftPage("draft", "d2");
+      expect((await positions("draft")).map((row) => [row.id, row.position])).toEqual([
+        ["d1", 0],
+        ["d3", 1],
+      ]);
+      await documents.deleteDraftPage("draft", "d3");
+      expect((await positions("draft")).map((row) => [row.id, row.position])).toEqual([["d1", 0]]);
+      // The next page goes after the last page.
+      await documents.addDraftPage("draft", page("d4"), "camera");
+      expect((await positions("draft")).map((row) => [row.id, row.position])).toEqual([
+        ["d1", 0],
+        ["d4", 1],
+      ]);
+    });
+
+    test("discards the draft with its last page, and the next batch can start", async () => {
+      await draftOfThree();
+      await documents.deleteDraftPage("draft", "d1");
+      await documents.deleteDraftPage("draft", "d2");
+
+      expect(await documents.deleteDraftPage("draft", "d3")).toEqual({
+        imageFile: "d3.page",
+        originalFile: "d3.original",
+      });
+      expect(await documents.findDraft()).toBeNull();
+      expect(await db.getFirstAsync("SELECT id FROM documents WHERE id = 'draft'", [])).toBeNull();
+      await documents.createDraft({ ...scan, id: "next" }, page("n1"), "camera");
+      expect((await documents.findDraft())?.id).toBe("next");
+    });
+
+    test("deletes nothing, and gives nothing, for a page of a saved document or an unknown page", async () => {
+      await draftOfThree();
+
+      expect(await documents.deleteDraftPage("bill", "b1")).toBeNull();
+      expect(await documents.deleteDraftPage("draft", "b1")).toBeNull();
+      expect(await documents.deleteDraftPage("draft", "unknown")).toBeNull();
+      expect(await documents.pagesOf("bill")).toEqual([page("b1")]);
+      expect(await log.eventsFor("bill")).toEqual([captured("bill", 1)]);
+      expect((await positions("draft")).map((row) => row.id)).toEqual(["d1", "d2", "d3"]);
+    });
+  });
+
+  describe("reorderDraftPages", () => {
+    test("writes the new order in one transaction: the first, a middle and the last page move", async () => {
+      await draftOfThree();
+      const events = await eventCount();
+
+      await documents.reorderDraftPages("draft", ["d2", "d1", "d3"]);
+      expect((await positions("draft")).map((row) => [row.id, row.position])).toEqual([
+        ["d2", 0],
+        ["d1", 1],
+        ["d3", 2],
+      ]);
+      await documents.reorderDraftPages("draft", ["d2", "d3", "d1"]);
+      expect((await positions("draft")).map((row) => row.id)).toEqual(["d2", "d3", "d1"]);
+      await documents.reorderDraftPages("draft", ["d1", "d2", "d3"]);
+      expect((await positions("draft")).map((row) => [row.id, row.position])).toEqual([
+        ["d1", 0],
+        ["d2", 1],
+        ["d3", 2],
+      ]);
+      // The source of each page moves with it.
+      expect((await documents.findDraft())?.pages.map((item) => item.source)).toEqual([
+        "camera",
+        "import",
+        "camera",
+      ]);
+      expect(await eventCount()).toBe(events);
+    });
+
+    test("refuses an order that does not have each page of the draft one time, and changes nothing", async () => {
+      await draftOfThree();
+
+      for (const order of [
+        ["d2", "d1"],
+        ["d1", "d2", "d3", "b1"],
+        ["d1", "d1", "d2"],
+        // Each page is in it, but one page two times.
+        ["d1", "d2", "d2", "d3"],
+        [],
+      ]) {
+        // oxlint-disable-next-line no-await-in-loop -- One refusal at a time.
+        expect(await failure(documents.reorderDraftPages("draft", order))).toContain(
+          "The new order must have each page of the open batch one time.",
+        );
+      }
+      expect((await positions("draft")).map((row) => row.id)).toEqual(["d1", "d2", "d3"]);
+    });
+
+    test("refuses a saved document", async () => {
+      await draftOfThree();
+
+      expect(await failure(documents.reorderDraftPages("bill", ["b1"]))).toContain(
+        "The document bill is not the open batch.",
+      );
+      expect(await documents.pagesOf("bill")).toEqual([page("b1")]);
+    });
+  });
+});

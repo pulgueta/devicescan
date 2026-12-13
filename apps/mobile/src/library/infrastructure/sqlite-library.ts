@@ -277,6 +277,45 @@ async function readDraft(tx: SqlStatements, documentId?: string): Promise<Draft 
   };
 }
 
+/**
+ * Gives the page numbers 0 to N - 1 to the pages of the document in the order of `pageIds`. The
+ * pair of the document and the position is unique, and SQLite checks it after each row. Thus the
+ * first pass makes each position negative and the second pass writes the final positions (the T1
+ * rule for a reorder).
+ */
+async function writePositions(tx: SqlStatements, documentId: string, pageIds: readonly string[]) {
+  await tx.runAsync("UPDATE pages SET position = -1 - position WHERE document_id = ?", [
+    documentId,
+  ]);
+  // Each update must wait for the update before it: the transaction runs one statement at a time.
+  await pageIds.reduce(async (previous, pageId, position) => {
+    await previous;
+    await tx.runAsync("UPDATE pages SET position = ? WHERE id = ? AND document_id = ?", [
+      position,
+      pageId,
+      documentId,
+    ]);
+  }, Promise.resolve());
+}
+
+/** The ids of the pages of the document in their order. */
+async function pageIdsOf(tx: SqlStatements, documentId: string) {
+  const rows = await tx.getAllAsync<{ id: string }>(
+    "SELECT id FROM pages WHERE document_id = ? ORDER BY position",
+    [documentId],
+  );
+  return rows.map((row) => row.id);
+}
+
+/** The stored file names of a page of the draft, or `null` when the page is not in the draft. */
+function draftPageFiles(tx: SqlStatements, documentId: string, pageId: string) {
+  return tx.getFirstAsync<DraftPageFiles>(
+    `SELECT image_file AS imageFile, original_file AS originalFile FROM pages
+    WHERE id = ? AND document_id = (SELECT id FROM documents WHERE id = ? AND is_draft = 1)`,
+    [pageId, documentId],
+  );
+}
+
 /** Appends the events in their order. */
 async function insertEvents(tx: SqlStatements, events: readonly DocumentEvent[]) {
   // Each event must wait for the event before it, so that the order of append is kept.
@@ -407,6 +446,64 @@ export function sqliteDocumentRepository(
       });
       return files;
     },
+
+    // A change of a page in a draft writes no event (owner decision 4 of the storage proposal).
+    replaceDraftPage: async (documentId, page, source) => {
+      const replaced: DraftPageFiles[] = [];
+      await inTransaction(db, async (tx) => {
+        const files = await draftPageFiles(tx, documentId, page.id);
+        if (files === null) throw new Error(`The page ${page.id} is not in the open batch.`);
+        replaced.push(files);
+        await tx.runAsync(
+          `UPDATE pages SET image_file = ?, original_file = ?, filter = ?, filter_intensity = ?,
+            remove_shadows = ?, crop_quad = ?, rotation = ?, width = ?, height = ?, source = ?
+          WHERE id = ? AND document_id = ?`,
+          [...pageValues(page), source, page.id, documentId],
+        );
+      });
+      const [files] = replaced;
+      // The transaction gives the names or fails.
+      if (files === undefined) throw new Error(`The page ${page.id} is not in the open batch.`);
+      return files;
+    },
+
+    // The read, the delete and the new numbers are in one transaction: the names are those of the
+    // deleted row, and the positions never have a gap.
+    deleteDraftPage: async (documentId, pageId) => {
+      const deleted: DraftPageFiles[] = [];
+      await inTransaction(db, async (tx) => {
+        const files = await draftPageFiles(tx, documentId, pageId);
+        if (files === null) return;
+        deleted.push(files);
+        await tx.runAsync("DELETE FROM pages WHERE id = ? AND document_id = ?", [
+          pageId,
+          documentId,
+        ]);
+        const rest = await pageIdsOf(tx, documentId);
+        if (rest.length === 0) {
+          // A draft with no page is not an open batch.
+          await tx.runAsync("DELETE FROM documents WHERE id = ? AND is_draft = 1", [documentId]);
+        } else {
+          await writePositions(tx, documentId, rest);
+        }
+      });
+      return deleted[0] ?? null;
+    },
+
+    reorderDraftPages: (documentId, pageIds) =>
+      inTransaction(db, async (tx) => {
+        await checkIsDraft(tx, documentId);
+        const current = await pageIdsOf(tx, documentId);
+        const given = new Set(pageIds);
+        if (
+          given.size !== pageIds.length ||
+          given.size !== current.length ||
+          current.some((id) => !given.has(id))
+        ) {
+          throw new Error("The new order must have each page of the open batch one time.");
+        }
+        await writePositions(tx, documentId, pageIds);
+      }),
   };
 }
 
