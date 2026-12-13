@@ -4,13 +4,47 @@ import { Database } from "bun:sqlite";
 import type { SqlDatabase, SqlValue } from "../application/sql-database";
 
 /**
+ * Runs the statements of a batch one at a time and stops at the first error, as `execAsync()` of
+ * expo-sqlite does. `Database.run()` of bun:sqlite (1.4.3 on Linux) continues after a statement
+ * that fails when it runs, and gives no error. The batch must not have a semicolon in a comment or
+ * in a string.
+ */
+function execBatch(db: Database, sql: string) {
+  let pending = "";
+  for (const part of sql.split(";")) {
+    pending += `${part};`;
+    if (pending.replace(/--[^\n]*/g, "").trim() === ";") {
+      pending = "";
+      continue;
+    }
+    let statement: ReturnType<Database["prepare"]>;
+    try {
+      statement = db.prepare(pending);
+    } catch (error) {
+      // A trigger body holds semicolons. Add the next part until the statement is complete.
+      if (error instanceof Error && error.message.includes("incomplete input")) continue;
+      throw error;
+    }
+    try {
+      statement.run();
+    } finally {
+      statement.finalize();
+    }
+    pending = "";
+  }
+  if (pending !== "") {
+    throw new Error(`The SQL batch ends with an incomplete statement: ${pending}`);
+  }
+}
+
+/**
  * An in-memory SQLite database for tests. It has no SQLCipher, but it runs the same SQL as the
  * app. Only tests import this file.
  */
 export function bunSqlDatabase(): SqlDatabase & { closeAsync(): Promise<void> } {
   const db = new Database(":memory:");
   const exec = (sql: string) => {
-    db.run(sql);
+    execBatch(db, sql);
   };
 
   return {
