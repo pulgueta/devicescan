@@ -644,6 +644,43 @@ Open:
 
 Owner order of 2026-12-13: the code lives on the Raspberry Pi (T3 environment "mcqueen"); the work thread there uses Opus 5.5 at high effort. The MacBook is only for the iOS Simulator and the Android Emulator. The branch `feat/m1-capture-to-pdf` is on `origin` (the owner selected GitHub as the transfer path between the two machines). `main` does not change, and no pull request is opened without an order. A native build for the simulators uses a temporary copy of the code on the MacBook, deleted after the build.
 
+### Base on the Raspberry Pi and test fidelity (2026-12-13)
+
+Route: the parent edited 4 files inline (small, understood); Codex children ran each command, because the work thread on this machine has no shell tool. Commits: `chore(repo): ignore the .atl folder`, `test(storage): drop the event trigger in the table rebuild test`, `test(storage): stop a test sql batch at the first failed statement`.
+
+Base at `90aa45d` on the Pi (Linux arm64, Bun 1.4.3), before the changes: mobile 657 pass, 2 fail; 14 + 41 pass; typecheck and lint exit 0; `format:check` failed only on the untracked `.atl/` folder; `test:native` 103 checks pass; `accuracy` 43.6 %, 54 no outline, 3 wrong; `expo export` for the two systems exit 0 (Android 91 s, iOS 79 s, about 6.6 GiB peak memory of the host).
+
+Cause of the migration failure (verified):
+
+- Bun on Linux links SQLite 3.53.4 statically; on macOS bun:sqlite uses the Apple SQLite (`node_modules/bun-types/sqlite.d.ts`). The phone uses SQLCipher 4.17.0 with SQLite 3.53.3 (expo-sqlite 58.0.18, `vendor/sqlcipher/sqlite3.c`); its build sets no `SQLITE_DEFAULT_LEGACY_ALTER_TABLE`.
+- With `legacy_alter_table = OFF` (the default of SQLite 3.26 and later), `ALTER TABLE documents_new RENAME TO documents` checks the full schema. After `DROP TABLE documents`, the trigger `document_events_no_delete` names a table that does not exist, and the rename fails: `error in trigger document_events_no_delete: no such table: main.documents`. With `legacy_alter_table = ON` the rename passes.
+- The test adapter did not show that error. `Database.run()` of bun:sqlite 1.4.3 continues after a statement that fails when it runs, and gives no error (a duplicate key, the rename). A prepare error (an unknown table) does stop it. Thus the runner found only "2 broken references". expo-sqlite on the phone stops at the first error.
+- Only a test makes a table again. The app migrations 1 and 2 have no table rebuild, thus no app defect today. A future rebuild of `documents` on the phone would fail in the same way.
+
+Corrections:
+
+- The rebuild test drops the trigger first and makes it again after the rename, and proves that a delete of an event is still refused. The doc comment of `migrate()` tells the rule for each future rebuild.
+- The test adapter runs the statements of a batch one at a time and stops at the first error. A trigger body (semicolons inside `BEGIN ... END`) stays one statement. Limit: a semicolon in a comment or a string of a batch is not supported. New test file `shared/test-support/bun-sql-database.test.ts`.
+- `.atl/` (a local skill index) is in `.gitignore`; Oxfmt reads `.gitignore`.
+
+Evidence (Pi):
+
+- RED: the new adapter test failed ("expected UNIQUE constraint failed, got undefined"); the rebuild test failed before the trigger change (12 pass, 1 fail).
+- GREEN: adapter test 2 pass; migration tests 13 pass. `bun run test`: 661 + 14 + 41 pass, 0 fail. Typecheck, lint, `format:check`: exit 0.
+- The photo import case ("imports a photo into the batch, then saves it as a document with a thumbnail and a routing slip") passed the 5 s limit 3 of 3 times when its file ran alone (76, 18, 18 ms). The time-out in the full run came from the host load (load average near 24). The limit stays.
+
+Native checks on this machine:
+
+- `test:native`: pass (g++ 14.2; clang 23.1.7 also passed as a control).
+- `test:native:asan`: NOT AVAILABLE on this machine. The kernel has 39-bit virtual addresses (`CONFIG_ARM64_VA_BITS=39`); the ASan runtime of GCC (`0x500000000000`) and of clang 23.1.7 (`0x040000000000`) need addresses above that range. HWASan of clang 23.1.7 also stopped (`unable to mmap`). The LLVM release in the home folder was deleted (12 GB).
+- Substitute that runs: UBSan alone with g++ (`-fsanitize=undefined -fno-sanitize-recover=undefined`, same sources as the script): all checks pass. Each later task that changes C++ records "ASan not available on this machine" and the UBSan result.
+
+Machine facts for later tasks:
+
+- `/tmp` is a full tmpfs (owned partly by another account). Each command runs with `TMPDIR=$HOME/.cache/devicescan-tmp`.
+- `gentle-ai review mode` is on (global) on this machine. The owner owns the switch.
+- The Android Emulator has an unknown TalkBack state: a hook on the MacBook refused the read-only `adb` queries.
+
 ## Next step
 
 T9c: the correction pass from the table above, then the device check. Then T10 (filters; Q22 is answered). No owner question is open.
