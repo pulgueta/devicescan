@@ -103,7 +103,7 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T9b Crop editor for a page of the batch: the screen with 8 handles, "Crop" in the review, Apply (the page is made again from the original), the path for a page with no outline (F02, Q20). Depends on T9a, Q20. Route: one writer (delegated). Test first: the crop use case, the review state. Device check on the two systems.
 - [x] T9c Magnifier and screen reader values for the crop editor (F05, Q21). Depends on T9b, Q21. Route: one writer (delegated). Test first: the value text, the steps, the edge announcement. Device check with VoiceOver and TalkBack.
 - [x] T10 Filters (F03, F36) with intensity for each page; render again from the original (F35). Depends on T4, T8. Route: one writer. Test first: the 10-edit quality test. Device check (500 ms).
-- [ ] T10b Crop and filter for a page of a saved document (F35): a storage port that replaces a page of a saved document, a page selection on the document screen, the "Crop" and "Filter" buttons of the document screen. Depends on T9b, T10. Route: one writer. Test first: the storage rule, the use cases. Device check.
+- [x] T10b Crop and filter for a page of a saved document (F35): a storage port that replaces a page of a saved document, a page selection on the document screen, the "Crop" and "Filter" buttons of the document screen. Depends on T9b, T10. Route: one writer. Test first: the storage rule, the use cases. Device check.
 - [ ] T11 PDF writer and export (F08): sizes, quality, target size, JPEG and PNG. Depends on T4. Route: one writer. Test first. Device check (10 pages in 5 s).
 - [ ] T12 Share and save (F09): share sheet, folder picker, last folder kept, temporary folder cleanup; the `exported` event only on success; a fixed `routes` row for the share sheet in a new migration. Depends on T11, Q16. Route: one writer. Test first: the event rule. Device check (a document provider).
 - [ ] T13 Quality warning (F06): blur and glare measures, warning text. Depends on T4, T8. Route: one writer. Test first. Device check.
@@ -817,7 +817,7 @@ Route: delegated (one Codex writer, 14 files). The parent read `document-page.ts
 
 Evidence (Pi): RED (3 SQLite tests, the missing use cases, the missing page list); GREEN 13 new tests. `bun run test`: 713 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. `expo export` Android and iOS: exit 0.
 
-### T10b.2 code done (device check pending)
+### T10b.2 done (document pager, editors and device check)
 
 Route: delegated (one Codex writer, 14 files). The parent wrote the UI text and read `document-screen.tsx`, `filter-document.tsx` and the hook changes.
 
@@ -827,7 +827,34 @@ Route: delegated (one Codex writer, 14 files). The parent wrote the UI text and 
 
 Evidence (Pi): RED (missing module, then 2 rule tests), GREEN 6 tests. `bun run test`: 719 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. `expo export` Android and iOS: exit 0. No `StyleSheet`, no `TODO(copy)`; one inline `style` gives each pager page the measured width (layout, with a lint comment).
 
-Pending: native build (new routes and toolbar buttons) and the device check.
+Commits: `baccf37 feat(library): crop and filter pages from the document screen`, `f76eb1b docs(architecture): describe the document pager and editors`, `a4cd5d6 docs(odd): record the T10b.2 code`. Assessment after the push: medium, `review_due` false, `under_budget`.
+
+Native build of `a4cd5d6` (MacBook, temporary clone, deleted after): Android exit 0 (11 min 31 s); iOS exit 0 (0 errors, 13 warnings).
+
+Device check (2026-12-14, Metro on the Pi, kept alive by a watching child). Test documents: iOS "Scan 14 Dec 2026, 00:20" (3 different imported photos); Android "Scan 14 Dec 2026, 00:25" (3 camera pages in batch mode).
+
+| Check | iOS | Android |
+|---|---|---|
+| Pager: page 1, "Previous page" disabled, "1 of 3", "Next page"; image label "Page 1 of 3" | Pass | Pass |
+| Buttons: "2 of 3", "3 of 3", the end buttons disabled | Pass | Pass |
+| Swipe in the two directions | Pass | Pass (a 400 ms pan and a fling; a very fast tool swipe moved the page in 1 of 9 tries) |
+| Toolbar: "Filter" after "Crop", labels | Pass | Pass |
+| Crop of page 2: still "2 of 3", page 2 changed, pages 1 and 3 have 0 changed pixels | Pass (the editor showed page 2) | Pass (the 3 camera pages look the same, thus the page in the editor is not proved) |
+| Routing slip: no new step after crop and filter | Pass | Pass |
+| Filter editor: "Preview of page 2 of 3", heading, 7 filters | Pass | Pass |
+| Cancel and back gesture: page 2 has 0 changed pixels | Pass | Pass |
+| Apply Black and white: all pages, page 2 keeps its crop | Pass (about 1.1 s; 0 % coloured pixels) | Pass, weak proof (about 1.8 s; the camera page is almost black and white already) |
+| Library thumbnail after the edit | Pass | Not conclusive (at that size it looks the same as older documents) |
+| Layout of the screen and the two editors | Pass | Pass |
+
+Preview times (ms), open / Colour / Black and white / Original / Auto: iOS 63 / 40 / 24 / 24 / 25; Android 398 / 68 / 85 / 77 / 59. No red error screen.
+
+Facts that are not defects:
+
+- Android crop editor: after a corner moved inward, its value still said "On a page edge". This is the design: the text means "on a line that the app found" (`isOnPageEdge`, `crop-speech.ts:59`), and the corner snapped to a found line.
+- When the screen does not scroll, the floating toolbar covers the closing line "This scan did not leave this phone."; the line shows fully when you scroll. The same as before T10b.
+
+Points for T18 (screen reader check): the iOS tool showed one scroll area with the label "Previous page"; the Android tool showed the "1 of 3" text node with an empty label (the text is in the label of its parent). Check both with VoiceOver and TalkBack. Also check the first Android preview time on a physical phone.
 
 ## Work location (since 2026-12-13)
 
@@ -872,7 +899,9 @@ Machine facts for later tasks:
 
 ## Next step
 
-T10 is done. Next: T10b (crop and filter for a page of a saved document, F35). The filter applies to all pages of the document (Q28); the crop to one page. Open owner point for later: a delete action for a document (no M1 task has one).
+T10b is done (2026-12-14). Next: T11 (PDF writer and export, F08). Open owner point for later: a delete action for a document (no M1 task has one).
+
+T10b history: crop and filter for a page of a saved document (F35). The filter applies to all pages of the document (Q28); the crop to one page.
 
 T10b plan (parent, 2026-12-13, from a read-only map):
 
