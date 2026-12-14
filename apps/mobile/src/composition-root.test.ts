@@ -30,6 +30,9 @@ const disk = new Map<string, Uint8Array>();
 const nativeInputs: (Uint8Array | undefined)[] = [];
 const nativeCorners: unknown[] = [];
 const nativeFilters: [string, number][] = [];
+const previewOutputs: string[] = [];
+const previewEdges: number[] = [];
+let previewFailure: "base" | "filter" | undefined;
 const bytesOf = (text: string) => new TextEncoder().encode(text);
 // A part is a string or a fake folder or file with a `uri`.
 const pathOf = (parts: unknown[]) =>
@@ -171,6 +174,29 @@ void mock.module("image-pipeline", () => ({
       disk.set(output, bytesOf("thumbnail"));
       return { width: 400, height: 300, totalMs: 1 };
     },
+    preparePreview: async (input: string, corners: unknown, output: string, edge: number) => {
+      nativeInputs.push(disk.get(input));
+      nativeCorners.push(corners);
+      previewEdges.push(edge);
+      disk.set(output, bytesOf("base"));
+      if (previewFailure === "base") throw new Error("Cannot make the base.");
+      return { width: edge, height: 960, decodeMs: 1, perspectiveMs: 2, encodeMs: 3 };
+    },
+    previewFilter: async (input: string, output: string, filter: string, intensity: number) => {
+      nativeInputs.push(disk.get(input));
+      nativeFilters.push([filter, intensity]);
+      previewOutputs.push(output);
+      disk.set(output, bytesOf("preview"));
+      if (previewFailure === "filter") throw new Error("Cannot filter the base.");
+      return {
+        width: 1280,
+        height: 960,
+        decodeMs: 1,
+        filterMs: 2,
+        encodeMs: 3,
+        autoChoice: filter === "auto" ? "greyscale" : filter,
+      };
+    },
     prepareCrop: async (input: string, display: string, displayEdge: number) => {
       disk.set(display, bytesOf("display copy"));
       return {
@@ -232,9 +258,11 @@ disk.set("cache/ImagePicker/left-photo.jpg", bytesOf("left"));
 disk.set("app/tmp/0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9.jpeg", bytesOf("left"));
 
 const {
+  closeFilterPreview,
   cropPage,
   deletePage,
   discardCurrentBatch,
+  filterBatch,
   filterPage,
   getAutoCaptureSetting,
   getBatch,
@@ -246,7 +274,9 @@ const {
   importPhotoFromLibrary,
   listRows,
   movePage,
+  openFilterPreview,
   openPageCrop,
+  renderFilterPreview,
   rotatePage,
   saveCurrentBatch,
   setAutoCaptureSetting,
@@ -370,6 +400,40 @@ describe("the app with the encrypted database", () => {
     expect(nativeCorners.at(-1)).toBe(corners);
     expect(nativeFilters.at(-1)).toEqual(["whiteboard", 0.6]);
     expect(run.detect).toBeNull();
+  });
+
+  test("passes the preview paths, corners, size and settings to Nitro and gives both results", async () => {
+    const corners = {
+      topLeft: { x: 0, y: 0 },
+      topRight: { x: 4000, y: 0 },
+      bottomRight: { x: 4000, y: 3000 },
+      bottomLeft: { x: 0, y: 3000 },
+    };
+    disk.set("input", bytesOf("source"));
+    try {
+      expect(await nitroImagePipeline.preparePreview("input", corners, "base", 1280)).toEqual({
+        width: 1280,
+        height: 960,
+        decodeMs: 1,
+        perspectiveMs: 2,
+        encodeMs: 3,
+      });
+      expect(nativeInputs.at(-1)).toEqual(bytesOf("source"));
+      expect(nativeCorners.at(-1)).toEqual(corners);
+      expect(await nitroImagePipeline.previewFilter("base", "out", "auto", 0.7)).toEqual({
+        width: 1280,
+        height: 960,
+        decodeMs: 1,
+        filterMs: 2,
+        encodeMs: 3,
+        autoChoice: "greyscale",
+      });
+      expect(nativeInputs.at(-1)).toEqual(bytesOf("base"));
+      expect(nativeFilters.at(-1)).toEqual(["auto", 0.7]);
+      expect(disk.get("out")).toEqual(bytesOf("preview"));
+    } finally {
+      for (const path of ["input", "base", "out"]) disk.delete(path);
+    }
   });
 
   test("gives the crop aid with a null outline, not undefined, when the native detector found none", async () => {
@@ -724,6 +788,128 @@ describe("the review actions with the encrypted database (T8b)", () => {
 
     expect(await getBatch()).toBeNull();
     expect(new Set(disk.keys())).toEqual(before);
+  });
+});
+
+const workPaths = () => [...disk.keys()].filter((path) => path.startsWith("cache/work/"));
+const failure = (job: Promise<unknown>) => job.then(() => "no error", String);
+
+describe("the filter preview and the batch filter", () => {
+  test("opens the turned crop after queued edits and uses only the base while the queue is busy", async () => {
+    const {
+      documentId,
+      pageIds: [pageId = ""],
+    } = await batchOf(1);
+    const held = heldCamera();
+    try {
+      const [, , handle] = await Promise.all([
+        rotatePage(documentId, pageId),
+        filterPage(documentId, pageId, "colour", 0.2),
+        openFilterPreview(documentId, pageId),
+      ]);
+      expect(handle).toMatchObject({ documentId, pageId, filter: "colour", filterIntensity: 0.2 });
+      expect(previewEdges.at(-1)).toBe(1280);
+      expect(nativeInputs.at(-1)).toEqual(bytesOf("photo"));
+      expect(nativeCorners.at(-1)).toEqual({
+        topLeft: { x: 0, y: 3024 },
+        topRight: { x: 0, y: 0 },
+        bottomRight: { x: 4032, y: 0 },
+        bottomLeft: { x: 4032, y: 3024 },
+      });
+      expect(workPaths()).toEqual([`cache/work/${handle.baseName}`]);
+      const job = takePhotoWithCamera(held.camera);
+      const result = await renderFilterPreview(handle, "auto", 0.4);
+      expect(result).toMatchObject({
+        bytes: bytesOf("preview"),
+        width: 1280,
+        height: 960,
+        autoChoice: "greyscale",
+      });
+      expect(result.ms).toBeGreaterThanOrEqual(0);
+      expect(nativeInputs.at(-1)).toEqual(bytesOf("base"));
+      expect(nativeFilters.at(-1)).toEqual(["auto", 0.4]);
+      await renderFilterPreview(handle, "colour", 1);
+      expect(previewOutputs.at(-1)).not.toBe(previewOutputs.at(-2));
+      expect(workPaths()).toEqual([`cache/work/${handle.baseName}`]);
+      await closeFilterPreview(handle);
+      await closeFilterPreview(handle);
+      expect(workPaths()).toEqual([]);
+      held.release();
+      await job;
+    } finally {
+      held.release();
+      await discardCurrentBatch(documentId);
+    }
+  });
+
+  test("removes the plain files after a failure and keeps the base only until close", async () => {
+    const {
+      documentId,
+      pageIds: [pageId = ""],
+    } = await batchOf(1);
+    try {
+      expect(await failure(openFilterPreview("other", pageId))).toContain("not in the open batch");
+      previewFailure = "base";
+      expect(await failure(openFilterPreview(documentId, pageId))).toContain(
+        "Cannot make the base",
+      );
+      expect(workPaths()).toEqual([]);
+      previewFailure = "filter";
+      const handle = await openFilterPreview(documentId, pageId);
+      const start = previewOutputs.length;
+      expect(await failure(renderFilterPreview(handle, "auto", NaN))).toContain("intensity");
+      expect(previewOutputs).toHaveLength(start);
+      expect(await failure(renderFilterPreview(handle, "auto", 1))).toContain("Cannot filter");
+      expect(workPaths()).toEqual([`cache/work/${handle.baseName}`]);
+      await closeFilterPreview(handle);
+      expect(workPaths()).toEqual([]);
+    } finally {
+      previewFailure = undefined;
+      await discardCurrentBatch(documentId);
+    }
+  });
+
+  test("changes all pages in order, skips the page with the same settings and writes no event", async () => {
+    const { documentId, pageIds } = await batchOf(3);
+    try {
+      await filterPage(documentId, pageIds[1] ?? "", "black-and-white", 0.3);
+      const start = nativeFilters.length;
+      const [, batch] = await Promise.all([
+        filterBatch(documentId, "black-and-white", 0.3),
+        getBatch(),
+      ]);
+      expect(nativeFilters.slice(start)).toEqual([
+        ["black-and-white", 0.3],
+        ["black-and-white", 0.3],
+      ]);
+      expect(batch?.pages.map((p) => [p.id, p.filter, p.filterIntensity])).toEqual(
+        pageIds.map((id) => [id, "black-and-white", 0.3]),
+      );
+      expect(
+        await db.getAllAsync("SELECT kind FROM document_events WHERE document_id = ?", [
+          documentId,
+        ]),
+      ).toEqual([]);
+    } finally {
+      await discardCurrentBatch(documentId);
+    }
+  });
+
+  test("stops at the first missing photo and keeps the earlier change", async () => {
+    const { documentId } = await batchOf(3);
+    try {
+      const rows = await pageRows(documentId);
+      disk.delete(`document/pages/${rows[1]?.original_file}`);
+      expect(await failure(filterBatch(documentId, "colour", 0.5))).toContain("No file");
+      expect((await getBatch())?.pages.map((p) => [p.filter, p.filterIntensity])).toEqual([
+        ["colour", 0.5],
+        ["auto", 1],
+        ["auto", 1],
+      ]);
+      expect(workPaths()).toEqual([]);
+    } finally {
+      await discardCurrentBatch(documentId);
+    }
   });
 });
 

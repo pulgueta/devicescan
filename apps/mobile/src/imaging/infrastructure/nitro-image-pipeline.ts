@@ -30,6 +30,10 @@ export const nitroImagePipeline: ImagePipeline = {
             },
     };
   },
+  preparePreview: (inputPath, corners, outputPath, maxEdge) =>
+    getImagePipeline().preparePreview(inputPath, corners, outputPath, maxEdge),
+  previewFilter: (basePath, outputPath, filter, intensity) =>
+    getImagePipeline().previewFilter(basePath, outputPath, filter, intensity),
   resize: (inputPath, outputPath, maxEdge) =>
     getImagePipeline().resize(inputPath, outputPath, maxEdge),
   prepareCrop: async (inputPath, displayPath, displayEdge) => {

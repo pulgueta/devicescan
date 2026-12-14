@@ -115,6 +115,12 @@ function fakes(
       if (next === undefined) throw new Error("No more resizes.");
       return next;
     },
+    preparePreview: () => {
+      throw new Error("The check does not make a preview base.");
+    },
+    previewFilter: () => {
+      throw new Error("The check does not filter a preview.");
+    },
     prepareCrop: async (inputPath, displayPath, displayEdge) => {
       calls.push(`crop ${inputPath} ${displayPath} ${displayEdge}`);
       const next = cropAids.shift();

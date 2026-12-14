@@ -185,6 +185,29 @@ const firstBatch: Batch = {
 };
 
 describe("addPageToBatch", () => {
+  for (const source of ["camera", "import"] as const) {
+    test(`a new page from ${source} uses the filter and intensity of the first page`, async () => {
+      const { deps, draft, filters } = await batchOfTwo();
+      const first = draft()?.pages[0];
+      if (!first) throw new Error("The first page is missing.");
+      first.filter = "black-and-white";
+      first.filterIntensity = 0.3;
+      const batch = await addPageToBatch(deps, "photo-2.jpg", source);
+      expect(filters.at(-1)).toEqual(["black-and-white", 0.3]);
+      expect(batch.pages[2]).toMatchObject({ filter: "black-and-white", filterIntensity: 0.3 });
+    });
+  }
+
+  test("removes the new photo when the draft read fails", async () => {
+    const { deps, work, filters } = fakes();
+    deps.drafts.findDraft = async () => {
+      throw new Error("Cannot read the draft.");
+    };
+    expect(await failure(addPageToBatch(deps, "photo-0.jpg", "camera"))).toContain("Cannot read");
+    expect(work.has("photo-0.jpg")).toBe(false);
+    expect(filters).toEqual([]);
+  });
+
   test("makes the page in one pipeline call that finds the outline, then the thumbnail, stores the files, then writes the row", async () => {
     const { deps, calls, filters } = fakes();
 

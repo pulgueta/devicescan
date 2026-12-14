@@ -19,7 +19,7 @@ export type RenderPageDeps = {
 // The long edge of a thumbnail in the Library, in pixels (as in `import-photo.ts`).
 const THUMBNAIL_EDGE = 400;
 
-type PageWithOriginal = DraftPage & { originalFile: string };
+export type PageWithOriginal = DraftPage & { originalFile: string };
 
 /** Gives the page of the open batch that has an original photo, or fails. */
 export async function pageWithOriginal(
@@ -30,9 +30,14 @@ export async function pageWithOriginal(
   const draft = await drafts.findDraft();
   const found = draft?.id === documentId ? draft.pages.find((page) => page.id === pageId) : null;
   if (!found) throw new Error(`The page ${pageId} is not in the open batch.`);
+  return requireOriginal(found);
+}
+
+/** Check one page of a draft that the batch queue has already read. */
+export function requireOriginal(found: DraftPage): PageWithOriginal {
   const { originalFile } = found;
   if (originalFile === null) {
-    throw new Error(`The page ${pageId} has no original photo. The app cannot make it again.`);
+    throw new Error(`The page ${found.id} has no original photo. The app cannot make it again.`);
   }
   return { ...found, originalFile };
 }

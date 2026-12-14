@@ -74,9 +74,8 @@ export type CropAid = {
 };
 
 /**
- * The native image pipeline. Each method runs off the JavaScript thread. The methods run one at a
- * time in the app: a call waits until the call before it ends, because each call can use up to
- * 400 MB of memory. A photo that needs more memory to decode gives an error.
+ * Each method runs off the JavaScript thread. Only one full photo job can run at a time:
+ * each decode can use up to 400 MB. One small filter preview can run with it.
  */
 export type ImagePipeline = {
   /**
@@ -99,6 +98,22 @@ export type ImagePipeline = {
     filter: ImageFilter,
     intensity: number,
   ): Promise<PipelineRun>;
+  /** Crops and turns the upright photo. Writes a JPEG with no filter and a long edge of at most `maxEdge`. */
+  preparePreview(
+    inputPath: string,
+    corners: Quad,
+    outputPath: string,
+    maxEdge: number,
+  ): Promise<Pick<PipelineRun, "width" | "height" | "decodeMs" | "perspectiveMs" | "encodeMs">>;
+  /** Filters the small JPEG from `preparePreview` into a new JPEG. The intensity is from 0 to 1. */
+  previewFilter(
+    basePath: string,
+    outputPath: string,
+    filter: ImageFilter,
+    intensity: number,
+  ): Promise<
+    Pick<PipelineRun, "width" | "height" | "decodeMs" | "filterMs" | "encodeMs" | "autoChoice">
+  >;
   /** Reads a JPEG or PNG photo upright and writes a smaller JPEG copy with a long edge of `maxEdge` or less. */
   resize(inputPath: string, outputPath: string, maxEdge: number): Promise<ResizeRun>;
   /**

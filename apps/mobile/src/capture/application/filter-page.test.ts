@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { DraftPage } from "@/library/application/ports";
 import { NEW_PAGE_SETTINGS } from "@/library/domain/page";
 
-import { filterBatchPage } from "./filter-page";
+import { filterBatch, filterBatchPage } from "./filter-page";
 
 function unexpected(): never {
   throw new Error("The app must not start a job.");
@@ -73,4 +73,16 @@ describe("filterBatchPage", () => {
       "has no original photo",
     );
   });
+});
+
+test("the batch filter checks the settings before it reads the draft", async () => {
+  const deps = fakes();
+  deps.drafts.findDraft = unexpected;
+  expect(await failure(filterBatch(deps, "draft", "colour", 1.1))).toContain("intensity");
+  // @ts-expect-error An untyped caller can give an unknown filter.
+  expect(await failure(filterBatch(deps, "draft", "unknown", 1))).toContain("not a valid filter");
+});
+
+test("the batch filter refuses another document", async () => {
+  expect(await failure(filterBatch(fakes(), "other", "colour", 1))).toContain("open batch");
 });

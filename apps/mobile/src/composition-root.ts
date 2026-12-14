@@ -13,7 +13,16 @@ import { readCaptureMode, writeCaptureMode } from "@/capture/application/capture
 import type { CaptureMode } from "@/capture/application/capture-mode-setting";
 import { cropBatchPage, openCrop } from "@/capture/application/crop-page";
 import type { CropCorners, Size } from "@/capture/application/crop-page";
-import { filterBatchPage } from "@/capture/application/filter-page";
+import {
+  filterBatch as applyBatchFilter,
+  filterBatchPage,
+} from "@/capture/application/filter-page";
+import {
+  closeFilterPreview as closePreview,
+  openFilterPreview as openPreview,
+  renderFilterPreview as renderPreview,
+} from "@/capture/application/filter-preview";
+import type { FilterPreview } from "@/capture/application/filter-preview";
 import { importCameraPhoto, importPickedPhoto } from "@/capture/application/import-photo";
 import type { ImportPhotoDeps, ImportResult } from "@/capture/application/import-photo";
 import type { OutlineCheckResult } from "@/capture/application/outline-rate";
@@ -239,6 +248,30 @@ export function filterPage(
   return inBatchOrder(async () =>
     filterBatchPage(await pageEditDeps(), documentId, pageId, filter, intensity),
   );
+}
+
+export function filterBatch(documentId: string, filter: PageFilter, intensity: number) {
+  return inBatchOrder(async () =>
+    applyBatchFilter(await pageEditDeps(), documentId, filter, intensity),
+  );
+}
+
+export function openFilterPreview(documentId: string, pageId: string) {
+  return inBatchOrder(async () => openPreview(await pageEditDeps(), documentId, pageId));
+}
+
+// Render and close use only work files. The slider must not wait for a full batch render.
+export function renderFilterPreview(handle: FilterPreview, filter: PageFilter, intensity: number) {
+  return renderPreview(
+    { pipeline: nitroImagePipeline, workFiles: workFolder, newId: randomUUID },
+    handle,
+    filter,
+    intensity,
+  );
+}
+
+export function closeFilterPreview(handle: FilterPreview) {
+  return closePreview({ workFiles: workFolder }, handle);
 }
 
 /** Deletes a page of the open batch: its row, then its encrypted page files. */

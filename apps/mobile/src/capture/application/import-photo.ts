@@ -2,7 +2,7 @@ import type { ImagePipeline, Quad, WorkFiles } from "@/imaging/application/ports
 import { formatScanTitle } from "@/library/application/format";
 import type { UtcOffsetAt } from "@/library/application/format";
 import { newPageFileNames } from "@/library/application/page-file-names";
-import type { DraftStore, PageFiles } from "@/library/application/ports";
+import type { Draft, DraftStore, PageFiles } from "@/library/application/ports";
 import type { CaptureSource } from "@/library/domain/document-event";
 import { NEW_PAGE_SETTINGS } from "@/library/domain/page";
 import type { Page } from "@/library/domain/page";
@@ -141,11 +141,16 @@ export async function addPageToBatch(
   // The time of a new draft: the start of its first page.
   const capturedAt = now();
 
-  await storeNewPage(deps, photoName, newId(), NEW_PAGE_SETTINGS, async (page) => {
-    // The caller runs the use cases that change the batch one after the other (`batchQueue`), thus
-    // no other use case changes the draft between the read and the write. The unique index of the
-    // drafts refuses a second draft in each case.
-    const draft = await drafts.findDraft();
+  // The batch queue keeps the draft in this state until the write.
+  let draft: Draft | null;
+  try {
+    draft = await drafts.findDraft();
+  } catch (error) {
+    await removeEach([photoName], (name) => deps.workFiles.remove(name));
+    throw error;
+  }
+  const settings = draft?.pages[0] ?? NEW_PAGE_SETTINGS;
+  await storeNewPage(deps, photoName, newId(), settings, async (page) => {
     if (draft === null) {
       await drafts.createDraft(
         {
