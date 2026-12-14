@@ -85,6 +85,7 @@ The parent asks one question at a time. The numbers continue from M0.
 | Q27 | Which filter does a page get that is added to a batch after a filter change? | T10.3 | The filter and the intensity of the batch. All pages of a batch look the same. A new batch starts at Auto, 100 %. Answered 2026-12-13. |
 | Q28 | When the user changes the filter of a saved document, what changes? | T10b | All pages, as in the batch: the filter and the intensity apply to all pages of the document. Crop stays for one page. Answered 2026-12-13. |
 | Q29 | What are the export rules of F08 (the spec gives only the option names)? | T11 | Accepted as proposed, 2026-12-14: (1) page size A4, Letter, Fit to image ("Auto" is the same); default Fit to image; on A4 or Letter the image fits inside the paper, centred, no margin; a landscape image gives a landscape page. (2) Small 150 dpi JPEG 60, Medium 200 dpi JPEG 75, High the saved page as it is (JPEG 90, no new encode); default Medium. (3) Target size: a number in MB (0.1 to 100); the app tries the qualities from high to low; when the smallest file is too large, no export and the text "The file cannot be X MB or less. The smallest file is Y MB." (4) JPEG and PNG: one file for each page, no zip. (5) File name: the document title, with `/ \ : * ? " < > \|` changed to "-"; image files add " - <page number>". (6) The last format, size and quality stay on this phone. (7) PDF metadata: the title only. (8) T11 makes the export sheet (from "Share") and writes the files to a temporary folder; T12 sends them. |
+| Q30 | What are the share and save rules of F09 (the spec and Q16 do not fix them)? | T12 | Accepted as proposed, 2026-12-14: (1) the export sheet has "Share" (primary) and "Save to folder" in place of "Export"; each makes the files, then opens the share sheet or the folder picker. (2) expo-sharing shares one file only: for JPEG or PNG with more than one page, "Share" is disabled with the line "To share more than one image, save them to a folder." (3) The folder picker opens at the last folder on both systems; the person confirms each time (no direct save after a restart in M1). (4) The folder address stays only in the encrypted settings; the slip and the events keep no folder name or address. (5) Share writes the `exported` event when the share sheet closes (the system gives no completion result); Save writes it only after all files are written; a failure or a cancelled picker writes no event. (6) Slip: share step "Shared through the share sheet" with the Q16 closing line; save step "Saved to a folder that you picked" with the closing line "The app saved this scan to a folder that you picked. It does not know if that folder is on this phone." (7) Library tags "Phone → Share sheet" and "Phone → Folder". (8) One migration adds two fixed routes: share sheet and folder. (9) The export folder is emptied after the share sheet closes, after a save, after a cancel and at each start. (10) The app never replaces a file in the folder (Android numbers it; on iOS the app adds " (2)", " (3)"). |
 
 ## Tasks
 
@@ -927,6 +928,20 @@ Recheck 2 (MacBook, fix 2 through Metro, screen videos for the timing): Android 
 
 Points for T18: the TagGroup `accessibilityLabel` shows as no element on either system (the visible headings "Format", "Page size", "Size" name the groups); on iOS the helper "From 0.1 to 100 MB." turns red in the error state; on Android the selected chips look almost the same as the unselected chips; the empty space below Export on iOS; the PDF margins on A4 and Letter are not painted (transparent in a `sips` render, white in normal viewers).
 
+Commits: `98ac855 fix(export): keep the export sheet open during an export`, `490b2a7 docs(odd): close T11 with the device checks`. Assessment: medium, `review_due` false, `under_budget`.
+
+### T12.1 done (fixed routes, event rule and slip texts)
+
+Route: delegated (one Codex writer, 17 files). The parent read `document-detail.ts`, `destination-line.ts` and migration 3.
+
+- `RouteKind` has `share`; `SHARE_SHEET_ROUTE_ID = "share-sheet"`, `FOLDER_ROUTE_ID = "folder"`. Migration 3 inserts the two fixed rows (host ""). Schema version 3; the schema check uses its own route id, thus no collision.
+- `export/infrastructure/sqlite-routes.ts`: the SQLite `RouteRepository` (routes in id order; an unknown kind is refused; no default route in M1). It replaces the sample routes (`sample-routes.ts` removed). The scan line says "Stays on this phone"; when the library does not open, it makes no statement.
+- Slip: "Shared through the share sheet" and "Saved to a folder that you picked", with the time only; the closing line joins the share, folder and other-route sentences in that order, each one time. The Library tags come from the short names ("Phone → Share sheet", "Phone → Folder").
+- `export/application/record-export.ts`: `recordShare` and `recordSave` append one `exported` event (fixed route, host "") and set `documents.route_id` in the same transaction. The composition root exposes them (T12.2 calls them).
+- The start clean-up also empties the export folder.
+
+Evidence (Pi): RED (migration and schema tests 10 fail; start and scan line 2 fail; slip 8 fail; the new repository and event tests fail). GREEN focused 301 pass. `bun run test`: 777 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. `expo export` Android and iOS: exit 0.
+
 ## Work location (since 2026-12-13)
 
 Owner order of 2026-12-13: the code lives on the Raspberry Pi (T3 environment "mcqueen"); the work thread there uses Opus 5.5 at high effort. The MacBook is only for the iOS Simulator and the Android Emulator. The branch `feat/m1-capture-to-pdf` is on `origin` (the owner selected GitHub as the transfer path between the two machines). `main` does not change, and no pull request is opened without an order. A native build for the simulators uses a temporary copy of the code on the MacBook, deleted after the build.
@@ -971,6 +986,12 @@ Machine facts for later tasks:
 ## Next step
 
 T11 is done (2026-12-14). Next: T12 (share and save, F09): the share sheet and the folder picker from the export sheet, the last folder kept, the clean-up of the export folder after the share sheet and at each start, the `exported` event only on success, and a fixed `routes` row for the share sheet in a new migration. Open owner point for later: a delete action for a document (no M1 task has one).
+
+T12 plan (parent, 2026-12-14, from a read-only map; rules Q30):
+
+- Facts: the `exported` event needs `routeId`, `routeName` and `host` (`document-event.ts:22-28`); `append` sets `documents.route_id` in the same transaction; `describeStep` always writes "Sent to your …" and the closing line has two fixed texts; `RouteKind` has no share kind; the Library and the scan line read `sampleRouteRepository` (no SQLite route repository); `cleanUpOnce` does not empty `cache/export`; `expo-file-system` 58.0.17 has `Directory.pickDirectoryAsync(initialUri)` (Android: persisted tree permission; iOS: security-scoped URL for the session only) and `createFile`; `expo-sharing` is not installed; its `shareAsync(url)` shares one file and resolves when the sheet closes, with no completion result on either system.
+- T12.1, storage and slip: migration 3 with the two fixed routes (kinds `share` and `folder`, an empty host); a SQLite `RouteRepository` in place of the sample routes (no default route in M1, thus the scan line says "Stays on this phone"); the slip step and the closing line for each kind; the Library tags; the export folder emptied at each start; use cases that write the `exported` event for a share or a save. Test first: the migration, the event rule, the slip texts.
+- T12.2, share and save: `expo-sharing`; ports for the share sheet and the folder picker and their adapters; the last folder in the settings; the two buttons, the disabled Share for more than one image and its line; the clean-up after the share sheet, a save and a cancel; no file replaced; native build and device check (a document provider such as Nextcloud if one is on the simulator, else the local Files provider).
 
 T10b is done (2026-12-14). T11 history: PDF writer and export (F08, rules Q29).
 
