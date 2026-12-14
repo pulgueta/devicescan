@@ -84,6 +84,7 @@ The parent asks one question at a time. The numbers continue from M0.
 | Q26 | Does a filter change in the review screen apply to one page or to all pages? | T10.3 | All pages: the filter and the intensity apply to all pages of the open batch. Answered 2026-12-13. |
 | Q27 | Which filter does a page get that is added to a batch after a filter change? | T10.3 | The filter and the intensity of the batch. All pages of a batch look the same. A new batch starts at Auto, 100 %. Answered 2026-12-13. |
 | Q28 | When the user changes the filter of a saved document, what changes? | T10b | All pages, as in the batch: the filter and the intensity apply to all pages of the document. Crop stays for one page. Answered 2026-12-13. |
+| Q29 | What are the export rules of F08 (the spec gives only the option names)? | T11 | Accepted as proposed, 2026-12-14: (1) page size A4, Letter, Fit to image ("Auto" is the same); default Fit to image; on A4 or Letter the image fits inside the paper, centred, no margin; a landscape image gives a landscape page. (2) Small 150 dpi JPEG 60, Medium 200 dpi JPEG 75, High the saved page as it is (JPEG 90, no new encode); default Medium. (3) Target size: a number in MB (0.1 to 100); the app tries the qualities from high to low; when the smallest file is too large, no export and the text "The file cannot be X MB or less. The smallest file is Y MB." (4) JPEG and PNG: one file for each page, no zip. (5) File name: the document title, with `/ \ : * ? " < > \|` changed to "-"; image files add " - <page number>". (6) The last format, size and quality stay on this phone. (7) PDF metadata: the title only. (8) T11 makes the export sheet (from "Share") and writes the files to a temporary folder; T12 sends them. |
 
 ## Tasks
 
@@ -856,6 +857,17 @@ Facts that are not defects:
 
 Points for T18 (screen reader check): the iOS tool showed one scroll area with the label "Previous page"; the Android tool showed the "1 of 3" text node with an empty label (the text is in the label of its parent). Check both with VoiceOver and TalkBack. Also check the first Android preview time on a physical phone.
 
+### T11.1 done (native PDF writer and export page)
+
+Route: delegated (one Codex writer, native and port files). The parent read `pdf.cpp`, `export-page.cpp`, the port and the adapter.
+
+- `encodePng(image, path)` in the codec (stb, atomic write). One atomic stream writer for JPEG, PNG and PDF.
+- `exportPage(inputPath, outputPath, maxWidth, maxHeight, format, quality)`: decodes a saved page, makes it smaller to fit both limits (never larger), writes JPEG (whole quality 1 to 100) or PNG, and gives the width, the height and the bytes.
+- `writePdf(pages, title, outputPath)`: PDF 1.4; one page, one DCTDecode image and one content stream for each input, in order; the JPEG bytes unchanged, copied in 64 KiB blocks; the image fits inside the MediaBox, centred; `/DeviceGray` or `/DeviceRGB` from the SOF marker; the Info dictionary holds only `/Title` (UTF-16BE hex with FEFF; invalid UTF-8 is refused); xref offsets of 10 digits.
+- Nitro methods `exportPage` and `writePdf` (both take `heavyJob`), generated code made again, `CMakeLists.txt` lists the new files; the iOS podspec glob takes them. The port and the adapter have the two methods.
+
+Evidence (Pi): RED (`core/export-page.hpp` missing). GREEN `test:native` 120 checks. UBSan: 120 pass, no sanitizer error (ASan not available on this machine). `bun run specs`: 2 of 2 HybridObjects. `bun run test`: 719 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. No new compiler warning (3 old `%lld` warnings in `core-tests.cpp`).
+
 ## Work location (since 2026-12-13)
 
 Owner order of 2026-12-13: the code lives on the Raspberry Pi (T3 environment "mcqueen"); the work thread there uses Opus 5.5 at high effort. The MacBook is only for the iOS Simulator and the Android Emulator. The branch `feat/m1-capture-to-pdf` is on `origin` (the owner selected GitHub as the transfer path between the two machines). `main` does not change, and no pull request is opened without an order. A native build for the simulators uses a temporary copy of the code on the MacBook, deleted after the build.
@@ -899,7 +911,15 @@ Machine facts for later tasks:
 
 ## Next step
 
-T10b is done (2026-12-14). Next: T11 (PDF writer and export, F08). Open owner point for later: a delete action for a document (no M1 task has one).
+T10b is done (2026-12-14). Next: T11 (PDF writer and export, F08, rules Q29). Open owner point for later: a delete action for a document (no M1 task has one).
+
+T11 plan (parent, 2026-12-14, from a read-only map):
+
+- Facts: the pipeline has no PDF code and no PNG encoder (stb has `stbi_write_png_to_func`, used only by the tests). The saved page is a JPEG at quality 90 with no metadata, 16 MP or less; a PDF can embed it as it is (DCTDecode). Native code reads plain files, thus the app writes a plain copy to `cache/work` and removes it in `finally` (the `render-page.ts` pattern). Never export `originalFile` (EXIF). The page order comes from `pagesOf` (F04). The `export` module exists (`export/domain`, `export/application`). The Share buttons have no action (T12 adds the share sheet).
+- Technical decisions: a physical size for each page: on A4 (210 x 297 mm) or Letter (8.5 x 11 in) the image fits inside, centred; Fit to image gives a page with the image aspect and a long edge of 297 mm. The dpi of a quality sets the pixel size of the image on that physical size; the app never makes an image larger. A size step list from high to low for the target size: High, Medium, Small, then a last step of 100 dpi JPEG 40 (the smallest file). PNG ignores the JPEG quality and uses the dpi only. Export runs in the one edit queue (`inBatchOrder`).
+- T11.1, native: a C++ PDF writer (PDF 1.4, one DCTDecode image for each page, the page size in points, the title in the Info dictionary, nothing more, atomic write); a PNG encoder; one heavy-job method that makes an export page from a page file (resize to a pixel size, JPEG at a quality or PNG); a method that writes a PDF from JPEG files and page sizes. Tests: a valid PDF structure (xref offsets, page count, MediaBox), the JPEG bytes unchanged inside, the title, no other metadata; PNG round trip. UBSan.
+- T11.2, application: `export/domain` (the page size and quality rules, the file names); `export/application` export use case (the plain copies, the native calls, the target size steps, the "cannot reach" result with the smallest size, cleanup); the kept export choices; the composition root. Tests first.
+- T11.3, UI and device check: the export sheet from "Share" (format, page size, quality or target size, Export), the result in a temporary folder (T12 shares it); native build; device check (10 pages in 5 s or less, the target size, the file names).
 
 T10b history: crop and filter for a page of a saved document (F35). The filter applies to all pages of the document (Q28); the crop to one page.
 
