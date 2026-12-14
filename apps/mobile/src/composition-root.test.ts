@@ -1,6 +1,10 @@
 import { describe, expect, mock, setSystemTime, test } from "bun:test";
 
 import { formatDayMonth, formatScanTitle } from "./library/application/format";
+import {
+  sqliteDocumentEventLog,
+  sqliteDocumentRepository,
+} from "./library/infrastructure/sqlite-library";
 import { bunSqlDatabase } from "./shared/test-support/bun-sql-database";
 
 // The composition root imports native modules that do not load in Bun. These fakes replace them:
@@ -250,9 +254,9 @@ void mock.module("./capture/infrastructure/document-camera", () => ({
   useLiveOutline: notInBun,
 }));
 
-// Files that a crash left: a temporary page file, a plain work file, a copy of the picker and a
-// photo of the camera (iOS: in the folder "tmp" of the app).
+// Files that a crash left in the temporary folders.
 disk.set("document/pages/.page-x.0011223344556677.tmp", bytesOf("left"));
+disk.set("cache/export/left.pdf", bytesOf("left"));
 disk.set("cache/work/left-page.jpg", bytesOf("left"));
 disk.set("cache/ImagePicker/left-photo.jpg", bytesOf("left"));
 disk.set("app/tmp/0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9.jpeg", bytesOf("left"));
@@ -280,6 +284,8 @@ const {
   openDocumentFilterPreview,
   openFilterPreview,
   openPageCrop,
+  recordSave,
+  recordShare,
   renderFilterPreview,
   rotatePage,
   saveCurrentBatch,
@@ -369,8 +375,8 @@ describe("the app with the encrypted database", () => {
     }
   });
 
-  test("sends a new scan to Paperless-ngx", async () => {
-    expect(await getScanDestination()).toEqual({ lead: "Goes to", emphasis: "your Paperless-ngx" });
+  test("keeps a new scan on this phone", async () => {
+    expect(await getScanDestination()).toEqual({ lead: "Stays on", emphasis: "this phone" });
   });
 
   test("gives null corners, not undefined, when the native detector found no outline", async () => {
@@ -971,6 +977,50 @@ describe("a reorder of the review", () => {
     await discardCurrentBatch(documentId);
     expect(new Set(disk.keys())).toEqual(before);
   });
+});
+
+test("records each export and shows the last route in the Library", async () => {
+  const { documentId } = await batchOf(1);
+  await saveCurrentBatch(documentId);
+  const documents = sqliteDocumentRepository(db);
+  const events = sqliteDocumentEventLog(db);
+  const exportsOfScan = async () =>
+    (await events.eventsFor(documentId)).filter((event) => event.kind === "exported");
+  const tag = async () => (await listRows(all)).find((row) => row.id === documentId)?.routeTag;
+  const shared = {
+    kind: "exported" as const,
+    documentId,
+    occurredAt: now,
+    routeId: "share-sheet",
+    routeName: "share sheet",
+    host: "",
+  };
+
+  await recordShare(documentId);
+  expect(await exportsOfScan()).toEqual([shared]);
+  expect((await documents.findById(documentId))?.routeId).toBe("share-sheet");
+  expect(await tag()).toBe("Phone → Share sheet");
+
+  const later = new Date(now.getTime() + 1000);
+  setSystemTime(later);
+  try {
+    await recordSave(documentId);
+    expect(await exportsOfScan()).toEqual([
+      shared,
+      {
+        kind: "exported",
+        documentId,
+        occurredAt: later,
+        routeId: "folder",
+        routeName: "folder",
+        host: "",
+      },
+    ]);
+    expect((await documents.findById(documentId))?.routeId).toBe("folder");
+    expect(await tag()).toBe("Phone → Folder");
+  } finally {
+    setSystemTime(now);
+  }
 });
 
 /** A batch of `count` pages from the camera. Gives the document id and the page ids. */

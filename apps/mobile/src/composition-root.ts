@@ -44,9 +44,10 @@ import {
 } from "@/export/application/choices-setting";
 import { getScanDestinationLine } from "@/export/application/destination-line";
 import { exportDocument as runExport } from "@/export/application/document-files";
+import { recordSave as logSave, recordShare as logShare } from "@/export/application/record-export";
 import type { ExportChoices } from "@/export/domain/options";
 import { exportFolder } from "@/export/infrastructure/export-folder";
-import { sampleRouteRepository } from "@/export/infrastructure/sample-routes";
+import { sqliteRouteRepository } from "@/export/infrastructure/sqlite-routes";
 import { removePipelineCheckFiles, runPipelineCheck } from "@/imaging/application/pipeline-check";
 import { cacheFiles } from "@/imaging/infrastructure/cache-files";
 import { nitroImagePipeline } from "@/imaging/infrastructure/nitro-image-pipeline";
@@ -117,13 +118,14 @@ let cleanUp: Promise<void> | undefined;
 
 /**
  * Removes the files that a crash can leave: the temporary page files, the plain files in the work
- * folder, the plain copies of the photo picker and the temporary photos of the camera. It runs one
- * time, before the first write of the app.
+ * and export folders, the copies of the photo picker and the temporary photos of the camera.
+ * It runs one time, before the first write of the app.
  */
 function cleanUpOnce() {
   cleanUp ??= (async () => {
     await pageFiles.removeTemporaryFiles();
     await workFolder.empty();
+    await exportFolder.clear();
     await imagePickerFolder.empty();
     await cameraTemporaryFiles.empty(process.env.EXPO_OS);
   })();
@@ -134,6 +136,7 @@ let library:
   | Promise<{
       documents: ReturnType<typeof sqliteDocumentRepository>;
       events: ReturnType<typeof sqliteDocumentEventLog>;
+      routes: ReturnType<typeof sqliteRouteRepository>;
       settings: ReturnType<typeof sqliteSettingStore>;
     }>
   | undefined;
@@ -153,6 +156,7 @@ function libraryOnce() {
       return {
         documents: sqliteDocumentRepository(db),
         events: sqliteDocumentEventLog(db),
+        routes: sqliteRouteRepository(db),
         settings: sqliteSettingStore(db),
       };
     },
@@ -169,8 +173,8 @@ export async function startApp() {
 }
 
 export async function listRows(filter: LibraryFilter) {
-  const { documents } = await libraryOnce();
-  return listLibraryRows({ documents, routes: sampleRouteRepository, utcOffsetAt }, filter);
+  const { documents, routes } = await libraryOnce();
+  return listLibraryRows({ documents, routes, utcOffsetAt }, filter);
 }
 
 export async function getDocument(id: string) {
@@ -309,6 +313,16 @@ export function exportDocument(documentId: string, choices: ExportChoices) {
   return inBatchOrder(async () =>
     runExport({ ...(await pageEditDeps()), exportFolder }, documentId, choices),
   );
+}
+
+export async function recordShare(documentId: string) {
+  const { events } = await libraryOnce();
+  await logShare({ events, now }, documentId);
+}
+
+export async function recordSave(documentId: string) {
+  const { events } = await libraryOnce();
+  await logSave({ events, now }, documentId);
 }
 
 export function readExportChoices() {
@@ -479,7 +493,9 @@ export async function setCaptureModeSetting(mode: CaptureMode): Promise<void> {
 }
 
 export function getScanDestination() {
-  return getScanDestinationLine(sampleRouteRepository);
+  return getScanDestinationLine({
+    findDefault: async () => (await libraryOnce()).routes.findDefault(),
+  });
 }
 
 export async function checkStorage() {

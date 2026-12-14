@@ -23,6 +23,15 @@ describe("getScanDestinationLine", () => {
     });
   });
 
+  test("does not show a destination when the library fails to open", async () => {
+    const unavailable = {
+      findDefault: async () => {
+        throw new Error("The library did not open.");
+      },
+    };
+    expect(await getScanDestinationLine(unavailable)).toBeUndefined();
+  });
+
   test("says that the scan stays on the phone when there is no route", async () => {
     expect(await getScanDestinationLine(routes(null))).toEqual({
       lead: "Stays on",

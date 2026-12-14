@@ -27,12 +27,12 @@ const SAMPLE_ROWS = `
 `;
 
 describe("migrate", () => {
-  test("makes schema version 2 in an empty database", async () => {
+  test("makes schema version 3 in an empty database", async () => {
     const db = bunSqlDatabase();
 
-    expect(await migrate(db)).toBe(2);
+    expect(await migrate(db)).toBe(3);
 
-    expect(await userVersion(db)).toBe(2);
+    expect(await userVersion(db)).toBe(3);
     expect(await tableNames(db)).toEqual([
       "document_events",
       "documents",
@@ -55,7 +55,7 @@ describe("migrate", () => {
     await migrate(db);
     await db.runAsync("INSERT INTO settings (key, value) VALUES (?, ?)", ["theme", "dark"]);
 
-    expect(await migrate(db)).toBe(2);
+    expect(await migrate(db)).toBe(3);
 
     expect(await db.getAllAsync("SELECT key, value FROM settings", [])).toEqual([
       { key: "theme", value: "dark" },
@@ -64,13 +64,13 @@ describe("migrate", () => {
 
   test("refuses a database from a newer version of the app", async () => {
     const db = bunSqlDatabase();
-    await db.execAsync("PRAGMA user_version = 3");
+    await db.execAsync("PRAGMA user_version = 4");
 
     const error = await migrate(db).catch((caught: unknown) => caught);
 
     expect(error).toBeInstanceOf(Error);
     expect(String(error)).toContain(
-      "The database has schema version 3. This version of the app knows only versions up to 2.",
+      "The database has schema version 4. This version of the app knows only versions up to 3.",
     );
     expect(await tableNames(db)).toEqual([]);
   });
@@ -139,7 +139,7 @@ describe("migrate", () => {
         END;
         `,
       ]),
-    ).toBe(3);
+    ).toBe(MIGRATIONS.length + 1);
 
     expect(await db.getAllAsync("SELECT id FROM pages", [])).toEqual([{ id: "p1" }]);
     expect(await db.getAllAsync("SELECT kind FROM document_events", [])).toEqual([
@@ -162,9 +162,9 @@ describe("migrate", () => {
       "CREATE TABLE b (id INTEGER); UPDATE pages SET document_id = 'missing'",
     ]).catch((caught: unknown) => caught);
 
-    expect(String(error)).toContain("Migration 3 failed");
+    expect(String(error)).toContain(`Migration ${MIGRATIONS.length + 1} failed`);
     expect(error instanceof Error && String(error.cause)).toContain("broken references");
-    expect(await userVersion(db)).toBe(2);
+    expect(await userVersion(db)).toBe(3);
     expect(await db.getAllAsync("SELECT document_id FROM pages", [])).toEqual([
       { document_id: "d1" },
     ]);
@@ -175,13 +175,13 @@ describe("migrate", () => {
   test("completes two calls at the same time on one connection", async () => {
     const db = bunSqlDatabase();
 
-    expect(await Promise.all([migrate(db), migrate(db)])).toEqual([2, 2]);
+    expect(await Promise.all([migrate(db), migrate(db)])).toEqual([3, 3]);
 
-    expect(await userVersion(db)).toBe(2);
+    expect(await userVersion(db)).toBe(3);
   });
 
   test("has one migration for each schema version", () => {
-    expect(MIGRATIONS).toHaveLength(2);
+    expect(MIGRATIONS).toHaveLength(3);
   });
 });
 
@@ -191,7 +191,7 @@ describe("migration 2: the draft document of an open batch", () => {
     await migrate(db, MIGRATIONS.slice(0, 1));
     await db.execAsync(SAMPLE_ROWS);
 
-    expect(await migrate(db)).toBe(2);
+    expect(await migrate(db, MIGRATIONS.slice(0, 2))).toBe(2);
 
     expect(await db.getAllAsync("SELECT id, is_draft FROM documents", [])).toEqual([
       { id: "d1", is_draft: 0 },
@@ -220,4 +220,30 @@ describe("migration 2: the draft document of an open batch", () => {
       "CHECK constraint failed",
     );
   });
+});
+
+test("migration 3 adds the fixed routes and keeps the document, page and event of version 2", async () => {
+  const db = bunSqlDatabase();
+  await migrate(db, MIGRATIONS.slice(0, 2));
+  await db.execAsync(SAMPLE_ROWS);
+
+  expect(await migrate(db)).toBe(3);
+  expect(await userVersion(db)).toBe(3);
+  expect(await db.getAllAsync("SELECT * FROM routes ORDER BY id", [])).toEqual([
+    { id: "folder", kind: "folder", short_name: "Folder", full_name: "folder", host: "" },
+    {
+      id: "share-sheet",
+      kind: "share",
+      short_name: "Share sheet",
+      full_name: "share sheet",
+      host: "",
+    },
+  ]);
+  expect(
+    await db.getAllAsync(
+      `SELECT d.id, d.route_id, p.id AS page, e.kind FROM documents d
+     JOIN pages p ON p.document_id = d.id JOIN document_events e ON e.document_id = d.id`,
+      [],
+    ),
+  ).toEqual([{ id: "d1", route_id: null, page: "p1", kind: "captured" }]);
 });

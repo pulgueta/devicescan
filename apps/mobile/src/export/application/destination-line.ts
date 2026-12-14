@@ -6,8 +6,12 @@ export type DestinationLine = {
   emphasis: string;
 };
 
-export async function getScanDestinationLine(routes: RouteRepository): Promise<DestinationLine> {
-  const route = await routes.findDefault();
+export async function getScanDestinationLine(
+  routes: Pick<RouteRepository, "findDefault">,
+): Promise<DestinationLine | undefined> {
+  // If the library did not open, do not make a statement about the destination.
+  const route = await routes.findDefault().catch(() => undefined);
+  if (route === undefined) return undefined;
 
   return route === null
     ? { lead: "Stays on", emphasis: "this phone" }

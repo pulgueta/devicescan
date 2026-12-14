@@ -43,6 +43,9 @@ const exported: DocumentEvent = {
   host: "paperless.home",
 };
 
+const shared = { ...exported, routeId: "share-sheet", routeName: "share sheet", host: "" };
+const saved = { ...exported, routeId: "folder", routeName: "folder", host: "" };
+
 function deps(events: DocumentEvent[], document: Document | null = bill, pages: Page[] = []) {
   return {
     documents: {
@@ -162,6 +165,26 @@ describe("getDocumentDetail", () => {
     ]);
   });
 
+  test("shows only the time for the share sheet and the folder", async () => {
+    const detail = await getDocumentDetail(deps([shared, saved]), "bill");
+
+    expect(detail?.steps).toEqual([
+      { position: 1, title: "Shared through the share sheet", detail: "14:03", leavesPhone: true },
+      {
+        position: 2,
+        title: "Saved to a folder that you picked",
+        detail: "14:03",
+        leavesPhone: true,
+      },
+    ]);
+  });
+
+  test("shows the day of a host export after a step that shows only the time", async () => {
+    const detail = await getDocumentDetail(deps([saved, exported]), "bill");
+
+    expect(detail?.steps.at(-1)?.detail).toBe("paperless.home · 1 Dec, 14:03");
+  });
+
   test("puts the steps in time order when the log is not in order", async () => {
     const detail = await getDocumentDetail(deps([exported, captured]), "bill");
 
@@ -217,6 +240,29 @@ describe("getDocumentDetail", () => {
     const detail = await getDocumentDetail(deps([captured, exported]), "bill");
 
     expect(detail?.closingLine).toBe("The app sent this scan only to the routes above.");
+  });
+
+  const shareLine =
+    "The app gave this scan to the share sheet. It does not know where the scan went after that.";
+  const folderLine =
+    "The app saved this scan to a folder that you picked. It does not know if that folder is on this phone.";
+  const otherLine = "The app sent this scan only to the routes above.";
+
+  test.each([
+    { name: "share", events: [shared, shared], line: shareLine },
+    { name: "folder", events: [saved, saved], line: folderLine },
+    { name: "share and folder", events: [saved, shared], line: `${shareLine} ${folderLine}` },
+    { name: "share and host", events: [exported, shared], line: `${shareLine} ${otherLine}` },
+    { name: "folder and host", events: [exported, saved], line: `${folderLine} ${otherLine}` },
+    {
+      name: "all routes",
+      events: [exported, saved, shared, exported],
+      line: `${shareLine} ${folderLine} ${otherLine}`,
+    },
+  ])("gives one closing statement for each type of export: $name", async ({ events, line }) => {
+    const detail = await getDocumentDetail(deps([captured, ...events]), "bill");
+
+    expect(detail?.closingLine).toBe(line);
   });
 
   test("gives the word count only when no shadows were removed", async () => {

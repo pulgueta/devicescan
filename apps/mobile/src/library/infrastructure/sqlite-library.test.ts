@@ -409,8 +409,10 @@ describe("foreign key rules", () => {
     expect(await documents.pagesOf("letter")).toEqual([page("l1")]);
     expect(await log.eventsFor("letter")).toEqual([captured("letter", 1)]);
     expect(await db.getAllAsync("SELECT id FROM routes ORDER BY id", [])).toEqual([
+      { id: "folder" },
       { id: "nas" },
       { id: "paperless" },
+      { id: "share-sheet" },
     ]);
   });
 

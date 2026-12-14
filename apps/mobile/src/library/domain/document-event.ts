@@ -8,7 +8,7 @@ export type CaptureSource = "camera" | "import";
 
 /**
  * One entry in the event log of a document. The log is append-only.
- * Only an `exported` event sends the document out of the phone.
+ * An export does not prove that the document left the phone.
  */
 export type DocumentEvent =
   | (EventBase & { kind: "captured"; pageCount: number; source: CaptureSource })

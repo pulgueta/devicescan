@@ -87,6 +87,11 @@ export const MIGRATIONS: readonly string[] = [
 
   ALTER TABLE pages ADD COLUMN source TEXT;
   `,
+  `
+  INSERT INTO routes (id, kind, short_name, full_name, host) VALUES
+    ('share-sheet', 'share', 'Share sheet', 'share sheet', ''),
+    ('folder', 'folder', 'Folder', 'folder', '');
+  `,
 ];
 
 async function schemaVersion(db: SqlStatements): Promise<number> {
