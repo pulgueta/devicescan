@@ -38,7 +38,14 @@ import { cameraTemporaryFiles } from "@/capture/infrastructure/camera-temporary-
 import { useDocumentCamera, useLiveOutline } from "@/capture/infrastructure/document-camera";
 import { nitroFrameOutlineDetector } from "@/capture/infrastructure/nitro-frame-detector";
 import { systemPhotoPicker } from "@/capture/infrastructure/photo-picker";
+import {
+  readExportChoices as readChoices,
+  writeExportChoices as writeChoices,
+} from "@/export/application/choices-setting";
 import { getScanDestinationLine } from "@/export/application/destination-line";
+import { exportDocument as runExport } from "@/export/application/document-files";
+import type { ExportChoices } from "@/export/domain/options";
+import { exportFolder } from "@/export/infrastructure/export-folder";
 import { sampleRouteRepository } from "@/export/infrastructure/sample-routes";
 import { removePipelineCheckFiles, runPipelineCheck } from "@/imaging/application/pipeline-check";
 import { cacheFiles } from "@/imaging/infrastructure/cache-files";
@@ -295,6 +302,22 @@ export function filterDocument(documentId: string, filter: PageFilter, intensity
   return inBatchOrder(async () =>
     applyDocumentFilter(await pageEditDeps(), documentId, filter, intensity),
   );
+}
+
+/** Keep the saved pages in the same order and state for all size steps. */
+export function exportDocument(documentId: string, choices: ExportChoices) {
+  return inBatchOrder(async () =>
+    runExport({ ...(await pageEditDeps()), exportFolder }, documentId, choices),
+  );
+}
+
+export function readExportChoices() {
+  return readChoices({ read: async (key) => (await libraryOnce()).settings.read(key) });
+}
+
+export async function writeExportChoices(choices: ExportChoices) {
+  const { settings } = await libraryOnce();
+  await writeChoices(settings, choices);
 }
 
 // Render and close use only work files. The slider must not wait for a full batch render.
