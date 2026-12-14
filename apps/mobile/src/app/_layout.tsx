@@ -34,7 +34,10 @@ export default function RootLayout() {
           name="document/export"
           options={{
             presentation: "formSheet",
-            sheetAllowedDetents: "fitToContents",
+            // On Android the sheet keeps the height of its first content, before the choices load,
+            // and can cut the buttons. A fixed height is safe there; the content scrolls. The tallest
+            // content (PDF with a target size) used about 64 % of a Pixel 10 Pro screen.
+            sheetAllowedDetents: process.env.EXPO_OS === "android" ? [0.7] : "fitToContents",
             sheetGrabberVisible: true,
             headerShown: false,
           }}
