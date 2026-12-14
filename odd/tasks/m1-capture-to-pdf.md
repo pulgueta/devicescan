@@ -817,6 +817,18 @@ Route: delegated (one Codex writer, 14 files). The parent read `document-page.ts
 
 Evidence (Pi): RED (3 SQLite tests, the missing use cases, the missing page list); GREEN 13 new tests. `bun run test`: 713 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. `expo export` Android and iOS: exit 0.
 
+### T10b.2 code done (device check pending)
+
+Route: delegated (one Codex writer, 14 files). The parent wrote the UI text and read `document-screen.tsx`, `filter-document.tsx` and the hook changes.
+
+- Document screen: a horizontal paging list of all pages, and a row "Previous page", "<i> of <n>", "Next page". It reads the document again on focus and keeps the selected page by id (`library/application/page-selection.ts`, with the Crop and Filter rules: Crop needs the original of the selected page; Filter needs the originals of all pages). The Library already read again on focus.
+- Toolbars (iOS `Stack.Toolbar`, Android Compose): "Filter" after "Crop"; both open full-screen editors. Routes `app/document/crop.tsx` and `app/document/filter.tsx` (static, next to `document/[id]`).
+- `capture/ui/crop-document.tsx` gives `openDocumentCrop` and `cropDocumentPage` to `CropScreen`. `capture/ui/filter-document.tsx` hosts the preview, the failure Alert and `FilterPanel` in the dark editor theme. `useFilterPreview` takes the open and apply functions; the review screen keeps its back rule (`usePreventRemove`) in its own file.
+
+Evidence (Pi): RED (missing module, then 2 rule tests), GREEN 6 tests. `bun run test`: 719 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. `expo export` Android and iOS: exit 0. No `StyleSheet`, no `TODO(copy)`; one inline `style` gives each pager page the measured width (layout, with a lint comment).
+
+Pending: native build (new routes and toolbar buttons) and the device check.
+
 ## Work location (since 2026-12-13)
 
 Owner order of 2026-12-13: the code lives on the Raspberry Pi (T3 environment "mcqueen"); the work thread there uses Opus 5.5 at high effort. The MacBook is only for the iOS Simulator and the Android Emulator. The branch `feat/m1-capture-to-pdf` is on `origin` (the owner selected GitHub as the transfer path between the two machines). `main` does not change, and no pull request is opened without an order. A native build for the simulators uses a temporary copy of the code on the MacBook, deleted after the build.
