@@ -82,6 +82,7 @@ The parent asks one question at a time. The numbers continue from M0.
 | Q24 | What does the slider do for Black and white? | T10 | It sets the threshold: low keeps only the darkest marks black, high keeps lighter marks also. A new choice starts in the middle. The result is always pure black and white. Answered 2026-12-13. |
 | Q25 | Does a retake keep the filter and intensity of the old page? | T10 | Yes. The new photo keeps the filter and the intensity; the crop and the turn reset, because they belong to the old photo. Answered 2026-12-13. |
 | Q26 | Does a filter change in the review screen apply to one page or to all pages? | T10.3 | All pages: the filter and the intensity apply to all pages of the open batch. Answered 2026-12-13. |
+| Q27 | Which filter does a page get that is added to a batch after a filter change? | T10.3 | The filter and the intensity of the batch. All pages of a batch look the same. A new batch starts at Auto, 100 %. Answered 2026-12-13. |
 
 ## Tasks
 
@@ -721,6 +722,19 @@ Evidence (Pi):
 - GREEN: 194 focused tests pass. The TypeScript 10-edit test: each pipeline call read the original photo bytes; the last call had the final crop, 270 degrees, Faded text, 0.2; the stored page agrees; no event.
 - `bun run test`: 681 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. `expo export` Android and iOS: exit 0, no change to tracked files.
 
+### T10.3a done (preview and batch filter)
+
+Route: delegated (one Codex writer, 25 files with generated code). The parent read `preview.cpp`, the two mutexes in `HybridImagePipeline.cpp` and `filter-preview.ts`.
+
+- Native (`cpp/core/preview.{hpp,cpp}`, in `android/CMakeLists.txt`): `preparePreview` decodes the original one time, crops and turns it, makes it smaller (long edge 1280, no upscale) and writes a JPEG at quality 95 with no filter; it takes `heavyJob`. `previewFilter` decodes that base, applies the filter and writes a JPEG at quality 85; it takes its own `previewJob` mutex, thus a full render of the batch does not stop the slider.
+- Use cases (`capture/application/filter-preview.ts`): `openFilterPreview` (the plain original is removed at once; the base stays until close), `renderFilterPreview` (gives the bytes, the size, `autoChoice` and the time; removes its output), `closeFilterPreview` (a second call is safe). `filterBatch`: all pages in order, skips a page with no change, stops at the first failure (the pages before it keep the new settings). A new page of a batch gets the filter and intensity of the first page (Q27); a new batch starts at Auto, 1. Open and `filterBatch` run in `inBatchOrder`; render and close do not.
+
+Evidence (Pi):
+
+- RED: native build failed (no preview header); the adapter, inheritance and use-case tests failed.
+- GREEN: `test:native` 115 pass; UBSan 115 pass; ASan not available on this machine. Colour preview at 1280 px: 61 ms on the Pi host; PSNR against the full page made smaller: 36.64 dB (the test needs 35 dB or more: JPEG loss and the 64 px blocks of `enhance`).
+- `accuracy` unchanged (43.6 %, 54, 3). `bun run test`: 691 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. `expo export` Android and iOS: exit 0, no change to tracked files.
+
 Points to check later (T10.3 device check and the test set): the Faded text background can become light grey because paper pixels under the local paper estimate are no longer white (levels up to 1.0); the Auto limits; the Whiteboard limit 200.
 
 ## Work location (since 2026-12-13)
@@ -766,4 +780,7 @@ Machine facts for later tasks:
 
 ## Next step
 
-T10.3: "Filter" in the review action row, `TagGroup` for the 7 filters, `Slider` (hidden for Original) with increment and decrement actions for the screen reader, a preview render at about 1280 px for the 500 ms limit, the full render on release in the batch queue, the use case for all pages of the batch; native build and device check on the MacBook. A retake keeps the filter (Q25). A filter change applies to all pages of the open batch (Q26); T10.3 adds the use case for all pages on top of `filterBatchPage`. Open point for T10.3, ask only when it blocks: does a page added after a filter change get the filter of the batch.
+T10.3b (T10.3a is done). T10.3 is divided (parent plan, 2026-12-13):
+
+- T10.3a, native and application: a stateless preview in two native steps. `preparePreview(inputPath, corners, outputPath, maxEdge)` decodes the original one time, crops and turns it, makes it smaller (long edge 1280) and writes the unfiltered page to the work folder. `previewFilter(basePath, outputPath, filter, intensity)` decodes that small page, applies the filter and writes a JPEG; each slider move uses only this step. Use cases: open, render and close a preview for a page of the batch; `filterBatch` (the filter and the intensity for all pages, Q26, one page at a time in the batch queue); a new page of a batch gets the filter of the batch, which is the filter of its first page (Q27); a retake keeps its filter (Q25). Known difference: `enhance` uses blocks of 64 px, thus the preview at 1280 px can look a little different from the full page.
+- T10.3b, UI: "Filter" in the review action row, `TagGroup` for the 7 filters, `Slider` (hidden for Original) with increment and decrement actions for the screen reader, the preview of T10.3a while the slider moves (500 ms limit), `filterBatch` on release; native build and device check on the MacBook (the 500 ms figure, VoiceOver and TalkBack values of the slider).
