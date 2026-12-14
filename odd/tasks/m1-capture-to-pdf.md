@@ -997,6 +997,16 @@ Route: delegated direct (one Codex writer; 2+ non-trivial files, C++ and Nitro).
 - `bun run quality` (`cpp/tools/quality.cpp`, `run-quality.ts`): the 100 photos with their marked corners; blurred copies (Gaussian, sigma 2.5 px at 1,024 px, before the crop); glared copies (a soft saturated spot, 2 % of the page area, seed 31). Result: normal photos blur 1.0 %, glare 0.0 %, any 1.0 % (target 5 % or less); blurred copies found 100 % (glare 0 %); glared copies found 100 % (blur 1.0 %). Mean time of the measure: 4.32 ms per page on the Pi.
 - RED: two new native checks failed (`core-tests.cpp:2213`, `:2218`). GREEN: `test:native` 121 pass; UBSan 121 pass, no errors (three old `%lld` warnings at `core-tests.cpp:1048`, also in HEAD). `bun run accuracy` (root): 43.6 %, unchanged. `bun run test` 794 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: pass (writer runs).
 - Known limits: the figures are for defects made by code, not for real blur or glare; a glare spot larger than about 10 % of the page is not flagged (the near-white paper rule). The device check in T13.2 checks real photos. The measure time is not in any stage time of `PageRun`.
+- Commits: `4bbac54` feat(image-pipeline), `ded052b` docs(architecture), `d291581` docs(odd); pushed `3d30947..d291581`. Review assessment: medium, `review_due` false, `under_budget` (7,639 lines). Mirror SHA-256 match (`73511a05…`).
+
+### T13.2 code (quality warning in the app)
+
+Route: delegated direct (one Codex writer; 19 files). Parent: review of the strings and the review screen, the three schema-check expectations (version 4), the architecture paragraph.
+
+- Migration 4: nullable `pages.quality` (`blur`, `glare`, `both`, `kept`); existing pages get no value. Not in `crop_quad`, not in the saved document model.
+- Capture and photo import set it from `PipelineRun`. A crop change sets it again unless `kept`. Filter and turn keep it (the crop area does not change). Retake measures the new photo (the page id stays, the file name changes, so a stale "Keep page" does nothing). The save transaction clears it.
+- Strip: one mark per page; the Q20 mark wins. Review: the Q20 warning first; then the quality Alert with the Q31 texts; the button "Keep page" (hint "Removes the quality warning for this page.") next to the existing "Retake". Failure text: "The app could not remove the warning" / "The page did not change." Screen-reader labels: "Page N of M. The page is not sharp." (and the glare and both forms).
+- RED: focused 197 pass / 20 fail. GREEN: 217 pass. `bun run test` (writer): 808 pass, 3 fail (`schema-check.test.ts` expected version 3; corrected by the parent). Parent rerun through a child: 811 + 14 + 41 pass, 0 fail. Typecheck, lint, `format:check`, `git diff --check`, both `expo export`: pass (writer).
 
 ## Work location (since 2026-12-13)
 
