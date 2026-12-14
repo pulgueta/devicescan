@@ -245,7 +245,9 @@ Each page of the scan screen goes into the open batch (owner decision Q19). The 
 - Review actions (T8b) for the selected page: "Retake", "Rotate", "Delete", "Move left" and "Move right". Each change runs in the batch queue and writes no event. A function in a storage transaction calls no port. While a change runs, the controls are disabled. The visible state (selected page, hidden page, "Page N of M", which buttons are on) is a pure function (`capture/application/review-state.ts`).
   - Retake (`retakeBatchPage` in `import-photo.ts`): "Retake" pushes `app/scan/retake.tsx` (parameter `pageId`), the camera in retake mode: auto-capture starts armed, the header shows "Retake page 2 of 5", "Back to review" goes back with no change, and the strip, "Done" and "Batch mode" are hidden. The next page (shutter, auto-capture or "Import a photo") gets new files with new names; `DraftStore.replaceDraftPage()` updates the row in one transaction (the position stays). After the commit, the old files are removed and the camera goes back to the review screen.
   - A new batch starts with Auto at full intensity. Each new page gets the filter and intensity of the first page. A retake keeps its own settings but resets the crop and turn.
-  - Rotate, Crop and Filter use `renderBatchPage` in `capture/application/render-page.ts`. It always reads the encrypted original.
+  - Draft and saved pages use `renderPage` in `capture/application/render-page.ts`. It always reads the encrypted original.
+  - `DocumentStore.replaceDocumentPage()` changes one saved page in place. It keeps the source and writes no event.
+  - The same queue orders draft and saved edits. Crop changes one page. Filter changes all pages in order.
   - `filterBatchPage` keeps the crop and turn. If the filter and intensity are the same, it does no file work.
   - `filterBatch` changes the pages in order. It stops at the first failure and keeps earlier changes.
   - `preparePreview` crops and turns the original once. It writes a base JPEG with no filter and a long edge of at most 1280 px.
