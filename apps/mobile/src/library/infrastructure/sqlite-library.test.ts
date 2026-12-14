@@ -617,7 +617,7 @@ const eventCount = async () =>
   (await db.getFirstAsync<{ count: number }>("SELECT count(*) AS count FROM document_events", []))
     ?.count;
 
-describe("SQLite draft store: changes of a page (T8b)", () => {
+describe("SQLite store: changes of a page", () => {
   const scan: NewDocument = {
     id: "draft",
     title: "Scan 1 Dec 2026, 14:02",
@@ -632,6 +632,52 @@ describe("SQLite draft store: changes of a page (T8b)", () => {
     await documents.addDraftPage("draft", page("d2"), "import");
     await documents.addDraftPage("draft", page("d3"), "camera");
   }
+
+  describe("replaceDocumentPage", () => {
+    test("gives the old names and keeps the source, position, other pages and events", async () => {
+      await draftOfThree();
+      await documents.saveDraft("draft", () => [captured("draft", 3)]);
+      const changed = page("d2", {
+        imageFile: "new.page",
+        originalFile: "new.original",
+        rotation: 90,
+        filter: "colour",
+        filterIntensity: 0.4,
+        removeShadows: false,
+        noOutlineFound: true,
+        width: 800,
+        height: 600,
+      });
+      expect(await documents.replaceDocumentPage("draft", changed)).toEqual({
+        imageFile: "d2.page",
+        originalFile: "d2.original",
+      });
+      expect(await documents.pagesOf("draft")).toEqual([page("d1"), changed, page("d3")]);
+      expect(
+        await db.getFirstAsync("SELECT source, position FROM pages WHERE id = ?", ["d2"]),
+      ).toEqual({ source: "import", position: 1 });
+      expect(await log.eventsFor("draft")).toEqual([captured("draft", 3)]);
+      expect(await eventCount()).toBe(2);
+    });
+
+    test("does not show or change a page of the open batch", async () => {
+      await draftOfThree();
+      expect(await documents.pagesOf("draft")).toEqual([]);
+      expect(
+        await failure(documents.replaceDocumentPage("draft", page("d1", { rotation: 90 }))),
+      ).toContain("The page d1 is not in the document draft.");
+      expect((await documents.findDraft())?.pages[0]?.rotation).toBe(0);
+    });
+
+    test("refuses a page of another saved document", async () => {
+      await draftOfThree();
+      await documents.saveDraft("draft", () => [captured("draft", 3)]);
+      expect(
+        await failure(documents.replaceDocumentPage("draft", page("b1", { rotation: 90 }))),
+      ).toContain("The page b1 is not in the document draft.");
+      expect(await documents.pagesOf("bill")).toEqual([page("b1")]);
+    });
+  });
 
   describe("replaceDraftPage", () => {
     test("changes the row of the page in its place, and gives the file names that it had", async () => {

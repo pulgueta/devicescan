@@ -14,6 +14,12 @@ import type { CaptureMode } from "@/capture/application/capture-mode-setting";
 import { cropBatchPage, openCrop } from "@/capture/application/crop-page";
 import type { CropCorners, Size } from "@/capture/application/crop-page";
 import {
+  cropDocumentPage as applyDocumentCrop,
+  filterDocument as applyDocumentFilter,
+  openDocumentCrop as startDocumentCrop,
+  openDocumentFilterPreview as openDocumentPreview,
+} from "@/capture/application/document-page";
+import {
   filterBatch as applyBatchFilter,
   filterBatchPage,
 } from "@/capture/application/filter-page";
@@ -177,6 +183,7 @@ export function getPageImage(name: string) {
 
 // Run the changes to the open batch one at a time. Each job reads the draft before it writes.
 // Save and Discard wait for an earlier job and thus include its page.
+// The same queue orders edits of saved documents.
 const inBatchOrder = batchQueue();
 
 /**
@@ -207,7 +214,7 @@ export function discardCurrentBatch(documentId: string) {
   });
 }
 
-/** Each edit gets the draft store after the earlier jobs in the queue. */
+/** Each edit gets the store after the earlier jobs in the queue. */
 async function pageEditDeps() {
   const { documents } = await libraryOnce();
   return {
@@ -215,6 +222,7 @@ async function pageEditDeps() {
     workFiles: workFolder,
     pageFiles,
     drafts: documents,
+    documents,
     newId: randomUUID,
   };
 }
@@ -260,6 +268,33 @@ export { jpegDataUri };
 
 export function openFilterPreview(documentId: string, pageId: string) {
   return inBatchOrder(async () => openPreview(await pageEditDeps(), documentId, pageId));
+}
+
+export function openDocumentCrop(documentId: string, pageId: string) {
+  return inBatchOrder(async () =>
+    startDocumentCrop({ ...(await pageEditDeps()), toDataUri: jpegDataUri }, documentId, pageId),
+  );
+}
+
+export function cropDocumentPage(
+  documentId: string,
+  pageId: string,
+  quad: CropCorners,
+  source: Size,
+) {
+  return inBatchOrder(async () =>
+    applyDocumentCrop(await pageEditDeps(), documentId, pageId, quad, source),
+  );
+}
+
+export function openDocumentFilterPreview(documentId: string, pageId: string) {
+  return inBatchOrder(async () => openDocumentPreview(await pageEditDeps(), documentId, pageId));
+}
+
+export function filterDocument(documentId: string, filter: PageFilter, intensity: number) {
+  return inBatchOrder(async () =>
+    applyDocumentFilter(await pageEditDeps(), documentId, filter, intensity),
+  );
 }
 
 // Render and close use only work files. The slider must not wait for a full batch render.

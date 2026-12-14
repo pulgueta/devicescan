@@ -5,7 +5,7 @@ import type { Size } from "../domain/crop-quad";
 import type { Rotation } from "../domain/page-rotation";
 import { removeEach } from "./batch";
 import { pageWithOriginal, renderBatchPage } from "./render-page";
-import type { RenderPageDeps } from "./render-page";
+import type { PageWithOriginal, RenderPageDeps } from "./render-page";
 
 // The rules of the crop editor, for the ui folder (it does not import the domain).
 export { fullQuad, minimumSide } from "../domain/crop-quad";
@@ -81,8 +81,14 @@ export async function openCrop(
   documentId: string,
   pageId: string,
 ): Promise<CropStart> {
-  const { pipeline, workFiles, pageFiles, drafts, newId, toDataUri } = deps;
-  const page = await pageWithOriginal(drafts, documentId, pageId);
+  return prepareCrop(deps, await pageWithOriginal(deps.drafts, documentId, pageId));
+}
+
+export async function prepareCrop(
+  deps: Omit<CropPageDeps, "drafts">,
+  page: PageWithOriginal,
+): Promise<CropStart> {
+  const { pipeline, workFiles, pageFiles, newId, toDataUri } = deps;
   const job = newId();
   const originalWork = `${job}-original`;
   const displayWork = `${job}-display.jpg`;
@@ -111,6 +117,12 @@ export async function openCrop(
   }
 }
 
+export function checkCrop(quad: Quad, source: Size) {
+  if (!isValidQuad(quad, source, minimumSide(source))) {
+    throw new Error("The crop corners are not valid in the photo.");
+  }
+}
+
 /** Sets the crop in the upright photo. Keep the turn and clear the missing outline mark. */
 export async function cropBatchPage(
   deps: RenderPageDeps,
@@ -119,9 +131,7 @@ export async function cropBatchPage(
   quad: Quad,
   source: Size,
 ): Promise<void> {
-  if (!isValidQuad(quad, source, minimumSide(source))) {
-    throw new Error("The crop corners are not valid in the photo.");
-  }
+  checkCrop(quad, source);
   const { noOutlineFound: _cleared, ...page } = await pageWithOriginal(
     deps.drafts,
     documentId,

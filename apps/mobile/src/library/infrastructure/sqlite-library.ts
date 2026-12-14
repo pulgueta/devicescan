@@ -307,12 +307,19 @@ async function pageIdsOf(tx: SqlStatements, documentId: string) {
   return rows.map((row) => row.id);
 }
 
-/** The stored file names of a page of the draft, or `null` when the page is not in the draft. */
-function draftPageFiles(tx: SqlStatements, documentId: string, pageId: string) {
+const UPDATE_PAGE = `UPDATE pages SET image_file = ?, original_file = ?, filter = ?, filter_intensity = ?,
+  remove_shadows = ?, crop_quad = ?, rotation = ?, width = ?, height = ?`;
+
+function pageFilesForChange(
+  tx: SqlStatements,
+  documentId: string,
+  pageId: string,
+  kind: "draft" | "saved",
+) {
   return tx.getFirstAsync<DraftPageFiles>(
     `SELECT image_file AS imageFile, original_file AS originalFile FROM pages
-    WHERE id = ? AND document_id = (SELECT id FROM documents WHERE id = ? AND is_draft = 1)`,
-    [pageId, documentId],
+    WHERE id = ? AND document_id = (SELECT id FROM documents WHERE id = ? AND is_draft = ?)`,
+    [pageId, documentId, kind === "draft" ? 1 : 0],
   );
 }
 
@@ -385,11 +392,32 @@ export function sqliteDocumentRepository(
       (
         await inQueue(db, (connection) =>
           connection.getAllAsync<PageRow>(
-            `SELECT ${PAGE_COLUMNS} FROM pages WHERE document_id = ? ORDER BY position`,
+            `SELECT ${PAGE_COLUMNS} FROM pages
+            WHERE document_id = (SELECT id FROM documents WHERE id = ? AND is_draft = 0)
+            ORDER BY position`,
             [documentId],
           ),
         )
       ).map(toPage),
+
+    replaceDocumentPage: async (documentId, page) => {
+      const replaced: DraftPageFiles[] = [];
+      await inTransaction(db, async (tx) => {
+        const files = await pageFilesForChange(tx, documentId, page.id, "saved");
+        if (files === null) return;
+        replaced.push(files);
+        await tx.runAsync(`${UPDATE_PAGE} WHERE id = ? AND document_id = ?`, [
+          ...pageValues(page),
+          page.id,
+          documentId,
+        ]);
+      });
+      const [old] = replaced;
+      if (old === undefined) {
+        throw new Error(`The page ${page.id} is not in the document ${documentId}.`);
+      }
+      return old;
+    },
 
     findDraft: () => inQueue(db, (connection) => readDraft(connection)),
 
@@ -451,15 +479,15 @@ export function sqliteDocumentRepository(
     replaceDraftPage: async (documentId, page, source) => {
       const replaced: DraftPageFiles[] = [];
       await inTransaction(db, async (tx) => {
-        const files = await draftPageFiles(tx, documentId, page.id);
+        const files = await pageFilesForChange(tx, documentId, page.id, "draft");
         if (files === null) throw new Error(`The page ${page.id} is not in the open batch.`);
         replaced.push(files);
-        await tx.runAsync(
-          `UPDATE pages SET image_file = ?, original_file = ?, filter = ?, filter_intensity = ?,
-            remove_shadows = ?, crop_quad = ?, rotation = ?, width = ?, height = ?, source = ?
-          WHERE id = ? AND document_id = ?`,
-          [...pageValues(page), source, page.id, documentId],
-        );
+        await tx.runAsync(`${UPDATE_PAGE}, source = ? WHERE id = ? AND document_id = ?`, [
+          ...pageValues(page),
+          source,
+          page.id,
+          documentId,
+        ]);
       });
       const [files] = replaced;
       // The transaction gives the names or fails.
@@ -472,7 +500,7 @@ export function sqliteDocumentRepository(
     deleteDraftPage: async (documentId, pageId) => {
       const deleted: DraftPageFiles[] = [];
       await inTransaction(db, async (tx) => {
-        const files = await draftPageFiles(tx, documentId, pageId);
+        const files = await pageFilesForChange(tx, documentId, pageId, "draft");
         if (files === null) return;
         deleted.push(files);
         await tx.runAsync("DELETE FROM pages WHERE id = ? AND document_id = ?", [

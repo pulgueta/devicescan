@@ -259,10 +259,12 @@ disk.set("app/tmp/0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9.jpeg", bytesOf("left"));
 
 const {
   closeFilterPreview,
+  cropDocumentPage,
   cropPage,
   deletePage,
   discardCurrentBatch,
   filterBatch,
+  filterDocument,
   filterPage,
   getAutoCaptureSetting,
   getBatch,
@@ -274,6 +276,8 @@ const {
   importPhotoFromLibrary,
   listRows,
   movePage,
+  openDocumentCrop,
+  openDocumentFilterPreview,
   openFilterPreview,
   openPageCrop,
   renderFilterPreview,
@@ -793,6 +797,35 @@ describe("the review actions with the encrypted database (T8b)", () => {
 
 const workPaths = () => [...disk.keys()].filter((path) => path.startsWith("cache/work/"));
 const failure = (job: Promise<unknown>) => job.then(() => "no error", String);
+
+test("queues saved edits after Save, crops one page and filters all pages without an event", async () => {
+  const { documentId, pageIds } = await batchOf(2);
+  const [first = "", second = ""] = pageIds;
+  expect(await failure(openDocumentCrop(documentId, second))).toContain("not in the document");
+  const [, start] = await Promise.all([
+    saveCurrentBatch(documentId),
+    openDocumentCrop(documentId, second),
+  ]);
+  const before = await getDocument(documentId);
+  const crop = { ...start.quad, topLeft: { x: 100, y: 100 } };
+  const [, , handle] = await Promise.all([
+    cropDocumentPage(documentId, second, crop, start.source),
+    filterDocument(documentId, "greyscale", 0.7),
+    openDocumentFilterPreview(documentId, second),
+  ]);
+  expect(handle).toMatchObject({ filter: "greyscale", filterIntensity: 0.7 });
+  expect(nativeCorners.at(-1)).toEqual(crop);
+  await closeFilterPreview(handle);
+  const after = await getDocument(documentId);
+  expect(after?.pages).toMatchObject([
+    { id: first, noOutlineFound: true, filter: "greyscale", filterIntensity: 0.7 },
+    { id: second, noOutlineFound: false, filter: "greyscale", filterIntensity: 0.7 },
+  ]);
+  expect(after?.pageFile).not.toBe(before?.pageFile);
+  expect(after?.pageFile).toBe(after?.pages[0]?.imageFile);
+  expect(after?.steps).toEqual(before?.steps);
+  expect(workPaths()).toEqual([]);
+});
 
 describe("the filter preview and the batch filter", () => {
   test("opens the turned crop after queued edits and uses only the base while the queue is busy", async () => {

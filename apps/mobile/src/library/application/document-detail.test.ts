@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { Document } from "../domain/document";
 import type { DocumentEvent } from "../domain/document-event";
+import type { Page } from "../domain/page";
 import { getDocumentDetail } from "./document-detail";
 
 const bill: Document = {
@@ -42,9 +43,13 @@ const exported: DocumentEvent = {
   host: "paperless.home",
 };
 
-function deps(events: DocumentEvent[], document: Document | null = bill) {
+function deps(events: DocumentEvent[], document: Document | null = bill, pages: Page[] = []) {
   return {
-    documents: { list: async () => [], findById: async () => document },
+    documents: {
+      list: async () => [],
+      findById: async () => document,
+      pagesOf: async (id: string) => (id === document?.id ? pages : []),
+    },
     events: { eventsFor: async () => events },
     utcOffsetAt: () => 60,
     now: () => new Date("2026-12-09T10:00:00Z"),
@@ -67,6 +72,65 @@ describe("getDocumentDetail", () => {
 
     expect((await getDocumentDetail(deps([], withPage), "bill"))?.pageFile).toBe("page-1");
     expect((await getDocumentDetail(deps([]), "bill"))?.pageFile).toBeNull();
+  });
+
+  test("gives each page in document order with its thumbnail and edit settings", async () => {
+    const first: Page = {
+      id: "b",
+      imageFile: "front",
+      originalFile: "photo",
+      noOutlineFound: true,
+      filter: "colour",
+      filterIntensity: 0.6,
+      rotation: 90,
+      removeShadows: false,
+      width: 200,
+      height: 300,
+      cropQuad: {
+        topLeft: { x: 0, y: 0 },
+        topRight: { x: 300, y: 0 },
+        bottomRight: { x: 300, y: 200 },
+        bottomLeft: { x: 0, y: 200 },
+      },
+    };
+    const { noOutlineFound: _mark, ...second } = first;
+    const detail = await getDocumentDetail(
+      deps([], bill, [
+        first,
+        {
+          ...second,
+          id: "a",
+          imageFile: "back",
+          originalFile: null,
+          filter: "auto",
+          filterIntensity: 1,
+          rotation: 0,
+        },
+      ]),
+      "bill",
+    );
+    expect(detail?.pages).toEqual([
+      {
+        id: "b",
+        imageFile: "front",
+        thumbnailFile: "front.thumbnail",
+        filter: "colour",
+        filterIntensity: 0.6,
+        rotation: 90,
+        hasOriginal: true,
+        noOutlineFound: true,
+      },
+      {
+        id: "a",
+        imageFile: "back",
+        thumbnailFile: "back.thumbnail",
+        filter: "auto",
+        filterIntensity: 1,
+        rotation: 0,
+        hasOriginal: false,
+        noOutlineFound: false,
+      },
+    ]);
   });
 
   test("writes the routing slip of the sample document", async () => {

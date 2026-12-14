@@ -5,7 +5,7 @@ import { rotatedQuad } from "../domain/page-rotation";
 import { removeEach } from "./batch";
 import { checkFilter } from "./filter-page";
 import { pageWithOriginal } from "./render-page";
-import type { RenderPageDeps } from "./render-page";
+import type { PageWithOriginal, RenderPageDeps } from "./render-page";
 
 const PREVIEW_EDGE = 1280;
 
@@ -17,18 +17,26 @@ export type FilterPreview = {
   filterIntensity: number;
 };
 
-type OpenDeps = Pick<RenderPageDeps, "drafts" | "pageFiles" | "workFiles" | "newId"> & {
+export type PreviewDeps = Pick<RenderPageDeps, "pageFiles" | "workFiles" | "newId"> & {
   pipeline: Pick<ImagePipeline, "preparePreview">;
 };
 
 /** Make the base once from the original photo. Only the base stays until close. */
 export async function openFilterPreview(
-  deps: OpenDeps,
+  deps: PreviewDeps & Pick<RenderPageDeps, "drafts">,
   documentId: string,
   pageId: string,
 ): Promise<FilterPreview> {
-  const { drafts, pageFiles, workFiles, pipeline, newId } = deps;
-  const page = await pageWithOriginal(drafts, documentId, pageId);
+  const page = await pageWithOriginal(deps.drafts, documentId, pageId);
+  return prepareFilterPreview(deps, documentId, page);
+}
+
+export async function prepareFilterPreview(
+  deps: PreviewDeps,
+  documentId: string,
+  page: PageWithOriginal,
+): Promise<FilterPreview> {
+  const { pageFiles, workFiles, pipeline, newId } = deps;
   const job = newId();
   const original = `${job}-original`;
   const baseName = `${job}-base.jpg`;
@@ -44,7 +52,7 @@ export async function openFilterPreview(
     ready = true;
     return {
       documentId,
-      pageId,
+      pageId: page.id,
       baseName,
       filter: page.filter,
       filterIntensity: page.filterIntensity,

@@ -1,5 +1,5 @@
 import { IMAGE_FILTERS } from "@/imaging/application/ports";
-import type { PageFilter } from "@/library/domain/page";
+import type { Page, PageFilter } from "@/library/domain/page";
 
 import { pageWithOriginal, renderBatchPage, requireOriginal } from "./render-page";
 import type { PageWithOriginal, RenderPageDeps } from "./render-page";
@@ -24,7 +24,7 @@ export async function filterBatchPage(
 ): Promise<void> {
   checkFilter(filter, intensity);
   const page = await pageWithOriginal(deps.drafts, documentId, pageId);
-  await applyPageFilter(deps, documentId, page, filter, intensity);
+  await filterPages([page], filter, intensity, (next) => renderBatchPage(deps, documentId, next));
 }
 
 /**
@@ -40,19 +40,20 @@ export async function filterBatch(
   checkFilter(filter, intensity);
   const draft = await deps.drafts.findDraft();
   if (draft?.id !== documentId) throw new Error("The document is not the open batch.");
-  for (const page of draft.pages) {
-    // oxlint-disable-next-line no-await-in-loop -- Do not start the next page if this one fails.
-    await applyPageFilter(deps, documentId, requireOriginal(page), filter, intensity);
-  }
+  await filterPages(draft.pages, filter, intensity, (next) =>
+    renderBatchPage(deps, documentId, next),
+  );
 }
 
-async function applyPageFilter(
-  deps: RenderPageDeps,
-  documentId: string,
-  page: PageWithOriginal,
+export async function filterPages<P extends Page>(
+  pages: readonly P[],
   filter: PageFilter,
   intensity: number,
+  render: (next: PageWithOriginal<P>) => Promise<void>,
 ): Promise<void> {
-  if (page.filter === filter && page.filterIntensity === intensity) return;
-  await renderBatchPage(deps, documentId, { ...page, filter, filterIntensity: intensity });
+  for (const page of pages) {
+    if (page.filter === filter && page.filterIntensity === intensity) continue;
+    // oxlint-disable-next-line no-await-in-loop -- Do not start the next page if this one fails.
+    await render({ ...requireOriginal(page), filter, filterIntensity: intensity });
+  }
 }

@@ -6,35 +6,38 @@ import type { Page } from "@/library/domain/page";
 import { rotatedQuad } from "../domain/page-rotation";
 import { filesNotIn, removeEach } from "./batch";
 
-export type RenderPageDeps = {
+export type RenderDeps = {
   pipeline: Pick<ImagePipeline, "process" | "resize">;
   /** The work folder, with a write for the plain copy of the original photo. */
   workFiles: WorkFiles & { write(name: string, bytes: Uint8Array): Promise<void> };
   pageFiles: Pick<PageFiles, "read" | "write" | "remove">;
-  drafts: Pick<DraftStore, "findDraft" | "replaceDraftPage">;
   /** Gives a new unique id. */
   newId: () => string;
+};
+
+export type RenderPageDeps = RenderDeps & {
+  drafts: Pick<DraftStore, "findDraft" | "replaceDraftPage">;
 };
 
 // The long edge of a thumbnail in the Library, in pixels (as in `import-photo.ts`).
 const THUMBNAIL_EDGE = 400;
 
-export type PageWithOriginal = DraftPage & { originalFile: string };
+export type PageWithOriginal<P extends Page = Page> = P & { originalFile: string };
 
 /** Gives the page of the open batch that has an original photo, or fails. */
 export async function pageWithOriginal(
   drafts: Pick<DraftStore, "findDraft">,
   documentId: string,
   pageId: string,
-): Promise<PageWithOriginal> {
+): Promise<PageWithOriginal<DraftPage>> {
   const draft = await drafts.findDraft();
   const found = draft?.id === documentId ? draft.pages.find((page) => page.id === pageId) : null;
   if (!found) throw new Error(`The page ${pageId} is not in the open batch.`);
   return requireOriginal(found);
 }
 
-/** Check one page of a draft that the batch queue has already read. */
-export function requireOriginal(found: DraftPage): PageWithOriginal {
+/** Check that the page still has its original photo. */
+export function requireOriginal<P extends Page>(found: P): PageWithOriginal<P> {
   const { originalFile } = found;
   if (originalFile === null) {
     throw new Error(`The page ${found.id} has no original photo. The app cannot make it again.`);
@@ -42,17 +45,25 @@ export function requireOriginal(found: DraftPage): PageWithOriginal {
   return { ...found, originalFile };
 }
 
+export function renderBatchPage(
+  deps: RenderPageDeps,
+  documentId: string,
+  { source, ...page }: PageWithOriginal<DraftPage>,
+) {
+  return renderPage(deps, page, (next) => deps.drafts.replaceDraftPage(documentId, next, source));
+}
+
 /**
  * Makes the page and its thumbnail from the original photo with the new settings.
  * Write both files with new names before the row changes. If a step fails, remove
  * only the new files. Always remove the plain copies from the work folder.
  */
-export async function renderBatchPage(
-  deps: RenderPageDeps,
-  documentId: string,
-  { source, ...page }: PageWithOriginal,
+export async function renderPage(
+  deps: RenderDeps,
+  page: PageWithOriginal,
+  write: (next: Page) => Promise<DraftPageFiles>,
 ): Promise<void> {
-  const { pipeline, workFiles, pageFiles, drafts, newId } = deps;
+  const { pipeline, workFiles, pageFiles, newId } = deps;
   const job = newId();
   const originalWork = `${job}-original`;
   const pageWork = `${job}-page.jpg`;
@@ -83,7 +94,7 @@ export async function renderBatchPage(
     }
 
     const rendered = { ...page, imageFile, width: run.width, height: run.height };
-    replaced = { old: await drafts.replaceDraftPage(documentId, rendered, source), page: rendered };
+    replaced = { old: await write(rendered), page: rendered };
   } catch (error) {
     await removeEach(written, (name) => pageFiles.remove(name));
     throw error;

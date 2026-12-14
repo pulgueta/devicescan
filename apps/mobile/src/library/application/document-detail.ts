@@ -1,8 +1,10 @@
+import type { Page } from "../domain/page";
 import { buildRoutingSlip } from "../domain/routing-slip";
 import type { SlipStep } from "../domain/routing-slip";
 import { formatDay, formatPageCount, formatTime, isSameDay } from "./format";
 import type { UtcOffsetAt } from "./format";
-import type { DocumentEventLog, DocumentRepository } from "./ports";
+import { thumbnailFileOf } from "./page-file-names";
+import type { DocumentEventLog, DocumentRepository, DocumentStore } from "./ports";
 
 export type SlipStepView = {
   /** The place of the step in the trail. The first step is 1. */
@@ -12,18 +14,28 @@ export type SlipStepView = {
   leavesPhone: boolean;
 };
 
+export type DocumentPage = Pick<
+  Page,
+  "id" | "imageFile" | "filter" | "filterIntensity" | "rotation"
+> & {
+  thumbnailFile: string;
+  hasOriginal: boolean;
+  noOutlineFound: boolean;
+};
+
 export type DocumentDetail = {
   title: string;
   pagePosition: string;
   /** The name of the encrypted image file of the first page. `null` when the document has no page. */
   pageFile: string | null;
+  pages: DocumentPage[];
   steps: SlipStepView[];
   /** The statement at the end of the slip. It says only what the app can prove. */
   closingLine: string;
 };
 
 type Deps = {
-  documents: DocumentRepository;
+  documents: DocumentRepository & Pick<DocumentStore, "pagesOf">;
   events: DocumentEventLog;
   utcOffsetAt: UtcOffsetAt;
   now: () => Date;
@@ -108,6 +120,16 @@ export async function getDocumentDetail(
     title: document.title,
     pagePosition: `1 of ${document.pageCount}`,
     pageFile: document.firstPageFile,
+    pages: (await documents.pagesOf(id)).map((page) => ({
+      id: page.id,
+      imageFile: page.imageFile,
+      thumbnailFile: thumbnailFileOf(page.imageFile),
+      filter: page.filter,
+      filterIntensity: page.filterIntensity,
+      rotation: page.rotation,
+      hasOriginal: page.originalFile !== null,
+      noOutlineFound: page.noOutlineFound === true,
+    })),
     steps,
     closingLine,
   };

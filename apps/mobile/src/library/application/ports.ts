@@ -13,7 +13,7 @@ export type DocumentRepository = {
  */
 export type NewDocument = Omit<Document, "pageCount" | "routeId" | "firstPageFile">;
 
-/** The writes and the page reads that the save use case needs. */
+/** Writes and page reads for saved documents. */
 export type DocumentStore = {
   /**
    * Saves a new document, its pages and its first events in one transaction, so that no document
@@ -25,8 +25,14 @@ export type DocumentStore = {
     pages: readonly Page[],
     events: readonly [DocumentEvent, ...DocumentEvent[]],
   ): Promise<void>;
-  /** Gives the pages of a document in their order. */
+  /** Gives the pages in order. A draft or an unknown document gives an empty list. */
   pagesOf(documentId: string): Promise<Page[]>;
+  /**
+   * Changes one page of a saved document in one transaction. Keeps the source and position,
+   * writes no event and gives the old file names after the commit. Fails for a draft or a
+   * page that is not in the document.
+   */
+  replaceDocumentPage(documentId: string, page: Page): Promise<DraftPageFiles>;
 };
 
 /** A page of the open batch, and where it came from. */
@@ -39,7 +45,7 @@ export type DraftPage = Page & { source: CaptureSource };
  */
 export type Draft = { id: string; createdAt: Date; pages: DraftPage[] };
 
-/** The stored file names of a page of the open batch. The thumbnail name comes from `imageFile`. */
+/** The stored file names of a page. The thumbnail name comes from `imageFile`. */
 export type DraftPageFiles = Pick<Page, "imageFile" | "originalFile">;
 
 /** The writes and the reads of the open batch. A change of a draft writes no event. */
