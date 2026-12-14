@@ -20,7 +20,7 @@ Each feature is a folder in `apps/mobile/src`.
 | `library`  | Documents and the event log of each document.                |
 | `ocr`      | Text recognition on the device.                              |
 | `security` | Encryption and access control.                               |
-| `export`   | Export presets and routes.                                   |
+| `export`   | Export choices, files and routes.                            |
 | `settings` | User preferences.                                            |
 | `shared`   | Code that two or more features use. It has no feature logic. |
 
@@ -152,6 +152,10 @@ File format, version 1:
 - Guarantees: after an app crash, a name has the complete file or no file, and a temporary file can stay. `PageFiles.removeTemporaryFiles()` removes these files and gives their count. The app start must call it before the first write. A power loss is not covered: `expo-file-system` 58 has no fsync, so the system can lose a write that it did not put on the disk. The GCM tag makes a damaged file fail on read. A read never gives wrong bytes.
 
 The storage check runs the AES-256-GCM test vector of `security/application/aes-gcm-test-vector.ts` (test case 16 of the GCM specification) through `react-native-quick-crypto` and requires the published ciphertext and tag; the tests run the same vector through `node:crypto`. Then it writes a 5 MB page file and reads it, and writes a second file with the same bytes. It makes sure that the file on the disk does not have the plain bytes, that the two files have different nonces and that a wrong key cannot read the file. It removes the two files before and after the check.
+
+## Document export
+
+`export/application/document-files.ts` runs in the edit queue. It reads one saved page at a time, in document order. It uses only `imageFile`. The original photo can contain camera EXIF data. The app writes one PDF or one JPEG or PNG per page to `cache/export`. For a target size, it tries High, Medium, Small and Smallest in order. It stops when the sum of the file sizes fits the target. It removes the work files after each step and clears the export folder before each run and after a failure.
 
 ## Image pipeline
 
