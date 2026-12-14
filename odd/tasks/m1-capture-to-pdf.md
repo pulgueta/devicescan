@@ -868,6 +868,21 @@ Route: delegated (one Codex writer, native and port files). The parent read `pdf
 
 Evidence (Pi): RED (`core/export-page.hpp` missing). GREEN `test:native` 120 checks. UBSan: 120 pass, no sanitizer error (ASan not available on this machine). `bun run specs`: 2 of 2 HybridObjects. `bun run test`: 719 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. No new compiler warning (3 old `%lld` warnings in `core-tests.cpp`).
 
+Commits: `c0e785b feat(image-pipeline): add a PDF writer and an export page step`, `78b5b1c docs(architecture): describe the PDF writer and the export page step`, `706145c docs(odd): plan T11 and record T11.1`. Assessment: medium, `review_due` false, `under_budget`.
+
+### T11.2 done (export use case)
+
+Route: delegated (one Codex writer, 10 files). The parent read `document-files.ts`, `options.ts`, `export-folder.ts` and the composition root part.
+
+- `export/domain/options.ts`: the types, the default (PDF, Fit to image, Medium), `paperSize` (A4, Letter, Fit; landscape swap), `pixelLimits` (the image inside the paper at the dpi of the step; High keeps the page size), `JPEG_QUALITY`, `TARGET_STEPS` (High, Medium, Small, Smallest), `targetBytesFor` (1 MB = 1,000,000 bytes, rounded down), `isExportChoices`, `exportFileName`.
+- `export/application/document-files.ts`: `exportDocument(deps, documentId, choices)`. It reads only `imageFile` (never `originalFile`), one page at a time, in the saved order; High PDF uses the plain copies as they are; High JPEG moves the plain copy into the export folder; other steps call `exportPage`; PDF ends with one `writePdf`. Work files go in `finally`; the export folder is cleared before each export, between two target steps and after a failure. A target size stops at the first step that fits, else gives `too-large` with the smallest size and no files.
+- `export/application/choices-setting.ts`: the kept choices (one JSON setting; a missing or invalid value gives the default; an invalid write fails).
+- `export/infrastructure/export-folder.ts`: `cache/export` (clear, path, move in).
+- Composition root: `exportDocument` (in the one edit queue), `readExportChoices`, `writeExportChoices`.
+- Name note: Oxlint refuses local module names that start with `export-` (the `expo*` import rule), thus `document-files.ts` and `choices-setting.ts`.
+
+Evidence (Pi): RED `bun test src/export` 2 pass, 26 fail; GREEN 39 pass. `bun run test`: 756 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. `expo export` Android and iOS (one after the other): exit 0.
+
 ## Work location (since 2026-12-13)
 
 Owner order of 2026-12-13: the code lives on the Raspberry Pi (T3 environment "mcqueen"); the work thread there uses Opus 5.5 at high effort. The MacBook is only for the iOS Simulator and the Android Emulator. The branch `feat/m1-capture-to-pdf` is on `origin` (the owner selected GitHub as the transfer path between the two machines). `main` does not change, and no pull request is opened without an order. A native build for the simulators uses a temporary copy of the code on the MacBook, deleted after the build.
