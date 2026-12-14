@@ -735,6 +735,19 @@ Evidence (Pi):
 - GREEN: `test:native` 115 pass; UBSan 115 pass; ASan not available on this machine. Colour preview at 1280 px: 61 ms on the Pi host; PSNR against the full page made smaller: 36.64 dB (the test needs 35 dB or more: JPEG loss and the 64 px blocks of `enhance`).
 - `accuracy` unchanged (43.6 %, 54, 3). `bun run test`: 691 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. `expo export` Android and iOS: exit 0, no change to tracked files.
 
+### T10.3b code done (device check pending)
+
+Route: delegated (one Codex writer, 7 files). The parent wrote all UI text and read `filter-panel.tsx`, `use-filter-preview.ts` and the review screen changes.
+
+- Change from the plan (parent decision, because of Q26): no render on slider release. The slider changes only the preview; "Apply to all pages" runs `filterBatch` one time. A render of all pages on each release would be slow.
+- Review action row: Retake, Rotate, Crop, Filter, Delete. "Filter" opens the panel in the review screen: heading "Filter for all pages", `TagGroup` of the 7 filters, the Auto note ("Auto uses Colour for this page." or "... Greyscale ..."), the slider ("Intensity"; "Threshold" with "Higher keeps lighter marks black." for Black and white; none for Original), "Cancel" and "Apply to all pages". A new choice starts at 1, Black and white at 0.5. The strip, the action row and Save are hidden while the panel is open; a back gesture is Cancel; blur and unmount close the preview.
+- Render queue (`capture/application/filter-panel.ts`): one preview at a time, only the latest value waits, old results and failures do not change the screen. Slider: 1 % by drag; the thumb is `adjustable` with increment and decrement actions of 10 % (0 to 100 %).
+- A development line `Preview: <n> ms` shows only in a debug build (the release exports do not contain it).
+
+Evidence (Pi): RED (no module; then 3 queue tests failed), GREEN 9 panel tests (36 assertions). `bun run test`: 700 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. `expo export` Android and iOS: exit 0. No `StyleSheet`, no `TODO(copy)`.
+
+Pending: native build (T10.1 and T10.3a changed native code) and the device check on the MacBook: the preview time against 500 ms, Apply, Cancel and the back gesture, the accessibility tree of the slider and the filters.
+
 Points to check later (T10.3 device check and the test set): the Faded text background can become light grey because paper pixels under the local paper estimate are no longer white (levels up to 1.0); the Auto limits; the Whiteboard limit 200.
 
 ## Work location (since 2026-12-13)
@@ -780,7 +793,7 @@ Machine facts for later tasks:
 
 ## Next step
 
-T10.3b (T10.3a is done). T10.3 is divided (parent plan, 2026-12-13):
+The T10.3b device check (code done). T10.3 is divided (parent plan, 2026-12-13):
 
 - T10.3a, native and application: a stateless preview in two native steps. `preparePreview(inputPath, corners, outputPath, maxEdge)` decodes the original one time, crops and turns it, makes it smaller (long edge 1280) and writes the unfiltered page to the work folder. `previewFilter(basePath, outputPath, filter, intensity)` decodes that small page, applies the filter and writes a JPEG; each slider move uses only this step. Use cases: open, render and close a preview for a page of the batch; `filterBatch` (the filter and the intensity for all pages, Q26, one page at a time in the batch queue); a new page of a batch gets the filter of the batch, which is the filter of its first page (Q27); a retake keeps its filter (Q25). Known difference: `enhance` uses blocks of 64 px, thus the preview at 1280 px can look a little different from the full page.
 - T10.3b, UI: "Filter" in the review action row, `TagGroup` for the 7 filters, `Slider` (hidden for Original) with increment and decrement actions for the screen reader, the preview of T10.3a while the slider moves (500 ms limit), `filterBatch` on release; native build and device check on the MacBook (the 500 ms figure, VoiceOver and TalkBack values of the slider).
