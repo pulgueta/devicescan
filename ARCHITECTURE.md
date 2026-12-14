@@ -157,6 +157,8 @@ The storage check runs the AES-256-GCM test vector of `security/application/aes-
 
 `packages/image-pipeline` is a Nitro Module (`react-native-nitro-modules` and its code generator `nitrogen`). It has two HybridObjects: `ImagePipeline` for files, and `FrameDetector` for the camera frames of the [Live outline](#live-outline). It crops a page from a photo, corrects the perspective, makes the paper white and the text dark, and writes a JPEG file. It also makes smaller copies (thumbnails). The work runs on the Nitro thread pool, not on the JavaScript thread. A mutex in `HybridImagePipeline.cpp` lets only one full photo job run at a time because each job can use up to 400 MB of memory.
 
+For export, use the saved page, not the original photo. `exportPage` fits the page inside both pixel limits. It never makes the page larger. It writes a JPEG or PNG file with no metadata. `writePdf` copies each JPEG into the PDF in order, with no change to the bytes (`DCTDecode`). It centres the image on the page. The title is the only PDF metadata.
+
 Rules for each photo and each output file:
 
 - Input: JPEG or PNG files. A 16-bit PNG becomes 8-bit, and a PNG with transparency is put on white. The decoder reads the file header before it allocates memory for the pixels. It refuses a file whose header does not read, an image of more than 64 megapixels, and a file whose decode needs more than 400 MB of memory (`cpp/core/codec.cpp` has the formula). Thus a 64-megapixel progressive JPEG or 16-bit PNG gives an error, not a stop of the app. A 50-megapixel baseline JPEG and a 12-megapixel photo are in the limit. One exception: an interlaced 16-bit RGBA PNG file of 12 megapixels and more than approximately 55 MB.
@@ -183,7 +185,7 @@ packages/image-pipeline/
   src/specs/image-pipeline.nitro.ts  The TypeScript interface. Nitrogen reads it.
   src/index.ts                       Makes the Hybrid Object `ImagePipeline`.
   cpp/core/                          The shared core. Plain C++ 20 with no platform dependency.
-  cpp/vendor/stb/                    The JPEG and PNG decoder and the JPEG encoder (stb, source only), with its licence.
+  cpp/vendor/stb/                    The JPEG and PNG decoder and encoder (stb, source only), with its licence.
   cpp/HybridImagePipeline.*          Connects the core to the Nitro interface.
   cpp/tests/core-tests.cpp           Host tests for the core.
   cpp/tools/detect-photos.cpp        Host program: runs the outline detector on photo files, for the test set (also built with Apple Vision on macOS).
