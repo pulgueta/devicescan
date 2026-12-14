@@ -156,9 +156,13 @@ The storage check runs the AES-256-GCM test vector of `security/application/aes-
 
 ## Document export
 
-On the document screen, Share opens the `document/export` sheet with the document ID. The sheet reads and saves the choices through `composition-root.ts`. For JPEG and PNG, it uses Fit to image without a change to the saved PDF page size. The sheet shows the result but does not send the files.
+On the document screen, Share opens the `document/export` sheet with the document ID. The sheet reads and saves the choices through `composition-root.ts`. For JPEG and PNG, it uses Fit to image without a change to the saved PDF page size. Share sends one file to the system share sheet. For more than one image, use Save to folder.
 
 `export/application/document-files.ts` runs in the edit queue. It reads one saved page at a time, in document order. It uses only `imageFile`. The original photo can contain camera EXIF data. The app writes one PDF or one JPEG or PNG per page to `cache/export`. For a target size, it tries High, Medium, Small and Smallest in order. It stops when the sum of the file sizes fits the target. It removes the work files after each step and clears the export folder before each run and after a failure.
+
+The edit queue is free while the share sheet or the folder picker is open. A second export waits until the first job clears the temporary folder. If the export screen closes before the system sheet opens, the app clears the files and writes no event.
+
+Save to folder opens the picker each time. Only the encrypted setting `export.lastFolder` keeps the last folder address. The app never replaces a file. It adds " (2)", " (3)" and so on before the extension if necessary. If a copy fails, the app tries to remove the files of this save.
 
 ## Image pipeline
 
