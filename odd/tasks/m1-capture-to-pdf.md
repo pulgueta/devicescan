@@ -883,6 +883,19 @@ Route: delegated (one Codex writer, 10 files). The parent read `document-files.t
 
 Evidence (Pi): RED `bun test src/export` 2 pass, 26 fail; GREEN 39 pass. `bun run test`: 756 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. `expo export` Android and iOS (one after the other): exit 0.
 
+Commits: `78468cc feat(export): export saved pages to PDF, JPEG and PNG`, `9b067b4 docs(architecture): describe the export module`, `f790b91 docs(odd): record T11.2`. Assessment: medium, `review_due` false, `under_budget`.
+
+### T11.3 code done (device check pending)
+
+Route: delegated (one Codex writer, 10 files; a first run stopped before any edit because the root layout was not an allowed file). The parent wrote the UI text and read `export-sheet.tsx` and `sheet-text.ts`.
+
+- Route `document/export` in the root stack: a native form sheet (`fitToContents`), the header hidden, the heading "Export" in the sheet; a native grabber on iOS and a theme grabber on Android; the sheet scrolls, at most 90 % of the screen height.
+- "Share" (iOS and Android toolbars) opens the sheet. Groups "Format", "Page size" (PDF only; image files use Fit to image and the kept PDF page size does not change) and "Size"; the field "Largest file size" (MB, point or comma) for "Target size"; "Export" with a spinner; the result lines, the two failure Alerts and the `Export: <n> ms` line (only with `__DEV__`). The pure logic is in `export/application/sheet-text.ts`.
+- A second export cannot start, and the sheet cannot close, while an export runs. A change to a control clears the result.
+- Parent fix: the field error shows only after the person types (no error on an empty field; Export stays disabled).
+
+Evidence (Pi, before the parent fix): RED (missing `./sheet-text`); GREEN `bun test src/export` 46 pass. `bun run test`: 763 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. No `StyleSheet`, no `TODO(copy)`. `expo export` Android and iOS: exit 0.
+
 ## Work location (since 2026-12-13)
 
 Owner order of 2026-12-13: the code lives on the Raspberry Pi (T3 environment "mcqueen"); the work thread there uses Opus 5.5 at high effort. The MacBook is only for the iOS Simulator and the Android Emulator. The branch `feat/m1-capture-to-pdf` is on `origin` (the owner selected GitHub as the transfer path between the two machines). `main` does not change, and no pull request is opened without an order. A native build for the simulators uses a temporary copy of the code on the MacBook, deleted after the build.
