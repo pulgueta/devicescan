@@ -105,7 +105,7 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T9c Magnifier and screen reader values for the crop editor (F05, Q21). Depends on T9b, Q21. Route: one writer (delegated). Test first: the value text, the steps, the edge announcement. Device check with VoiceOver and TalkBack.
 - [x] T10 Filters (F03, F36) with intensity for each page; render again from the original (F35). Depends on T4, T8. Route: one writer. Test first: the 10-edit quality test. Device check (500 ms).
 - [x] T10b Crop and filter for a page of a saved document (F35): a storage port that replaces a page of a saved document, a page selection on the document screen, the "Crop" and "Filter" buttons of the document screen. Depends on T9b, T10. Route: one writer. Test first: the storage rule, the use cases. Device check.
-- [ ] T11 PDF writer and export (F08): sizes, quality, target size, JPEG and PNG. Depends on T4. Route: one writer. Test first. Device check (10 pages in 5 s).
+- [x] T11 PDF writer and export (F08): sizes, quality, target size, JPEG and PNG. Depends on T4. Route: one writer. Test first. Device check (10 pages in 5 s).
 - [ ] T12 Share and save (F09): share sheet, folder picker, last folder kept, temporary folder cleanup; the `exported` event only on success; a fixed `routes` row for the share sheet in a new migration. Depends on T11, Q16. Route: one writer. Test first: the event rule. Device check (a document provider).
 - [ ] T13 Quality warning (F06): blur and glare measures, warning text. Depends on T4, T8. Route: one writer. Test first. Device check.
 - [ ] T14 Shadow removal (F29) with a switch for each page. Depends on T10. Route: one writer. Test first: an evenness measure on the shadow photos. Device check.
@@ -885,7 +885,7 @@ Evidence (Pi): RED `bun test src/export` 2 pass, 26 fail; GREEN 39 pass. `bun ru
 
 Commits: `78468cc feat(export): export saved pages to PDF, JPEG and PNG`, `9b067b4 docs(architecture): describe the export module`, `f790b91 docs(odd): record T11.2`. Assessment: medium, `review_due` false, `under_budget`.
 
-### T11.3 code done (device check pending)
+### T11.3 done (export sheet and device check)
 
 Route: delegated (one Codex writer, 10 files; a first run stopped before any edit because the root layout was not an allowed file). The parent wrote the UI text and read `export-sheet.tsx` and `sheet-text.ts`.
 
@@ -895,6 +895,37 @@ Route: delegated (one Codex writer, 10 files; a first run stopped before any edi
 - Parent fix: the field error shows only after the person types (no error on an empty field; Export stays disabled).
 
 Evidence (Pi, before the parent fix): RED (missing `./sheet-text`); GREEN `bun test src/export` 46 pass. `bun run test`: 763 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. No `StyleSheet`, no `TODO(copy)`. `expo export` Android and iOS: exit 0.
+
+Commits: `6f18a64 feat(export): open an export sheet from the document screen`, `38f742c docs(architecture): describe the export sheet`, `82ac860 docs(odd): record the T11.3 code`.
+
+Native build of `82ac860` (MacBook, temporary clone, deleted after): Android exit 0 (6 min 12 s); iOS exit 0 (0 errors, 13 warnings).
+
+Device check (2026-12-14, Metro on the Pi). Test documents of 10 pages: iOS "Scan 14 Dec 2026, 02:00" (10 different imported photos); Android "Scan 14 Dec 2026, 02:10" (10 camera pages). File checks with `python3` on copies of the files in the app cache (`simctl get_app_container`, `adb run-as`), deleted after.
+
+| Check | iOS | Android |
+|---|---|---|
+| Sheet: heading, groups, Export; first time PDF, Fit to image, Medium; grabber | Pass (about 90 pt of empty space below Export) | Pass |
+| PDF Medium, 10 pages, 3 runs (limit 5,000 ms) | Pass: 700, 643, 603 ms; 4.7 MB | Pass: 535, 361, 374 ms; 0.3 MB |
+| PDF file: `%PDF-1.4`, `/Count 10`, title decodes to the document title, no other metadata key, long edge 841.8898, page 1 renders | Pass | Pass (MediaBox `588.007407 841.8898`) |
+| High and Small: Small < Medium < High | Pass: High 17.0 MB in 100 ms; Small 2.3 MB in 545 ms | Pass: High 0.3 MB in 201 ms; Small 0.2 MB in 307 ms |
+| A4 and Letter: MediaBox, landscape swap, image centred | Pass (690 and 636 ms) | Pass (357 and 316 ms) |
+| JPEG Medium: helper line, no page size, "The 10 files are ready.", names "- 1.jpg" to "- 10.jpg", no EXIF, PDF page size kept | Pass (4.7 MB, 762 ms) | Pass (0.2 MB, 425 ms) |
+| PNG Small: 10 files | Pass (31.0 MB, 2,057 ms) | Pass (0.9 MB, 417 ms) |
+| Target size: no error when empty; `abc` gives the error; `0,1` gives the Alert and no file stays; the smallest value fits; `50` uses High | Pass (smallest 1.0 MB; 1.0 gives 0.9 MB) | Pass (smallest 0.2 MB; 0.2 gives 195,902 bytes) |
+| Kept choices after close and open | Pass | Pass |
+| The sheet stays open during an export | Pass (PNG High 6,273 ms; swipe and tap outside) | FAIL: system Back closed the sheet during a PNG High export (2 times); the files were still made. Fix below; recheck pending |
+| Accessibility: field label; heading role | Field pass; heading not run (the tool shows no traits) | Pass |
+| Layout: cut text, overlap, keyboard | Pass (the field and Export stay above the decimal keyboard) | Pass; keyboard not run (the emulator shows no software keyboard) |
+
+Fix (parent, inline): while an export runs, `export-sheet.tsx` takes the Android Back event (`BackHandler`, returns true) and sets `gestureEnabled: false` on the sheet. On Android, `usePreventRemove` did not stop Back on a form sheet.
+
+Recheck 1 (MacBook, the JS fix through Metro, no new build): Android Back during an export: pass (3 runs of about 1.2 s; Back after the export closes the sheet). iOS swipe and tap outside during a PNG High export (4,868 ms): pass. Android swipe down during an export: FAIL; the sheet closed and LogBox showed "The screen 'document/export' was removed natively but didn't get removed from JS state…". Cause: the Android form sheet of react-native-screens is always hideable and draggable (`SheetDelegate.kt:211-214`); no screen option stops it, and `usePreventRemove` comes after the native dismissal.
+
+Fix 2 (parent, inline): `usePreventRemove` only on iOS. On Android a swipe closes the sheet during an export, and the export ends in the edit queue (its files stay in the export folder until the next export; T12 adds the clean-up). Back stays blocked on Android.
+
+Recheck 2 (MacBook, fix 2 through Metro, screen videos for the timing): Android swipe down during an export: pass, 3 runs (the sheet closes, no LogBox, the document screen works); "Share" again opens the sheet with the kept choices and an export runs to the end: pass; Android Back 2 times during an export of 1,734 ms: pass; iOS slow swipe during a PNG High export (4,846 ms): pass (the sheet comes back; "The 10 files are ready."). No LogBox, no red screen.
+
+Points for T18: the TagGroup `accessibilityLabel` shows as no element on either system (the visible headings "Format", "Page size", "Size" name the groups); on iOS the helper "From 0.1 to 100 MB." turns red in the error state; on Android the selected chips look almost the same as the unselected chips; the empty space below Export on iOS; the PDF margins on A4 and Letter are not painted (transparent in a `sips` render, white in normal viewers).
 
 ## Work location (since 2026-12-13)
 
@@ -939,7 +970,9 @@ Machine facts for later tasks:
 
 ## Next step
 
-T10b is done (2026-12-14). Next: T11 (PDF writer and export, F08, rules Q29). Open owner point for later: a delete action for a document (no M1 task has one).
+T11 is done (2026-12-14). Next: T12 (share and save, F09): the share sheet and the folder picker from the export sheet, the last folder kept, the clean-up of the export folder after the share sheet and at each start, the `exported` event only on success, and a fixed `routes` row for the share sheet in a new migration. Open owner point for later: a delete action for a document (no M1 task has one).
+
+T10b is done (2026-12-14). T11 history: PDF writer and export (F08, rules Q29).
 
 T11 plan (parent, 2026-12-14, from a read-only map):
 
