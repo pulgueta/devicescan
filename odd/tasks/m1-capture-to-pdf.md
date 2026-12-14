@@ -101,7 +101,7 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T9a Crop data and rules: the native `prepareCrop` method (display copy, source size, line segments of the detector), the pure rules for a corner move, an edge move, the snap and the screen to source mapping with rotation (F05). Depends on T8. Route: one writer (delegated; more than 2 non-trivial files). Test first: C++ segments, snap mathematics, convex rule, mapping.
 - [x] T9b Crop editor for a page of the batch: the screen with 8 handles, "Crop" in the review, Apply (the page is made again from the original), the path for a page with no outline (F02, Q20). Depends on T9a, Q20. Route: one writer (delegated). Test first: the crop use case, the review state. Device check on the two systems.
 - [x] T9c Magnifier and screen reader values for the crop editor (F05, Q21). Depends on T9b, Q21. Route: one writer (delegated). Test first: the value text, the steps, the edge announcement. Device check with VoiceOver and TalkBack.
-- [ ] T10 Filters (F03, F36) with intensity for each page; render again from the original (F35). Depends on T4, T8. Route: one writer. Test first: the 10-edit quality test. Device check (500 ms).
+- [x] T10 Filters (F03, F36) with intensity for each page; render again from the original (F35). Depends on T4, T8. Route: one writer. Test first: the 10-edit quality test. Device check (500 ms).
 - [ ] T10b Crop and filter for a page of a saved document (F35): a storage port that replaces a page of a saved document, a page selection on the document screen, the "Crop" and "Filter" buttons of the document screen. Depends on T9b, T10. Route: one writer. Test first: the storage rule, the use cases. Device check.
 - [ ] T11 PDF writer and export (F08): sizes, quality, target size, JPEG and PNG. Depends on T4. Route: one writer. Test first. Device check (10 pages in 5 s).
 - [ ] T12 Share and save (F09): share sheet, folder picker, last folder kept, temporary folder cleanup; the `exported` event only on success; a fixed `routes` row for the share sheet in a new migration. Depends on T11, Q16. Route: one writer. Test first: the event rule. Device check (a document provider).
@@ -735,7 +735,7 @@ Evidence (Pi):
 - GREEN: `test:native` 115 pass; UBSan 115 pass; ASan not available on this machine. Colour preview at 1280 px: 61 ms on the Pi host; PSNR against the full page made smaller: 36.64 dB (the test needs 35 dB or more: JPEG loss and the 64 px blocks of `enhance`).
 - `accuracy` unchanged (43.6 %, 54, 3). `bun run test`: 691 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. `expo export` Android and iOS: exit 0, no change to tracked files.
 
-### T10.3b code done (device check pending)
+### T10.3b done (filter panel and device check)
 
 Route: delegated (one Codex writer, 7 files). The parent wrote all UI text and read `filter-panel.tsx`, `use-filter-preview.ts` and the review screen changes.
 
@@ -746,7 +746,62 @@ Route: delegated (one Codex writer, 7 files). The parent wrote all UI text and r
 
 Evidence (Pi): RED (no module; then 3 queue tests failed), GREEN 9 panel tests (36 assertions). `bun run test`: 700 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. `expo export` Android and iOS: exit 0. No `StyleSheet`, no `TODO(copy)`.
 
-Pending: native build (T10.1 and T10.3a changed native code) and the device check on the MacBook: the preview time against 500 ms, Apply, Cancel and the back gesture, the accessibility tree of the slider and the filters.
+Native build of `79b21ee` on the MacBook (temporary clone, deleted after): `bun install` exit 0; Android `bun run android --device emulator-5554 --no-bundler` exit 0 (Gradle 8 min 6 s); iOS `bun run ios --device ... --no-bundler` exit 0 (0 errors, 13 warnings). The new debug app is on both devices. Procedure fact: `apps/mobile/ios` is not in git, thus `(cd ios && pod install)` before `bun run ios` fails; `bun run ios` runs the prebuild and CocoaPods itself, so the separate `pod install` is not necessary. Xcode keeps build output in `~/Library/Developer/Xcode/DerivedData` (not a copy of the repository).
+
+First device check attempt: not run. Metro on the Pi stopped at about 20:47 while the builds ran (the swap of the Pi was full when Metro started).
+
+Device check, iOS Simulator (2026-12-13, 22:55 to 23:05, app of `79b21ee`, JavaScript from Metro on the Pi):
+
+| Item | Result |
+| --- | --- |
+| Action row (Retake, Rotate, Crop, Filter, Delete) | pass; the tool cannot show iOS hints |
+| Panel content (heading, 7 filters, Auto selected, Auto note, "Intensity" 100 %, Cancel, Apply; strip, actions and Save hidden) | pass |
+| Preview time (limit 500 ms) | pass: open 126 ms, filter changes 27 to 39 ms, slider 17 to 69 ms; maximum 126 ms, median 32 ms (11 values) |
+| Look | pass: Original has no tone change; Black and white has 0.00 % colour pixels |
+| Black and white | pass: "Threshold", starts at 50 %, helper line; at 8 % 48.6 % black, at 92 % 61.5 % black |
+| Original | pass: no slider |
+| Slider accessibility | partial: label and value text ("28 %") on the thumb; the tool does not show the role or the actions |
+| Cancel | pass |
+| Back gesture | pass with a slow pan from the left edge (the tool's fast edge swipe did not start the system back) |
+| Apply to all pages | pass: panel closed in less than 0.9 s for 2 pages; both pages black and white; the spinner was too short to see |
+| New page after Apply (Q27) | pass: black and white |
+| Rotate after Apply | pass: stays black and white |
+| Save | partial: page 1 black and white; the tool could not move the pager to pages 2 and 3 |
+| Layout | 2 defects: the panel height changed with the filter (the preview moved); the debug line was between the slider and the Black and white helper |
+
+Correction (parent, inline): the hidden slider keeps its space for Original and is hidden from the screen reader; one helper line (the Black and white text, the Auto note, or an empty line hidden from the screen reader) is always present; the debug line is last.
+
+Not T10 points found by the check (to check by hand or at T18): "Delete" in the document "More" menu did nothing in 3 tries (a defect or a tool limit); the page viewer of a saved document did not move from "1 of 3" (a defect or a tool limit); thin horizontal lines at the top and bottom of one saved page image; Black and white at 50 % loses most light pencil marks (expected; the user can raise the threshold).
+
+Android: not run in this attempt. Metro on the Pi stopped again at about 23:05. Both stops came about 15 to 20 minutes after the child that started Metro ended; the parent suspects that T3 stops the processes of a finished child. The next attempt keeps the Metro child alive during the check.
+
+Device check, Android Emulator and iOS layout recheck (2026-12-13, 23:11 to 23:26; Metro stayed up while its child was alive):
+
+| Item | Android | iOS recheck |
+| --- | --- | --- |
+| Action row | pass (the tool shows no hints) | — |
+| Panel content | pass ("Auto uses Greyscale for this page." for the drawn page) | — |
+| Preview time (limit 500 ms) | pass: open 424 ms (later opens 243 and 285 ms), changes 42 to 106 ms; median 72 ms (11 values) | open 155 ms, changes 26 to 32 ms |
+| Look | pass (96.7 % pure black or white for Black and white; the rest is edge smoothing) | — |
+| Black and white | pass ("Threshold", 50 %, helper line; black share 10.9 % at 5 %, 13.2 % at 99 %) | order slider, helper, debug line: pass |
+| Original | pass (space stays empty) | — |
+| Panel height (correction) | pass: heading at y 1788 px for all filters, pixel-identical band | pass: heading at y 461.7 pt |
+| Slider accessibility | partial: SeekBar, label "Intensity, 100 %"; for Original the filtered tree has no slider, the raw tree keeps the nodes with `visibleToUser=false` (TalkBack not run) | pass: no slider node for Original |
+| Cancel, system back | pass | — |
+| Apply to all pages | pass: spinner, panel closed after about 1.4 to 1.5 s, pages black and white; the page image is empty for about 0.6 s after the close | — |
+| New page after Apply, rotate after Apply | pass | — |
+| Save | partial: page 1 black and white | — |
+| Slider drag | FAIL: a horizontal pan with a short hold on the thumb at 100 % closed the panel | — |
+
+Cause found by the parent for the drag failure (likely, not proved): at 100 % the thumb is about 16 dp from the right screen edge, in the Android back gesture area; the back acts as Cancel. Correction: the slider row has an inset of 24 dp more (`px-6`), thus about 40 dp from each edge. Recheck on the Android Emulator: see below.
+
+Not defects of T10 (verified in the code): the document screen shows only its first page with its position ("1 of 3"), there is no pager yet (`library/ui/document-screen.tsx`); "Rename" and "Delete" in the document "More" menu and the bottom toolbar actions are placeholders with no action (`library/ui/document-toolbar*.tsx`: "The actions have no feature behind them yet"). No M1 task deletes a document; decide at T18 or with the owner. Two test documents ("Scan 13 Dec 2026, 22:57" on iOS, "Scan 13 Dec 2026, 23:12" on Android) stay on the simulators for this reason.
+
+Android recheck of the slider drag (after the inset): pass. The thumb at 100 % ends 120 px (about 34 dp) from the right edge. 3 held pans to the left from 100 % and 2 to the right from 0 % (one ended 36 px from the edge): the panel stayed open each time and the value changed (60, 76, 87, 40, 100 %). Preview times 9 to 80 ms after an open of 283 ms. Same gesture command as the failed run. Not proved: a real finger and other gesture sensitivity settings (T18, physical phone).
+
+T10 result: F03 and F36 meet the 500 ms limit on the iOS Simulator (maximum 155 ms) and the Android Emulator (maximum 424 ms, the first open); F35 (10 edits = 1 edit) is proved by the host tests of T10.1 and T10.2. Points for T18: TalkBack and VoiceOver on the slider (role, actions) and the filter tags; the hidden Original slider with TalkBack; the times on physical phones; the Faded text background, the Auto limits and the Whiteboard limit on real pages; the empty page image for about 0.6 s after Apply.
+
+Earlier pending list (done): the preview time against 500 ms, Apply, Cancel and the back gesture, the accessibility tree of the slider and the filters.
 
 Points to check later (T10.3 device check and the test set): the Faded text background can become light grey because paper pixels under the local paper estimate are no longer white (levels up to 1.0); the Auto limits; the Whiteboard limit 200.
 
@@ -793,7 +848,11 @@ Machine facts for later tasks:
 
 ## Next step
 
-The T10.3b device check (code done). T10.3 is divided (parent plan, 2026-12-13):
+T10 is done. Next: T10b (crop and filter for a page of a saved document, F35): a storage port that replaces a page of a saved document, a page selection on the document screen (today it shows only the first page), and the "Crop" and "Filter" buttons there. Owner points to settle when they block: the filter rule for a saved document (all pages, as Q26, or one page); a delete action for a document (no M1 task has one).
+
+Metro on the Pi: start it from a child that stays alive during the device check (a child's background processes stop some time after the child ends); use `--max-workers 2`.
+
+T10.3 plan (done, 2026-12-13):
 
 - T10.3a, native and application: a stateless preview in two native steps. `preparePreview(inputPath, corners, outputPath, maxEdge)` decodes the original one time, crops and turns it, makes it smaller (long edge 1280) and writes the unfiltered page to the work folder. `previewFilter(basePath, outputPath, filter, intensity)` decodes that small page, applies the filter and writes a JPEG; each slider move uses only this step. Use cases: open, render and close a preview for a page of the batch; `filterBatch` (the filter and the intensity for all pages, Q26, one page at a time in the batch queue); a new page of a batch gets the filter of the batch, which is the filter of its first page (Q27); a retake keeps its filter (Q25). Known difference: `enhance` uses blocks of 64 px, thus the preview at 1280 px can look a little different from the full page.
 - T10.3b, UI: "Filter" in the review action row, `TagGroup` for the 7 filters, `Slider` (hidden for Original) with increment and decrement actions for the screen reader, the preview of T10.3a while the slider moves (500 ms limit), `filterBatch` on release; native build and device check on the MacBook (the 500 ms figure, VoiceOver and TalkBack values of the slider).
