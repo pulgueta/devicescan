@@ -55,11 +55,11 @@ Oxlint enforces the rules for `domain` and `application` with `no-restricted-imp
 
 ## Composition root
 
-`apps/mobile/src/composition-root.ts` is the one place that selects the adapters. It exports one function for each use case that a screen needs. There is no dependency injection framework. The library adapters are the SQLite adapters on the encrypted database `library.db`. The routes are still in-memory sample data: `export/infrastructure/sample-routes.ts`. To connect a different adapter, write an adapter for the port and change only this file.
+`apps/mobile/src/composition-root.ts` is the one place that selects the adapters. It exports one function for each use case that a screen needs. There is no dependency injection framework. The library and route adapters use the encrypted SQLite database `library.db`. To connect a different adapter, write an adapter for the port and change only this file.
 
 At the app start, the root layout calls `startApp()` through `shared/ui/use-app-start.ts`. It runs these steps one time, in this order, before the first write:
 
-1. Clean-up: `PageFiles.removeTemporaryFiles()`, then the work folder and the `ImagePicker` folder are emptied, then the temporary photo files of the camera are removed. Refer to [Photo import](#photo-import) and [Camera capture](#camera-capture).
+1. Clean-up: The app removes temporary page files. It empties the work folder, `cache/export` and the `ImagePicker` folder. Then it removes the temporary photos of the camera. Refer to [Photo import](#photo-import) and [Camera capture](#camera-capture).
 2. Backup exclusion: the database folder and the page folder are made and excluded from the system backup. Refer to [System backup](#system-backup).
 3. The encrypted database opens and `migrate()` runs.
 
@@ -75,7 +75,7 @@ The development screen `devicescan://dev/storage-check` proves the encryption, F
 
 ## Storage schema
 
-`shared/infrastructure/migrations.ts` holds the schema of the app database as a list of migrations. Schema version 2 has these tables (version 2 added `documents.is_draft` and `pages.source`):
+`shared/infrastructure/migrations.ts` holds the schema of the app database as a list of migrations. Version 3 adds two fixed routes: `share-sheet` (kind `share`) and `folder` (kind `folder`). Both have an empty host. The tables are:
 
 | Table             | Contents                                                                                                                                                                                                                            |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -90,7 +90,7 @@ Times are integers in milliseconds, UTC. A list of names, for example the filter
 Foreign keys:
 
 - The delete of a document deletes its pages and its events (`ON DELETE CASCADE`).
-- A route that a document holds in `route_id` cannot be deleted (`ON DELETE RESTRICT`). A `NULL` route would show "Phone only" for a document that left the phone.
+- A route that a document holds in `route_id` cannot be deleted (`ON DELETE RESTRICT`). A `NULL` route would show "Phone only" for a document with an export.
 - A partial unique index (`documents_one_draft`) permits at most one row with `is_draft = 1`: the open batch. Refer to [Batch and review](#batch-and-review).
 - Two triggers refuse an update or a delete of an event. Only the cascade delete of its document removes an event. `INSERT OR REPLACE` deletes the old row without the delete trigger, unless `PRAGMA recursive_triggers` is on. Thus `migrate()` turns it on.
 
@@ -116,6 +116,7 @@ Adapters:
 
 - `shared/application/sql-database.ts` is the type of the connection that the adapters use. The `expo-sqlite` database matches it.
 - `library/infrastructure/sqlite-library.ts` implements the ports `DocumentRepository`, `DocumentStore`, `DraftStore`, `DocumentEventLog` and `EventRecorder`. `list()` and `findById()` read only rows with `is_draft = 0`.
+- `export/infrastructure/sqlite-routes.ts` implements `RouteRepository`. It reads the names for the Library tags from `routes`. A new scan has no default route in M1.
 - `shared/infrastructure/sqlite-settings.ts` implements the port `SettingStore` (`shared/application/settings.ts`) on the table `settings`.
 - The tests run the adapters on an in-memory `bun:sqlite` database from `shared/test-support/bun-sql-database.ts`. Only tests import this file.
 - The composition root uses these adapters. A document row also gives the image file of its first page (`first_page_file`), so that the Library can show its thumbnail.
@@ -323,7 +324,9 @@ The app does not depend on this package, thus Metro never bundles the photos. Th
 
 ## Document event log
 
-Each document has an append-only log of typed events: `captured`, `processed`, `encrypted` and `exported`. The types are in `library/domain/document-event.ts`. Only an `exported` event sends a document out of the phone.
+Each document has an append-only log of typed events: `captured`, `processed`, `encrypted` and `exported`. The types are in `library/domain/document-event.ts`. An `exported` event records a handoff. It does not prove that the scan left the phone.
+
+Call `recordShare` after the share sheet closes. Call `recordSave` only after the app writes all the files. A failure or a cancelled folder selection writes no event. The log keeps no folder name or address.
 
 The routing slip on the Document screen reads only this log. `library/domain/routing-slip.ts` sorts the events by time and makes one step for each event. `library/application/document-detail.ts` makes the text of each step.
 
