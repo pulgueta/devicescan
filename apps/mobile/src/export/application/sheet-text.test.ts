@@ -7,6 +7,8 @@ import {
   fieldsFrom,
   pageSizesFor,
   resultLines,
+  shareHint,
+  savedMessage,
   sizeText,
 } from "./sheet-text";
 
@@ -99,4 +101,18 @@ test("show the file name for one file and the total size for more files", () => 
     title: "The 2 files are ready.",
     detail: "1.0 MB in total",
   });
+});
+
+test("only more than one image prevents a share", () => {
+  expect(shareHint("pdf", 1)).toBeNull();
+  expect(shareHint("pdf", 10)).toBeNull();
+  for (const format of ["jpeg", "png"] as const) {
+    expect(shareHint(format, 1)).toBeNull();
+    expect(shareHint(format, 2)).toBe("To share more than one image, save them to a folder.");
+  }
+});
+
+test("announce the number of saved files in the correct form", () => {
+  expect(savedMessage(1)).toBe("The file is saved.");
+  expect(savedMessage(2)).toBe("The files are saved.");
 });

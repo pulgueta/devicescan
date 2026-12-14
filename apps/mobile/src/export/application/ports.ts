@@ -15,3 +15,26 @@ export type ExportFolder = {
   /** Move a plain JPEG from the work folder without a new encode. */
   moveIn(path: string, name: string): Promise<void>;
 };
+
+export type ExportMimeType = "application/pdf" | "image/jpeg" | "image/png";
+
+export type ShareSheet = {
+  /** The sheet closed. The result does not tell if the person sent the file. */
+  share(path: string, mimeType: ExportMimeType): Promise<void>;
+};
+
+export type FolderPicker = {
+  /** Give null only if the system reports a cancelled selection. */
+  pick(initialUri: string | null): Promise<string | null>;
+};
+
+export type FolderFiles = {
+  /** Make a new file. Give its final name for removal if a later copy fails. */
+  save(
+    folderUri: string,
+    sourcePath: string,
+    name: string,
+    mimeType: ExportMimeType,
+  ): Promise<string>;
+  remove(folderUri: string, name: string): Promise<void>;
+};

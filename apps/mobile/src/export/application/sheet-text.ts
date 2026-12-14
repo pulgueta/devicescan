@@ -88,3 +88,19 @@ export function resultLines(result: ExportResult, target: string) {
     detail: `${sizeText(totalBytes)} in total`,
   };
 }
+
+export function shareHint(format: ExportFormat, pageCount: number) {
+  return format !== "pdf" && pageCount > 1
+    ? "To share more than one image, save them to a folder."
+    : null;
+}
+
+export function savedMessage(count: number) {
+  return count === 1 ? "The file is saved." : "The files are saved.";
+}
+
+export const FAILURES = {
+  export: { title: "The export did not work", detail: "No file was made. Try again." },
+  share: { title: "The share sheet did not open", detail: "No file was shared. Try again." },
+  save: { title: "The files were not saved", detail: "No file was saved. Try again." },
+};

@@ -51,6 +51,10 @@ const pathOf = (parts: unknown[]) =>
 const moves = { fail: false };
 
 class FakeDirectory {
+  static async pickDirectoryAsync(initial?: string) {
+    if (initial === "missing") throw new Error("No picker");
+    throw Object.assign(new Error("Cancel"), { code: initial });
+  }
   readonly uri: string;
   constructor(...parts: unknown[]) {
     this.uri = pathOf(parts);
@@ -83,7 +87,19 @@ class FakeDirectory {
 }
 
 class FakeFile {
-  readonly uri: string;
+  uri: string;
+  rename(name: string) {
+    this.uri = this.uri.slice(0, this.uri.lastIndexOf("/") + 1) + name;
+  }
+  async move(folder: FakeDirectory, options: { overwrite: boolean }) {
+    const target = folder.uri + "/" + this.name;
+    if (!options.overwrite && disk.has(target)) {
+      throw Object.assign(new Error("File exists"), { code: "ERR_DESTINATION_ALREADY_EXISTS" });
+    }
+    // The provider can change the name after the check.
+    this.uri = target.replace(" (2).pdf", " (2) (1).pdf");
+    disk.set(this.uri, bytesOf("new"));
+  }
   constructor(...parts: unknown[]) {
     this.uri = pathOf(parts);
   }
@@ -174,6 +190,10 @@ void mock.module("image-pipeline", () => ({
         ...detect,
       };
     },
+    writePdf: async (_pages: unknown, _title: string, output: string) => {
+      disk.set(output, bytesOf("pdf"));
+      return 3;
+    },
     resize: async (_input: string, output: string) => {
       disk.set(output, bytesOf("thumbnail"));
       return { width: 400, height: 300, totalMs: 1 };
@@ -225,6 +245,14 @@ void mock.module("image-pipeline", () => ({
   }),
 }));
 const picked = { canceled: false, assets: [{ uri: "cache/ImagePicker/photo.jpg" }] };
+const shares: { uri: string; mimeType: string; UTI: string }[] = [];
+void mock.module("expo-sharing", () => ({
+  shareAsync: async (uri: string, options: { mimeType: string; UTI: string }) => {
+    // A read that uses the edit queue must finish while the sheet is open.
+    await getBatch();
+    shares.push({ uri, ...options });
+  },
+}));
 void mock.module("expo-image-picker", () => ({
   UIImagePickerPreferredAssetRepresentationMode: { Compatible: "compatible" },
   launchImageLibraryAsync: async () => {
@@ -291,6 +319,7 @@ const {
   saveCurrentBatch,
   setAutoCaptureSetting,
   setCaptureModeSetting,
+  shareDocument,
   startApp,
   takePhotoWithCamera,
 } = await import("./composition-root");
@@ -1079,3 +1108,54 @@ async function capturedPayloads(documentId: string) {
   );
   return rows.map((row): unknown => JSON.parse(row.payload_json));
 }
+
+test("release the edit queue while the share sheet is open", async () => {
+  const { documentId } = await batchOf(1);
+  await saveCurrentBatch(documentId);
+  const result = await shareDocument(
+    documentId,
+    {
+      format: "pdf",
+      pageSize: "fit",
+      size: { kind: "quality", quality: "high" },
+    },
+    { isOpen: () => true },
+  );
+  expect(result.kind).toBe("shared");
+  expect(shares).toEqual([
+    {
+      uri: expect.stringMatching(/^file:\/+(?:cache\/export\/).+\.pdf$/),
+      mimeType: "application/pdf",
+      UTI: "com.adobe.pdf",
+    },
+  ]);
+  expect(new FakeDirectory("cache/export").exists).toBe(false);
+  expect((await getDocument(documentId))?.pages).toHaveLength(1);
+});
+
+const { folderFiles, folderPicker } = await import("./export/infrastructure/share-save");
+
+test("only the two picker cancel codes give no folder", async () => {
+  expect(await folderPicker.pick("ERR_PICKER_CANCELLED")).toBeNull();
+  expect(await folderPicker.pick("ERR_FILE_PICKING_CANCELLED")).toBeNull();
+  expect(await folderPicker.pick("missing").catch(String)).toContain("No picker");
+});
+
+test("keep the old file and remove only the file that the provider made", async () => {
+  const folder = "content://tree";
+  const old = folder + "/Scan.pdf";
+  const added = folder + "/Scan (2) (1).pdf";
+  disk.set(old, bytesOf("old"));
+  try {
+    const files = folderFiles();
+    const name = await files.save(folder, "/cache/Scan.pdf", "Scan.pdf", "application/pdf");
+    expect(name).toBe("Scan (2) (1).pdf");
+    expect(disk.has(added)).toBe(true);
+    await files.remove(folder, name);
+    expect(disk.has(added)).toBe(false);
+    expect(disk.get(old)).toEqual(bytesOf("old"));
+  } finally {
+    disk.delete(old);
+    disk.delete(added);
+  }
+});

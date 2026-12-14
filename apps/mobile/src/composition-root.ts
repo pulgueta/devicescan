@@ -45,8 +45,13 @@ import {
 import { getScanDestinationLine } from "@/export/application/destination-line";
 import { exportDocument as runExport } from "@/export/application/document-files";
 import { recordSave as logSave, recordShare as logShare } from "@/export/application/record-export";
+import {
+  saveDocument as saveFiles,
+  shareDocument as shareFile,
+} from "@/export/application/share-save";
 import type { ExportChoices } from "@/export/domain/options";
 import { exportFolder } from "@/export/infrastructure/export-folder";
+import { folderFiles, folderPicker, shareSheet } from "@/export/infrastructure/share-save";
 import { sqliteRouteRepository } from "@/export/infrastructure/sqlite-routes";
 import { removePipelineCheckFiles, runPipelineCheck } from "@/imaging/application/pipeline-check";
 import { cacheFiles } from "@/imaging/infrastructure/cache-files";
@@ -313,6 +318,50 @@ export function exportDocument(documentId: string, choices: ExportChoices) {
   return inBatchOrder(async () =>
     runExport({ ...(await pageEditDeps()), exportFolder }, documentId, choices),
   );
+}
+
+// Only the export needs the edit queue. Do not block edits while a system sheet is open.
+// Keep the one export folder for this job until it is empty, even after an Android swipe.
+const inExportOrder = batchQueue();
+
+type ExportScreen = {
+  isOpen: () => boolean;
+  onExportEnd?(duration: number, madeFiles: boolean): void;
+};
+
+function exportJob(screen: ExportScreen) {
+  return {
+    exportFolder,
+    isOpen: screen.isOpen,
+    exportDocument: async (id: string, choices: ExportChoices) => {
+      const start = performance.now();
+      let madeFiles = false;
+      try {
+        const result = await exportDocument(id, choices);
+        madeFiles = result.kind === "done";
+        return result;
+      } finally {
+        screen.onExportEnd?.(performance.now() - start, madeFiles);
+      }
+    },
+  };
+}
+
+export function shareDocument(id: string, choices: ExportChoices, screen: ExportScreen) {
+  return inExportOrder(() =>
+    shareFile({ ...exportJob(screen), shareSheet, recordShare }, id, choices),
+  );
+}
+
+export function saveDocument(id: string, choices: ExportChoices, screen: ExportScreen) {
+  return inExportOrder(async () => {
+    const { settings } = await libraryOnce();
+    return saveFiles(
+      { ...exportJob(screen), settings, folderPicker, folderFiles: folderFiles(), recordSave },
+      id,
+      choices,
+    );
+  });
 }
 
 export async function recordShare(documentId: string) {

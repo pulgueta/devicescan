@@ -1,4 +1,4 @@
-import { Stack, usePreventRemove } from "expo-router";
+import { Stack, usePreventRemove, useRouter } from "expo-router";
 import { Alert } from "heroui-native/alert";
 import { Button } from "heroui-native/button";
 import { Description } from "heroui-native/description";
@@ -14,9 +14,16 @@ import { useEffect, useRef, useState } from "react";
 import type { ComponentRef } from "react";
 import { AccessibilityInfo, BackHandler, Keyboard, ScrollView, View } from "react-native";
 
-import { exportDocument, readExportChoices, writeExportChoices } from "@/composition-root";
+import {
+  getDocument,
+  readExportChoices,
+  saveDocument,
+  shareDocument,
+  writeExportChoices,
+} from "@/composition-root";
 
 import {
+  FAILURES,
   FORMATS,
   SIZES,
   choicesForFiles,
@@ -24,6 +31,8 @@ import {
   fieldsFrom,
   pageSizesFor,
   resultLines,
+  savedMessage,
+  shareHint,
 } from "../application/sheet-text";
 import type { SheetFields } from "../application/sheet-text";
 
@@ -66,16 +75,16 @@ function ChoiceGroup<T extends string>({
   );
 }
 
-type Feedback = { done: boolean; title: string; detail: string };
-const FAILED = {
-  done: false,
-  title: "The export did not work",
-  detail: "No file was made. Try again.",
-};
+type Feedback = { title: string; detail: string };
+type Action = "share" | "save";
 
 export function ExportSheet({ id }: { id: string }) {
+  const router = useRouter();
   const [fields, setFields] = useState<SheetFields>();
-  const [running, setRunning] = useState(false);
+  const [pageCount, setPageCount] = useState(0);
+  const [action, setAction] = useState<Action | null>(null);
+  const running = action !== null;
+  const mounted = useRef(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [ms, setMs] = useState<number>();
   const busy = useRef(false);
@@ -84,7 +93,7 @@ export function ExportSheet({ id }: { id: string }) {
   // The Android form sheet can always close with a swipe (react-native-screens makes it hideable). A
   // prevented removal there leaves the native stack and the JS state different. Thus only iOS
   // prevents it; on Android a swipe closes the sheet and the export ends in the edit queue.
-  usePreventRemove(running && process.env.EXPO_OS !== "android");
+  const allowRemoval = usePreventRemove(running && process.env.EXPO_OS === "ios");
 
   // On Android, Back closes a form sheet also when the screen prevents its removal.
   useEffect(() => {
@@ -94,9 +103,30 @@ export function ExportSheet({ id }: { id: string }) {
   }, [running]);
 
   useEffect(() => {
-    void readExportChoices().then((saved) => setFields(fieldsFrom(saved)));
-  }, []);
+    mounted.current = true;
+    let active = true;
+    async function load() {
+      try {
+        const [saved, document] = await Promise.all([readExportChoices(), getDocument(id)]);
+        if (!active) return;
+        if (!document) {
+          setFeedback(FAILURES.export);
+          return;
+        }
+        setPageCount(document.pages.length);
+        setFields(fieldsFrom(saved));
+      } catch {
+        if (active) setFeedback(FAILURES.export);
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+      mounted.current = false;
+    };
+  }, [id]);
 
+  const hint = fields ? shareHint(fields.format, pageCount) : null;
   const choices = fields ? choicesFrom(fields) : null;
   const pageSizes = fields && pageSizesFor(fields.format);
 
@@ -109,34 +139,47 @@ export function ExportSheet({ id }: { id: string }) {
 
   const report = (message: Feedback) => {
     setFeedback(message);
-    if (message.done) {
-      AccessibilityInfo.announceForAccessibilityWithOptions(message.title, { queue: true });
-    } else if (process.env.EXPO_OS === "ios") {
+    if (process.env.EXPO_OS === "ios") {
       AccessibilityInfo.announceForAccessibility(`${message.title}. ${message.detail}`);
     }
   };
 
-  const run = async () => {
+  const run = async (next: Action) => {
     // A second press can come before the button is disabled.
-    if (!fields || !choices || busy.current) return;
+    if (!fields || !choices || busy.current || (next === "share" && hint)) return;
     busy.current = true;
     Keyboard.dismiss();
-    setRunning(true);
+    setAction(next);
     setFeedback(null);
     setMs(undefined);
+    let failure: Feedback = FAILURES.export;
     try {
       await writeExportChoices(choices);
-      const fileChoices = choicesForFiles(choices);
-      const start = __DEV__ ? performance.now() : 0;
-      const result = await exportDocument(id, fileChoices).finally(() => {
-        if (__DEV__) setMs(Math.round(performance.now() - start));
+      const send = next === "share" ? shareDocument : saveDocument;
+      const result = await send(id, choicesForFiles(choices), {
+        isOpen: () => mounted.current,
+        onExportEnd: (duration, madeFiles) => {
+          if (madeFiles) failure = FAILURES[next];
+          if (__DEV__ && mounted.current) setMs(Math.round(duration));
+        },
       });
-      report({ done: result.kind === "done", ...resultLines(result, fields.target) });
+      if (!mounted.current || result.kind === "cancelled") return;
+      if (result.kind === "too-large") {
+        report(resultLines(result, fields.target));
+        return;
+      }
+      if (result.kind === "saved") {
+        AccessibilityInfo.announceForAccessibilityWithOptions(savedMessage(result.count), {
+          queue: true,
+        });
+      }
+      allowRemoval();
+      router.back();
     } catch {
-      report(FAILED);
+      if (mounted.current) report(failure);
     } finally {
       busy.current = false;
-      setRunning(false);
+      if (mounted.current) setAction(null);
     }
   };
 
@@ -151,7 +194,6 @@ export function ExportSheet({ id }: { id: string }) {
         if (feedback) scroll.current?.scrollToEnd({ animated: false });
       }}
     >
-      {/* No swipe closes the sheet while an export runs. */}
       <Stack.Screen options={{ gestureEnabled: !running }} />
       {/* The native stack shows the grabber only on iOS. */}
       {process.env.EXPO_OS === "android" ? (
@@ -206,32 +248,37 @@ export function ExportSheet({ id }: { id: string }) {
               <FieldError>Type a number from 0.1 to 100.</FieldError>
             </TextField>
           ) : null}
-          <Button isDisabled={running || !choices} onPress={() => void run()}>
-            {running ? <Spinner size="sm" color={onAccent} /> : null}
-            <Button.Label>Export</Button.Label>
+          {hint ? <Description>{hint}</Description> : null}
+          <Button
+            isDisabled={running || !choices || hint !== null}
+            onPress={() => void run("share")}
+          >
+            {action === "share" ? <Spinner size="sm" color={onAccent} /> : null}
+            <Button.Label>Share</Button.Label>
+          </Button>
+          <Button
+            variant="secondary"
+            isDisabled={running || !choices}
+            onPress={() => void run("save")}
+          >
+            {action === "save" ? <Spinner size="sm" /> : null}
+            <Button.Label>Save to folder</Button.Label>
           </Button>
         </>
-      ) : (
+      ) : feedback ? null : (
         <Spinner />
       )}
-      {feedback?.done ? (
-        <View className="gap-1">
-          <Typography weight="bold">{feedback.title}</Typography>
-          <Typography>{feedback.detail}</Typography>
-        </View>
-      ) : (
-        <View accessibilityLiveRegion="polite">
-          {feedback ? (
-            <Alert status="danger">
-              <Alert.Indicator />
-              <Alert.Content>
-                <Alert.Title>{feedback.title}</Alert.Title>
-                <Alert.Description>{feedback.detail}</Alert.Description>
-              </Alert.Content>
-            </Alert>
-          ) : null}
-        </View>
-      )}
+      <View accessibilityLiveRegion="polite">
+        {feedback ? (
+          <Alert status="danger">
+            <Alert.Indicator />
+            <Alert.Content>
+              <Alert.Title>{feedback.title}</Alert.Title>
+              <Alert.Description>{feedback.detail}</Alert.Description>
+            </Alert.Content>
+          </Alert>
+        ) : null}
+      </View>
       {__DEV__ && ms !== undefined ? (
         <Typography className="text-xs text-muted">{`Export: ${ms} ms`}</Typography>
       ) : null}
