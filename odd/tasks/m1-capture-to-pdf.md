@@ -83,6 +83,7 @@ The parent asks one question at a time. The numbers continue from M0.
 | Q25 | Does a retake keep the filter and intensity of the old page? | T10 | Yes. The new photo keeps the filter and the intensity; the crop and the turn reset, because they belong to the old photo. Answered 2026-12-13. |
 | Q26 | Does a filter change in the review screen apply to one page or to all pages? | T10.3 | All pages: the filter and the intensity apply to all pages of the open batch. Answered 2026-12-13. |
 | Q27 | Which filter does a page get that is added to a batch after a filter change? | T10.3 | The filter and the intensity of the batch. All pages of a batch look the same. A new batch starts at Auto, 100 %. Answered 2026-12-13. |
+| Q28 | When the user changes the filter of a saved document, what changes? | T10b | All pages, as in the batch: the filter and the intensity apply to all pages of the document. Crop stays for one page. Answered 2026-12-13. |
 
 ## Tasks
 
@@ -805,6 +806,17 @@ Earlier pending list (done): the preview time against 500 ms, Apply, Cancel and 
 
 Points to check later (T10.3 device check and the test set): the Faded text background can become light grey because paper pixels under the local paper estimate are no longer white (levels up to 1.0); the Auto limits; the Whiteboard limit 200.
 
+### T10b.1 done (saved-page storage and use cases)
+
+Route: delegated (one Codex writer, 14 files). The parent read `document-page.ts` and `replaceDocumentPage`.
+
+- `DocumentStore.replaceDocumentPage(documentId, page)`: one transaction, guard `is_draft = 0`, the page columns without `source`, `position` kept, the old file names after the commit, no event. `pagesOf` reads only saved documents.
+- `renderPage(deps, page, write)` in `render-page.ts` is the one render core; the draft and the saved store give their own write.
+- `capture/application/document-page.ts`: `documentPageWithOriginal`, `openDocumentCrop`, `cropDocumentPage`, `openDocumentFilterPreview`, `filterDocument` (Q28: all pages, page by page, stops at the first failure). They share `prepareCrop`, `checkCrop`, `prepareFilterPreview`, `checkFilter` and `filterPages` with the batch use cases.
+- `getDocumentDetail` gives all pages in order. The composition root runs the new edits in the one edit queue.
+
+Evidence (Pi): RED (3 SQLite tests, the missing use cases, the missing page list); GREEN 13 new tests. `bun run test`: 713 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. `expo export` Android and iOS: exit 0.
+
 ## Work location (since 2026-12-13)
 
 Owner order of 2026-12-13: the code lives on the Raspberry Pi (T3 environment "mcqueen"); the work thread there uses Opus 5.5 at high effort. The MacBook is only for the iOS Simulator and the Android Emulator. The branch `feat/m1-capture-to-pdf` is on `origin` (the owner selected GitHub as the transfer path between the two machines). `main` does not change, and no pull request is opened without an order. A native build for the simulators uses a temporary copy of the code on the MacBook, deleted after the build.
@@ -848,7 +860,14 @@ Machine facts for later tasks:
 
 ## Next step
 
-T10 is done. Next: T10b (crop and filter for a page of a saved document, F35): a storage port that replaces a page of a saved document, a page selection on the document screen (today it shows only the first page), and the "Crop" and "Filter" buttons there. Owner points to settle when they block: the filter rule for a saved document (all pages, as Q26, or one page); a delete action for a document (no M1 task has one).
+T10 is done. Next: T10b (crop and filter for a page of a saved document, F35). The filter applies to all pages of the document (Q28); the crop to one page. Open owner point for later: a delete action for a document (no M1 task has one).
+
+T10b plan (parent, 2026-12-13, from a read-only map):
+
+- Facts: no port replaces a page of a saved document; `replaceDraftPage` refuses one (`is_draft = 1` guard, `sqlite-library.ts:311-317`). The thumbnail is the file `<imageFile>.thumbnail`; the Library takes the first page by SQL, thus a new page 1 needs no extra write. `DocumentStore.pagesOf` gives the pages. `useDocument` reads only on mount. `CropScreen` and `FilterPanel` are free of the batch; `useFilterPreview`, `crop-batch.tsx`, `pageWithOriginal`, `renderBatchPage`, `openFilterPreview` and `filterBatch` depend on the draft store. A page change is not an event (decision 4 of the storage proposal).
+- Decisions (technical): a new port method `replaceDocumentPage(documentId, page)` with an `is_draft = 0` guard (the draft method stays the guard of the batch); one render core with an injected store write, in `capture/application`; the filter goes page by page, one transaction each, as `filterBatch`; saved-document edits use the same edit queue as the batch; Crop and Filter of a saved document open as full-screen editors in the dark editor theme, as the crop editor of the batch.
+- T10b.1, storage and use cases: the port method and its SQLite code with tests; the generic render core; `openDocumentCrop`, `cropDocumentPage`, `openDocumentFilterPreview`, `filterDocument`; a page list for the document screen (from `pagesOf`); the composition root.
+- T10b.2, UI: page selection on the document screen and a read again on focus; "Crop" and "Filter" in the document toolbar (iOS and Android); the crop and filter routes for a saved document (reuse `CropScreen` and `FilterPanel`; `useFilterPreview` gets the open and apply functions); then the device check.
 
 Metro on the Pi: start it from a child that stays alive during the device check (a child's background processes stop some time after the child ends); use `--max-workers 2`.
 
