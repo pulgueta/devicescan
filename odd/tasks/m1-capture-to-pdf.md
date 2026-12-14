@@ -107,7 +107,7 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T10 Filters (F03, F36) with intensity for each page; render again from the original (F35). Depends on T4, T8. Route: one writer. Test first: the 10-edit quality test. Device check (500 ms).
 - [x] T10b Crop and filter for a page of a saved document (F35): a storage port that replaces a page of a saved document, a page selection on the document screen, the "Crop" and "Filter" buttons of the document screen. Depends on T9b, T10. Route: one writer. Test first: the storage rule, the use cases. Device check.
 - [x] T11 PDF writer and export (F08): sizes, quality, target size, JPEG and PNG. Depends on T4. Route: one writer. Test first. Device check (10 pages in 5 s).
-- [ ] T12 Share and save (F09): share sheet, folder picker, last folder kept, temporary folder cleanup; the `exported` event only on success; a fixed `routes` row for the share sheet in a new migration. Depends on T11, Q16. Route: one writer. Test first: the event rule. Device check (a document provider).
+- [x] T12 Share and save (F09): share sheet, folder picker, last folder kept, temporary folder cleanup; the `exported` event only on success; a fixed `routes` row for the share sheet in a new migration. Depends on T11, Q16. Route: one writer. Test first: the event rule. Device check (a document provider).
 - [ ] T13 Quality warning (F06): blur and glare measures, warning text. Depends on T4, T8. Route: one writer. Test first. Device check.
 - [ ] T14 Shadow removal (F29) with a switch for each page. Depends on T10. Route: one writer. Test first: an evenness measure on the shadow photos. Device check.
 - [ ] T15 Capture controls (F34): volume key, lens list (main lens by default, kept), automatic torch, timer. Depends on T7. Route: one writer. Test first: the lens choice. Device check (a physical phone for the volume key).
@@ -944,7 +944,7 @@ Evidence (Pi): RED (migration and schema tests 10 fail; start and scan line 2 fa
 
 Commits: `8719861 feat(export): record shares and saves on the routing slip`, `4ee6f7c docs(architecture): describe the fixed routes`, `fb33aa0 docs(odd): plan T12 and record T12.1`. Assessment: medium, `review_due` false, `under_budget`.
 
-### T12.2 code done (device check pending)
+### T12.2 done (share, save to folder and device check)
 
 Route: delegated (one Codex writer, 12 files). The parent wrote the UI text and read `share-save.ts` and the composition root part.
 
@@ -955,6 +955,37 @@ Route: delegated (one Codex writer, 12 files). The parent wrote the UI text and 
 - Sheet: "Share" and "Save to folder"; the line "To share more than one image, save them to a folder." with Share disabled; the sheet closes after a share or a save ("The file is saved." / "The files are saved." to the screen reader); the Alerts "The share sheet did not open" / "No file was shared. Try again." and "The files were not saved" / "No file was saved. Try again.".
 
 Evidence (Pi): RED focused 83 pass, 14 fail; GREEN 100 pass. `bun run test`: 794 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. No `StyleSheet`, no `TODO(copy)`. `expo export` Android and iOS: exit 0.
+
+Commits: `7af9837 chore(mobile): add expo-sharing`, `162c239 feat(export): share a document or save it to a folder`, the architecture commit, `0de7840 docs(odd): record the T12.2 code`.
+
+Native build of `0de7840` (MacBook, temporary clone, deleted after): Android exit 0 (3 min 38 s); iOS exit 0 (0 errors, 13 warnings).
+
+Device check (2026-12-14, Metro on the Pi). Documents: iOS "Scan 14 Dec 2026, 02:00" (10 different pages) and a new 1-page "Scan 14 Dec 2026, 10:33"; Android "Scan 14 Dec 2026, 02:10" (10 camera pages; all 10 page images are the same, a fact of the test data, proved in the source PDF) and a new 1-page "Scan 14 Dec 2026, 10:34".
+
+| Check | iOS | Android |
+|---|---|---|
+| "Share" (primary) and "Save to folder"; the scan line "Stays on this phone" | Pass | Pass |
+| JPEG and PNG with 10 pages: Share disabled with the line; PDF and 1-page images: Share enabled | Pass | Pass |
+| Share PDF: one file in the share sheet; the sheet closes; step "Shared through the share sheet" with the time; the Q16 closing line; tag "Phone → Share sheet"; the export folder empty | Pass (saved to Files: 4,256,758 bytes, 10 pages, opens) | Pass (no local target in the share sheet, thus closed) |
+| Share closed with no target: the event is still written (Q30 rule 5); the folder empty | Pass | Pass |
+| Save PDF to a new folder "Scans": step "Saved to a folder that you picked", the full closing line, tag "Phone → Folder", the file is there with 10 pages | Pass | Pass (252,272 bytes, opens with 10 pages) |
+| Save again: the picker opens at "Scans"; " (2).pdf"; the first file unchanged | Pass | Pass (Android asks "Allow" for the folder at each pick) |
+| Save JPEG Small: 10 files "- 1.jpg" to "- 10.jpg"; again: " (2)" names; the export folder holds the files only while the picker is open | Pass | Pass |
+| Picker cancel: the sheet stays, no message, no step, the folder empty | Pass | Pass (Back goes up one folder first) |
+| After an app restart the picker opens at the last folder | Pass | Pass |
+| Screen reader announcement after a save | Not run (the tool cannot see it) | Not run |
+| Layout | Pass | FAIL: with the document screen at the top, the sheet opened short and cut the buttons; it did not grow |
+| Nextcloud as a document provider | Not run (no Nextcloud app; no store install) | Not run |
+
+No LogBox, no red screen. The test saved files were deleted on both devices.
+
+Fix (parent, inline): on Android the export sheet uses a fixed detent of 90 % (`_layout.tsx`); iOS keeps `fitToContents`. Cause: the Android sheet keeps the height of its first content (before the choices load).
+
+Recheck (MacBook, through Metro): at 90 % all controls and both buttons showed with no scroll (5 opens at the top, PDF, JPEG, Target size, the 1-page document; Back and swipe close the sheet; iOS still fits), but 44 to 51 % of the sheet was empty for short content. The tallest content (PDF with a target size) used about 64 % of the screen, thus the parent set 70 %. Recheck at 70 % (Pixel 10 Pro emulator, the sheet is 1,889 px high): both buttons show with no scroll in all states; empty space 9.2 % (PDF with Target size), 11.7 % (JPEG with Target size), 28.2 % (PDF Medium), 30.8 % (JPEG Small, 10 pages), 36.5 % (JPEG Small, 1 page); Back and swipe close the sheet; no LogBox. Smaller screens or a larger font scroll inside the sheet (not checked on a device).
+
+Facts that are not defects: the `Export: <n> ms` line shows only with `__DEV__`; the export choices are kept only after an export (they are written when the person exports).
+
+Points for T18: Nextcloud (or another network document provider) on a physical phone; the TalkBack and VoiceOver announcements after a save.
 
 ## Work location (since 2026-12-13)
 
@@ -999,7 +1030,9 @@ Machine facts for later tasks:
 
 ## Next step
 
-T11 is done (2026-12-14). Next: T12 (share and save, F09): the share sheet and the folder picker from the export sheet, the last folder kept, the clean-up of the export folder after the share sheet and at each start, the `exported` event only on success, and a fixed `routes` row for the share sheet in a new migration. Open owner point for later: a delete action for a document (no M1 task has one).
+T12 is done (2026-12-14). Next: T13 (quality warning, F06: blur and glare measures, the warning text). Open owner point for later: a delete action for a document (no M1 task has one).
+
+T11 is done (2026-12-14). T12 history (share and save, F09): the share sheet and the folder picker from the export sheet, the last folder kept, the clean-up of the export folder after the share sheet and at each start, the `exported` event only on success, and a fixed `routes` row for the share sheet in a new migration. Open owner point for later: a delete action for a document (no M1 task has one).
 
 T12 plan (parent, 2026-12-14, from a read-only map; rules Q30):
 
