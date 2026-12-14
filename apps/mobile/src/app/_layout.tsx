@@ -31,6 +31,15 @@ export default function RootLayout() {
           options={{ headerShown: false, statusBarStyle: "light" }}
         />
         <Stack.Screen
+          name="document/export"
+          options={{
+            presentation: "formSheet",
+            sheetAllowedDetents: "fitToContents",
+            sheetGrabberVisible: true,
+            headerShown: false,
+          }}
+        />
+        <Stack.Screen
           name="scan"
           options={{ presentation: "fullScreenModal", headerShown: false, statusBarStyle: "light" }}
         />

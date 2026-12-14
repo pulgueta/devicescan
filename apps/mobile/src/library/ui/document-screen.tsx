@@ -194,6 +194,7 @@ export function DocumentScreen({ id }: { id: string }) {
         <RoutingSlip steps={document.steps} closingLine={document.closingLine} />
       </ScrollView>
       <DocumentToolbar
+        onShare={() => router.push({ pathname: "./export", params: { id } })}
         onCrop={
           canCrop && pageId
             ? () => router.push({ pathname: "./crop", params: { id, pageId } })

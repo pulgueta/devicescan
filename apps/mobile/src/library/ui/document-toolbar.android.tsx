@@ -11,7 +11,7 @@ import { View } from "react-native";
 
 import type { DocumentToolbarProps } from "./document-toolbar";
 
-export function DocumentToolbar({ onCrop, onFilter }: DocumentToolbarProps) {
+export function DocumentToolbar({ onShare, onCrop, onFilter }: DocumentToolbarProps) {
   const [container, onContainer, primary, onPrimary, muted] = useThemeColor([
     "surface-secondary",
     "foreground",
@@ -54,7 +54,7 @@ export function DocumentToolbar({ onCrop, onFilter }: DocumentToolbarProps) {
             <IconButton>
               <Icon source={TextFields} tint={onContainer} contentDescription="Text" />
             </IconButton>
-            <HorizontalFloatingToolbar.FloatingActionButton>
+            <HorizontalFloatingToolbar.FloatingActionButton onPress={onShare}>
               <Icon source={Share} contentDescription="Share" />
             </HorizontalFloatingToolbar.FloatingActionButton>
           </HorizontalFloatingToolbar>

@@ -1,16 +1,21 @@
 import { Stack } from "expo-router";
 
 export type DocumentToolbarProps = {
+  onShare: () => void;
   onCrop: (() => void) | undefined;
   onFilter: (() => void) | undefined;
 };
 
 // The Android file has the Material Design 3 bars.
-export function DocumentToolbar({ onCrop, onFilter }: DocumentToolbarProps) {
+export function DocumentToolbar({ onShare, onCrop, onFilter }: DocumentToolbarProps) {
   return (
     <>
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon="square.and.arrow.up" accessibilityLabel="Share" />
+        <Stack.Toolbar.Button
+          icon="square.and.arrow.up"
+          accessibilityLabel="Share"
+          onPress={onShare}
+        />
       </Stack.Toolbar>
       <Stack.Toolbar>
         <Stack.Toolbar.Button
