@@ -26,7 +26,7 @@ import { useThumbnail } from "@/library/ui/document-row";
 import { ThemedSymbol } from "@/shared/ui/themed-symbol";
 
 import type { Batch, BatchPage } from "../application/batch";
-import { dropIndex, slotAfterMove, tileLabel } from "../application/review-state";
+import { dropIndex, qualityMessage, slotAfterMove, tileLabel } from "../application/review-state";
 
 /**
  * The open batch. It is read each time the screen gets the focus, because the other scan screen can
@@ -112,16 +112,13 @@ function PageTile({
       ) : (
         <Image source={{ uri }} accessible={false} resizeMode="contain" className={tileBox} />
       )}
-      {page.noOutlineFound ? <NoOutlineMark /> : null}
+      {page.noOutlineFound || qualityMessage(page) ? <WarningMark /> : null}
     </PressableFeedback>
   );
 }
 
-/**
- * The mark of a page with no outline that the detector found (Q20): a round marker badge with an
- * exclamation mark in the top-right corner of the thumbnail. The label of the tile says it.
- */
-function NoOutlineMark() {
+/** One mark for missing edges or a quality warning. The tile label gives the reason. */
+function WarningMark() {
   return (
     <View
       className="absolute top-1 right-1 size-5 items-center justify-center rounded-full border-2 border-camera bg-marker"

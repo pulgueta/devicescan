@@ -17,6 +17,7 @@ import { inQueue, inTransaction } from "./sql-transaction";
  *   this column in one transaction. A route that a document holds cannot be deleted.
  * - `documents.is_draft` is 1 for the open batch of the scan screen (version 2). At most one draft
  *   exists (a partial unique index). A draft has no events, and the Library does not show it.
+ *   `pages.quality` holds the warning or the decision to keep a draft page. NULL means no warning.
  *   `pages.source` is "camera" or "import" for a page of a batch, and NULL for an older page.
  */
 export const MIGRATIONS: readonly string[] = [
@@ -91,6 +92,9 @@ export const MIGRATIONS: readonly string[] = [
   INSERT INTO routes (id, kind, short_name, full_name, host) VALUES
     ('share-sheet', 'share', 'Share sheet', 'share sheet', ''),
     ('folder', 'folder', 'Folder', 'folder', '');
+  `,
+  `
+  ALTER TABLE pages ADD COLUMN quality TEXT;
   `,
 ];
 

@@ -35,8 +35,14 @@ export type DocumentStore = {
   replaceDocumentPage(documentId: string, page: Page): Promise<DraftPageFiles>;
 };
 
+/** A warning for a photo, or the decision to keep that photo (Q31). */
+export type PageQuality = "blur" | "glare" | "both" | "kept";
+
+/** Only a draft page can have a quality warning. No value means no warning. */
+export type DraftPageData = Page & { quality?: PageQuality };
+
 /** A page of the open batch, and where it came from. */
-export type DraftPage = Page & { source: CaptureSource };
+export type DraftPage = DraftPageData & { source: CaptureSource };
 
 /**
  * The open batch of the scan screen: a draft document. Its pages are stored as soon as they are
@@ -53,9 +59,9 @@ export type DraftStore = {
   /** Gives the draft with its pages in their order, or `null` when no batch is open. */
   findDraft(): Promise<Draft | null>;
   /** Writes a new draft and its first page in one transaction. Fails when a draft exists. */
-  createDraft(document: NewDocument, page: Page, source: CaptureSource): Promise<void>;
+  createDraft(document: NewDocument, page: DraftPageData, source: CaptureSource): Promise<void>;
   /** Adds a page after the last page of the draft. Fails when the document is not the draft. */
-  addDraftPage(documentId: string, page: Page, source: CaptureSource): Promise<void>;
+  addDraftPage(documentId: string, page: DraftPageData, source: CaptureSource): Promise<void>;
   /**
    * Makes the draft a saved document, in one transaction: reads the draft and its pages, clears the
    * draft flag and appends the events that `eventsFor` makes from that draft. Thus the events
@@ -78,7 +84,11 @@ export type DraftStore = {
    * the old files that the new page does not use, after this. Fails when the document is not the
    * draft or the page is not in it.
    */
-  replaceDraftPage(documentId: string, page: Page, source: CaptureSource): Promise<DraftPageFiles>;
+  replaceDraftPage(
+    documentId: string,
+    page: DraftPageData,
+    source: CaptureSource,
+  ): Promise<DraftPageFiles>;
   /**
    * Deletes the page from the draft and numbers the other pages again with no gap, in one
    * transaction, and gives the stored file names of the deleted page. With its last page, the

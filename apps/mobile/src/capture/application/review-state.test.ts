@@ -24,6 +24,46 @@ const page = (id: string, hasOriginal = true, noOutlineFound = false): BatchPage
 const pages = [page("p1"), page("p2"), page("p3")];
 const ids = (list: readonly BatchPage[]) => list.map((item) => item.id);
 
+describe("quality warnings", () => {
+  for (const [quality, issue, action] of [
+    ["blur", "The page is not sharp.", "Hold the phone still and try again."],
+    ["glare", "Light reflects on the page.", "Move the phone or the light, then try again."],
+    [
+      "both",
+      "The page is not sharp and light reflects on it.",
+      "Hold the phone still, move away from the light, and try again.",
+    ],
+  ] as const) {
+    test(`shows ${quality} only for the selected page and permits Save`, () => {
+      const marked = { ...page("p2"), quality };
+      const batch = [page("p1"), marked];
+      const view = reviewView(batch, { selectedId: "p2", hiddenId: null });
+      expect(view.qualityWarning).toBe(`${issue} ${action}`);
+      expect(view.canSave).toBe(true);
+      expect(tileLabel(marked, 1, 2)).toBe(`Page 2 of 2. ${issue}`);
+      expect(reviewView(batch, REVIEW_AT_START).qualityWarning).toBeUndefined();
+    });
+  }
+
+  test("shows only the missing edges until the person sets the crop", () => {
+    const marked = { ...page("p1", true, true), quality: "both" } as const;
+    const view = reviewView([marked], REVIEW_AT_START);
+    expect(view.needsCrop).toBe(true);
+    expect(view.canSave).toBe(true);
+    expect(view.qualityWarning).toBeUndefined();
+    expect(tileLabel(marked, 0, 1)).toBe("Page 1 of 1. The app did not find the page edges.");
+    expect(
+      reviewView([{ ...marked, noOutlineFound: false }], REVIEW_AT_START).qualityWarning,
+    ).toBeDefined();
+  });
+
+  test("does not mark a page after Keep page", () => {
+    const kept = { ...page("p1"), quality: "kept" } as const;
+    expect(reviewView([kept], REVIEW_AT_START).qualityWarning).toBeUndefined();
+    expect(tileLabel(kept, 0, 1)).toBe("Page 1 of 1");
+  });
+});
+
 describe("reviewView", () => {
   test("shows the first page when no page is selected", () => {
     const view = reviewView(pages, REVIEW_AT_START);

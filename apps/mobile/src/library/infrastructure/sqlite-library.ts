@@ -6,9 +6,11 @@ import type {
   DocumentRepository,
   DocumentStore,
   Draft,
+  DraftPage,
   DraftPageFiles,
   DraftStore,
   EventRecorder,
+  PageQuality,
 } from "../application/ports";
 import type { DocType, Document } from "../domain/document";
 import type { CaptureSource, DocumentEvent } from "../domain/document-event";
@@ -41,7 +43,7 @@ type PageRow = {
   height: number;
 };
 
-type DraftPageRow = PageRow & { source: string | null };
+type DraftPageRow = PageRow & { source: string | null; quality: string | null };
 
 type EventRow = {
   document_id: string;
@@ -72,6 +74,7 @@ const FILTERS: Record<PageFilter, true> = {
   whiteboard: true,
   "faded-text": true,
 };
+const QUALITIES: Record<PageQuality, true> = { blur: true, glare: true, both: true, kept: true };
 const ROTATIONS: readonly Page["rotation"][] = [0, 90, 180, 270];
 
 function isNameIn<T extends string>(names: Record<T, true>, value: string): value is T {
@@ -261,7 +264,7 @@ async function readDraft(tx: SqlStatements, documentId?: string): Promise<Draft 
   );
   if (draft === null || (documentId !== undefined && draft.id !== documentId)) return null;
   const pages = await tx.getAllAsync<DraftPageRow>(
-    `SELECT ${PAGE_COLUMNS}, source FROM pages WHERE document_id = ? ORDER BY position`,
+    `SELECT ${PAGE_COLUMNS}, source, quality FROM pages WHERE document_id = ? ORDER BY position`,
     [draft.id],
   );
   return {
@@ -272,7 +275,12 @@ async function readDraft(tx: SqlStatements, documentId?: string): Promise<Draft 
       if (row.source !== null && !isCaptureSource(row.source)) {
         throw invalid("pages.source", row.source);
       }
-      return Object.assign(toPage(row), { source: row.source ?? "camera" });
+      if (row.quality !== null && !isNameIn(QUALITIES, row.quality)) {
+        throw invalid("pages.quality", row.quality);
+      }
+      const page: DraftPage = Object.assign(toPage(row), { source: row.source ?? "camera" });
+      if (row.quality !== null) page.quality = row.quality;
+      return page;
     }),
   };
 }
@@ -430,9 +438,9 @@ export function sqliteDocumentRepository(
         );
         await tx.runAsync(
           `INSERT INTO pages (id, document_id, position, image_file, original_file, filter,
-            filter_intensity, remove_shadows, crop_quad, rotation, width, height, source)
-          VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [page.id, document.id, ...pageValues(page), source],
+            filter_intensity, remove_shadows, crop_quad, rotation, width, height, source, quality)
+          VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [page.id, document.id, ...pageValues(page), source, page.quality ?? null],
         );
       }),
 
@@ -441,10 +449,10 @@ export function sqliteDocumentRepository(
         await checkIsDraft(tx, documentId);
         await tx.runAsync(
           `INSERT INTO pages (id, document_id, position, image_file, original_file, filter,
-            filter_intensity, remove_shadows, crop_quad, rotation, width, height, source)
+            filter_intensity, remove_shadows, crop_quad, rotation, width, height, source, quality)
           VALUES (?, ?, (SELECT coalesce(max(position), -1) + 1 FROM pages WHERE document_id = ?),
-            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [page.id, documentId, documentId, ...pageValues(page), source],
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [page.id, documentId, documentId, ...pageValues(page), source, page.quality ?? null],
         );
       }),
 
@@ -455,6 +463,10 @@ export function sqliteDocumentRepository(
         if (draft === null) throw new Error(`The document ${documentId} is not the open batch.`);
         const events = eventsFor(draft);
         checkEventsAreFor(documentId, events);
+        await tx.runAsync(
+          "UPDATE pages SET quality = NULL WHERE document_id = ? AND quality IS NOT NULL",
+          [documentId],
+        );
         await tx.runAsync("UPDATE documents SET is_draft = 0 WHERE id = ?", [documentId]);
         await insertEvents(tx, events);
       }),
@@ -482,12 +494,10 @@ export function sqliteDocumentRepository(
         const files = await pageFilesForChange(tx, documentId, page.id, "draft");
         if (files === null) throw new Error(`The page ${page.id} is not in the open batch.`);
         replaced.push(files);
-        await tx.runAsync(`${UPDATE_PAGE}, source = ? WHERE id = ? AND document_id = ?`, [
-          ...pageValues(page),
-          source,
-          page.id,
-          documentId,
-        ]);
+        await tx.runAsync(
+          `${UPDATE_PAGE}, source = ?, quality = ? WHERE id = ? AND document_id = ?`,
+          [...pageValues(page), source, page.quality ?? null, page.id, documentId],
+        );
       });
       const [files] = replaced;
       // The transaction gives the names or fails.

@@ -187,6 +187,23 @@ const firstBatch: Batch = {
 };
 
 describe("addPageToBatch", () => {
+  for (const [source, blurry, glare, quality] of [
+    ["camera", true, false, "blur"],
+    ["import", false, true, "glare"],
+    ["import", true, true, "both"],
+    ["camera", false, false, undefined],
+  ] as const) {
+    test(`gives the quality result ${quality ?? "none"} for a photo from ${source}`, async () => {
+      const { deps } = fakes();
+      const process = deps.pipeline.process;
+      deps.pipeline.process = async (...args) => ({ ...(await process(...args)), blurry, glare });
+
+      const batch = await addPageToBatch(deps, "photo-0.jpg", source);
+
+      expect(batch.pages[0]?.quality).toBe(quality);
+    });
+  }
+
   for (const source of ["camera", "import"] as const) {
     test(`a new page from ${source} uses the filter and intensity of the first page`, async () => {
       const { deps, draft, filters } = await batchOfTwo();
@@ -448,6 +465,19 @@ describe("retakeBatchPage", () => {
       "remove original-id4",
       "remove page-id3.thumbnail",
     ]);
+  });
+
+  test("uses the new photo for quality when the person kept the first photo", async () => {
+    const { deps, draft } = await batchOfTwo();
+    const first = draft()?.pages[0];
+    if (!first) throw new Error("The first page is missing.");
+    first.quality = "kept";
+    const process = deps.pipeline.process;
+    deps.pipeline.process = async (...args) => ({ ...(await process(...args)), glare: true });
+
+    const batch = await retakeBatchPage(deps, "photo-2.jpg", "camera", first.id);
+
+    expect(batch.pages[0]?.quality).toBe("glare");
   });
 
   test("keeps the page id and its place, and gives the batch with the new page", async () => {

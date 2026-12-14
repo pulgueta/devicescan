@@ -2,12 +2,12 @@ import type { ImagePipeline, Quad, WorkFiles } from "@/imaging/application/ports
 import { formatScanTitle } from "@/library/application/format";
 import type { UtcOffsetAt } from "@/library/application/format";
 import { newPageFileNames } from "@/library/application/page-file-names";
-import type { Draft, DraftStore, PageFiles } from "@/library/application/ports";
+import type { Draft, DraftPageData, DraftStore, PageFiles } from "@/library/application/ports";
 import type { CaptureSource } from "@/library/domain/document-event";
 import { NEW_PAGE_SETTINGS } from "@/library/domain/page";
 import type { Page } from "@/library/domain/page";
 
-import { filesNotIn, openBatch, removeEach } from "./batch";
+import { filesNotIn, openBatch, photoQuality, removeEach } from "./batch";
 import type { Batch } from "./batch";
 import type { PhotoCamera, PhotoPicker } from "./ports";
 
@@ -63,7 +63,7 @@ async function storeNewPage<Result>(
   photoName: string,
   pageId: string,
   { filter, filterIntensity }: Pick<Page, "filter" | "filterIntensity">,
-  store: (page: Page) => Promise<Result>,
+  store: (page: DraftPageData) => Promise<Result>,
 ): Promise<Result> {
   const { pipeline, workFiles, pageFiles, newId } = deps;
   const job = newId();
@@ -105,6 +105,7 @@ async function storeNewPage<Result>(
       filter,
       filterIntensity,
       cropQuad,
+      ...photoQuality(page),
       ...(corners === null ? { noOutlineFound: true as const } : {}),
       width: page.width,
       height: page.height,

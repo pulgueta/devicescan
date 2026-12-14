@@ -10,6 +10,7 @@ import { AccessibilityInfo, Image, View } from "react-native";
 import {
   deletePage,
   filterBatch,
+  keepPage,
   movePage,
   openFilterPreview,
   rotatePage,
@@ -37,6 +38,10 @@ import { useFilterPreview } from "./use-filter-preview";
 const NOT_SAVED = {
   title: "The pages were not saved",
   detail: "The pages are still in the batch.",
+};
+const NOT_KEPT = {
+  title: "The app could not remove the warning",
+  detail: "The page did not change.",
 };
 const NOT_ROTATED = { title: "The page was not rotated", detail: "The page did not change." };
 const NOT_MOVED = { title: "The page was not moved", detail: "The order did not change." };
@@ -219,6 +224,7 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
   if (dropped !== null) pages = dropPage(pages, state, dropped.pageId, dropped.to);
   const view = reviewView(pages, state);
   const { page } = view;
+  const warning = view.needsCrop ? NO_OUTLINE : view.qualityWarning;
 
   /**
    * Commits the delete that waits, then reads the batch again. Gives the new pages, `undefined`
@@ -359,6 +365,12 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
     void onMove(documentId, droppedId, offset).finally(() => setDropped(null));
   };
 
+  const onKeep = (documentId: string, selected: BatchPage) =>
+    runChange(async () => {
+      await keepPage(documentId, selected);
+      return "reload";
+    }, NOT_KEPT);
+
   const onRetake = (retakenId: string) =>
     runChange(async () => {
       router.push({ pathname: "/scan/retake", params: { pageId: retakenId } });
@@ -453,12 +465,12 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
 
       <View className="flex-1 justify-center px-4">{pageArea}</View>
 
-      {!panel && view.needsCrop ? (
+      {!panel && warning ? (
         <View className="px-4">
           <Alert status="warning">
             <Alert.Indicator />
             <Alert.Content>
-              <Alert.Title>{NO_OUTLINE}</Alert.Title>
+              <Alert.Title>{warning}</Alert.Title>
             </Alert.Content>
           </Alert>
         </View>
@@ -482,6 +494,15 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
             isDisabled={isBusy}
             onPress={() => void onRetake(page.id)}
           />
+          {view.qualityWarning ? (
+            <ActionButton
+              label="Keep page"
+              hint="Removes the quality warning for this page."
+              icon={{ ios: "checkmark", android: "check" }}
+              isDisabled={isBusy}
+              onPress={() => void onKeep(batch.documentId, page)}
+            />
+          ) : null}
           <ActionButton
             label="Rotate"
             hint={

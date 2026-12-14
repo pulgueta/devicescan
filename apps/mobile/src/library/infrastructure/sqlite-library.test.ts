@@ -471,6 +471,29 @@ describe("SQLite draft store", () => {
     expect(await documents.findById("draft")).toBeNull();
   });
 
+  test("keeps the quality of each draft page outside the crop until Save", async () => {
+    await documents.createDraft(scan, { ...page("d1"), quality: "both" }, "camera");
+    await documents.addDraftPage("draft", { ...page("d2"), quality: "glare" }, "import");
+
+    const reopened = sqliteDocumentRepository(db);
+    expect((await reopened.findDraft())?.pages.map((p) => p.quality)).toEqual(["both", "glare"]);
+    await reopened.replaceDraftPage("draft", { ...page("d1"), quality: "kept" }, "camera");
+    expect((await documents.findDraft())?.pages.map((p) => p.quality)).toEqual(["kept", "glare"]);
+    expect(await db.getFirstAsync("SELECT crop_quad FROM pages WHERE id = 'd1'", [])).toEqual({
+      crop_quad: JSON.stringify(page("d1").cropQuad),
+    });
+
+    await documents.saveDraft("draft", () => saveEvents("draft", 2));
+    expect(await documents.pagesOf("draft")).toEqual([page("d1"), page("d2")]);
+    expect(await db.getAllAsync("SELECT id FROM pages WHERE quality IS NOT NULL", [])).toEqual([]);
+  });
+
+  test("refuses a quality value that the app does not know", async () => {
+    await documents.createDraft(scan, page("d1"), "camera");
+    await db.execAsync("UPDATE pages SET quality = 'other'");
+    expect(await failure(documents.findDraft())).toContain("pages.quality");
+  });
+
   test("refuses a second draft and keeps the first", async () => {
     await documents.createDraft(scan, page("d1"), "camera");
 

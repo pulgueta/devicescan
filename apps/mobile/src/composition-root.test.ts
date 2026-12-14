@@ -308,6 +308,7 @@ const {
   getScanDestination,
   getThumbnail,
   importPhotoFromLibrary,
+  keepPage,
   listRows,
   movePage,
   openDocumentCrop,
@@ -834,6 +835,33 @@ describe("the review actions with the encrypted database (T8b)", () => {
 
 const workPaths = () => [...disk.keys()].filter((path) => path.startsWith("cache/work/"));
 const failure = (job: Promise<unknown>) => job.then(() => "no error", String);
+
+test("Keep page applies only to this photo, also after a filter and a crop", async () => {
+  const { documentId, pageIds } = await batchOf(2);
+  const [first = ""] = pageIds;
+  try {
+    const start = await openPageCrop(documentId, first);
+    await cropPage(documentId, first, start.quad, start.source);
+    const selected = (await getBatch())?.pages[0];
+    expect(selected?.quality).toBe("blur");
+    if (!selected) throw new Error("The first page is missing.");
+
+    await Promise.all([
+      keepPage(documentId, selected),
+      filterBatch(documentId, "colour", 0.5),
+      cropPage(documentId, first, { ...start.quad, topLeft: { x: 100, y: 100 } }, start.source),
+    ]);
+    expect((await getBatch())?.pages.map((p) => p.quality)).toEqual(["kept", "blur"]);
+
+    const retake = await takePhotoWithCamera(photoCamera, undefined, first);
+    expect(retake.outcome).toBe("added");
+    await cropPage(documentId, first, start.quad, start.source);
+    await keepPage(documentId, selected);
+    expect((await getBatch())?.pages[0]?.quality).toBe("blur");
+  } finally {
+    await discardCurrentBatch(documentId);
+  }
+});
 
 test("queues saved edits after Save, crops one page and filters all pages without an event", async () => {
   const { documentId, pageIds } = await batchOf(2);

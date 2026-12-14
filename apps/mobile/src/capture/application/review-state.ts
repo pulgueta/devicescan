@@ -37,6 +37,8 @@ export type ReviewView = {
    * crop (Q20). The mark of the thumbnail does not use this value.
    */
   needsCrop: boolean;
+  /** The warning for the selected photo, after the person sets any missing edges. */
+  qualityWarning: string | undefined;
   /** Save needs one page or more. */
   canSave: boolean;
 };
@@ -46,13 +48,33 @@ export function pageLabel(index: number, count: number) {
   return `Page ${index + 1} of ${count}`;
 }
 
-/**
- * The screen reader label of a thumbnail in the strip. It also tells when the app did not find the
- * page edges, because the thumbnail shows that with a mark.
- */
+const QUALITY_WARNINGS = {
+  blur: {
+    issue: "The page is not sharp.",
+    action: "Hold the phone still and try again.",
+  },
+  glare: {
+    issue: "Light reflects on the page.",
+    action: "Move the phone or the light, then try again.",
+  },
+  both: {
+    issue: "The page is not sharp and light reflects on it.",
+    action: "Hold the phone still, move away from the light, and try again.",
+  },
+};
+
+/** The missing edges have priority on the strip and in the review (Q20, Q31). */
+export function qualityMessage(page: BatchPage) {
+  if (page.noOutlineFound || !page.quality || page.quality === "kept") return undefined;
+  return QUALITY_WARNINGS[page.quality];
+}
+
+/** The label of the thumbnail tells the screen reader what its mark means. */
 export function tileLabel(page: BatchPage, index: number, count: number) {
   const label = pageLabel(index, count);
-  return page.noOutlineFound ? `${label}. The app did not find the page edges.` : label;
+  if (page.noOutlineFound) return `${label}. The app did not find the page edges.`;
+  const warning = qualityMessage(page);
+  return warning ? `${label}. ${warning.issue}` : label;
 }
 
 /** Where a new page comes from: the camera in batch mode or in single mode, or a retake. */
@@ -80,6 +102,7 @@ export function reviewView(pages: readonly BatchPage[], state: ReviewState): Rev
     visible.findIndex((page) => page.id === state.selectedId),
   );
   const page = visible[index];
+  const warning = page && qualityMessage(page);
   return {
     visible,
     index,
@@ -90,6 +113,7 @@ export function reviewView(pages: readonly BatchPage[], state: ReviewState): Rev
     canRotate: page?.hasOriginal === true,
     canCrop: page?.hasOriginal === true,
     needsCrop: page?.noOutlineFound === true && page.hasOriginal,
+    qualityWarning: warning ? `${warning.issue} ${warning.action}` : undefined,
     canSave: visible.length > 0,
   };
 }

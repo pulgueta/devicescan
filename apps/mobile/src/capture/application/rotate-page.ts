@@ -11,5 +11,10 @@ export async function rotateBatchPage(
   pageId: string,
 ): Promise<void> {
   const page = await pageWithOriginal(deps.drafts, documentId, pageId);
-  await renderBatchPage(deps, documentId, { ...page, rotation: nextRotation(page.rotation) });
+  await renderBatchPage(
+    deps,
+    documentId,
+    { ...page, rotation: nextRotation(page.rotation) },
+    "rotate",
+  );
 }

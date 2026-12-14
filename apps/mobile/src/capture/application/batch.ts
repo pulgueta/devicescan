@@ -1,5 +1,11 @@
+import type { PipelineRun } from "@/imaging/application/ports";
 import { thumbnailFileOf } from "@/library/application/page-file-names";
-import type { DraftPageFiles, DraftStore, PageFiles } from "@/library/application/ports";
+import type {
+  DraftPageFiles,
+  DraftStore,
+  PageFiles,
+  PageQuality,
+} from "@/library/application/ports";
 import type { PageFilter } from "@/library/domain/page";
 
 import { batchSource } from "../domain/batch-source";
@@ -23,7 +29,14 @@ export type BatchPage = {
   filterIntensity: number;
   hasOriginal: boolean;
   noOutlineFound: boolean;
+  quality?: PageQuality;
 };
+
+/** Use the crop before the filter. A new photo has no decision from an earlier photo. */
+export function photoQuality({ blurry, glare }: PipelineRun): Pick<BatchPage, "quality"> {
+  if (blurry) return { quality: glare ? "both" : "blur" };
+  return glare ? { quality: "glare" } : {};
+}
 
 /** The open batch: the draft document and its pages in their order. */
 export type Batch = { documentId: string; pages: BatchPage[] };
@@ -47,16 +60,34 @@ export async function openBatch(deps: {
   if (draft === null) return null;
   return {
     documentId: draft.id,
-    pages: draft.pages.map((page) => ({
-      id: page.id,
-      imageFile: page.imageFile,
-      thumbnailFile: thumbnailFileOf(page.imageFile),
-      filter: page.filter,
-      filterIntensity: page.filterIntensity,
-      hasOriginal: page.originalFile !== null,
-      noOutlineFound: page.noOutlineFound === true,
-    })),
+    pages: draft.pages.map((page) => {
+      const item: BatchPage = {
+        id: page.id,
+        imageFile: page.imageFile,
+        thumbnailFile: thumbnailFileOf(page.imageFile),
+        filter: page.filter,
+        filterIntensity: page.filterIntensity,
+        hasOriginal: page.originalFile !== null,
+        noOutlineFound: page.noOutlineFound === true,
+      };
+      if (page.quality) item.quality = page.quality;
+      return item;
+    }),
   };
+}
+
+/** Keep only the photo that the person saw. A retake keeps the page id but changes the file. */
+export async function keepBatchPage(
+  drafts: Pick<DraftStore, "findDraft" | "replaceDraftPage">,
+  documentId: string,
+  selected: BatchPage,
+) {
+  const draft = await drafts.findDraft();
+  const page = draft?.id === documentId ? draft.pages.find((p) => p.id === selected.id) : undefined;
+  if (!page || page.imageFile !== selected.imageFile) return;
+  if (!page.quality || page.quality === "kept" || page.noOutlineFound) return;
+  const { source, ...data } = page;
+  await drafts.replaceDraftPage(documentId, { ...data, quality: "kept" }, source);
 }
 
 /**

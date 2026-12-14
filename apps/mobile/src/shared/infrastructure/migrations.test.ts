@@ -27,12 +27,12 @@ const SAMPLE_ROWS = `
 `;
 
 describe("migrate", () => {
-  test("makes schema version 3 in an empty database", async () => {
+  test("makes schema version 4 in an empty database", async () => {
     const db = bunSqlDatabase();
 
-    expect(await migrate(db)).toBe(3);
+    expect(await migrate(db)).toBe(4);
 
-    expect(await userVersion(db)).toBe(3);
+    expect(await userVersion(db)).toBe(4);
     expect(await tableNames(db)).toEqual([
       "document_events",
       "documents",
@@ -55,7 +55,7 @@ describe("migrate", () => {
     await migrate(db);
     await db.runAsync("INSERT INTO settings (key, value) VALUES (?, ?)", ["theme", "dark"]);
 
-    expect(await migrate(db)).toBe(3);
+    expect(await migrate(db)).toBe(4);
 
     expect(await db.getAllAsync("SELECT key, value FROM settings", [])).toEqual([
       { key: "theme", value: "dark" },
@@ -64,13 +64,13 @@ describe("migrate", () => {
 
   test("refuses a database from a newer version of the app", async () => {
     const db = bunSqlDatabase();
-    await db.execAsync("PRAGMA user_version = 4");
+    await db.execAsync("PRAGMA user_version = 5");
 
     const error = await migrate(db).catch((caught: unknown) => caught);
 
     expect(error).toBeInstanceOf(Error);
     expect(String(error)).toContain(
-      "The database has schema version 4. This version of the app knows only versions up to 3.",
+      "The database has schema version 5. This version of the app knows only versions up to 4.",
     );
     expect(await tableNames(db)).toEqual([]);
   });
@@ -164,7 +164,7 @@ describe("migrate", () => {
 
     expect(String(error)).toContain(`Migration ${MIGRATIONS.length + 1} failed`);
     expect(error instanceof Error && String(error.cause)).toContain("broken references");
-    expect(await userVersion(db)).toBe(3);
+    expect(await userVersion(db)).toBe(4);
     expect(await db.getAllAsync("SELECT document_id FROM pages", [])).toEqual([
       { document_id: "d1" },
     ]);
@@ -175,13 +175,13 @@ describe("migrate", () => {
   test("completes two calls at the same time on one connection", async () => {
     const db = bunSqlDatabase();
 
-    expect(await Promise.all([migrate(db), migrate(db)])).toEqual([3, 3]);
+    expect(await Promise.all([migrate(db), migrate(db)])).toEqual([4, 4]);
 
-    expect(await userVersion(db)).toBe(3);
+    expect(await userVersion(db)).toBe(4);
   });
 
   test("has one migration for each schema version", () => {
-    expect(MIGRATIONS).toHaveLength(3);
+    expect(MIGRATIONS).toHaveLength(4);
   });
 });
 
@@ -227,7 +227,7 @@ test("migration 3 adds the fixed routes and keeps the document, page and event o
   await migrate(db, MIGRATIONS.slice(0, 2));
   await db.execAsync(SAMPLE_ROWS);
 
-  expect(await migrate(db)).toBe(3);
+  expect(await migrate(db, MIGRATIONS.slice(0, 3))).toBe(3);
   expect(await userVersion(db)).toBe(3);
   expect(await db.getAllAsync("SELECT * FROM routes ORDER BY id", [])).toEqual([
     { id: "folder", kind: "folder", short_name: "Folder", full_name: "folder", host: "" },
@@ -246,4 +246,15 @@ test("migration 3 adds the fixed routes and keeps the document, page and event o
       [],
     ),
   ).toEqual([{ id: "d1", route_id: null, page: "p1", kind: "captured" }]);
+});
+
+test("migration 4 keeps the pages of version 3 without a quality warning", async () => {
+  const db = bunSqlDatabase();
+  await migrate(db, MIGRATIONS.slice(0, 3));
+  await db.execAsync(SAMPLE_ROWS);
+
+  expect(await migrate(db)).toBe(4);
+  expect(await db.getAllAsync("SELECT id, quality, crop_quad FROM pages", [])).toEqual([
+    { id: "p1", quality: null, crop_quad: "{}" },
+  ]);
 });

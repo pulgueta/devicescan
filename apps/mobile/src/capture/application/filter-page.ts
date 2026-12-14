@@ -24,7 +24,9 @@ export async function filterBatchPage(
 ): Promise<void> {
   checkFilter(filter, intensity);
   const page = await pageWithOriginal(deps.drafts, documentId, pageId);
-  await filterPages([page], filter, intensity, (next) => renderBatchPage(deps, documentId, next));
+  await filterPages([page], filter, intensity, (next) =>
+    renderBatchPage(deps, documentId, next, "filter"),
+  );
 }
 
 /**
@@ -41,7 +43,7 @@ export async function filterBatch(
   const draft = await deps.drafts.findDraft();
   if (draft?.id !== documentId) throw new Error("The document is not the open batch.");
   await filterPages(draft.pages, filter, intensity, (next) =>
-    renderBatchPage(deps, documentId, next),
+    renderBatchPage(deps, documentId, next, "filter"),
   );
 }
 

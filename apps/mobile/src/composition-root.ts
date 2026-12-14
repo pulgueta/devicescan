@@ -4,10 +4,12 @@ import { readAutoCapture, writeAutoCapture } from "@/capture/application/auto-ca
 import {
   deleteBatchPage,
   discardBatch,
+  keepBatchPage,
   moveBatchPage,
   openBatch,
   saveBatch,
 } from "@/capture/application/batch";
+import type { BatchPage } from "@/capture/application/batch";
 import { batchQueue } from "@/capture/application/batch-queue";
 import { readCaptureMode, writeCaptureMode } from "@/capture/application/capture-mode-setting";
 import type { CaptureMode } from "@/capture/application/capture-mode-setting";
@@ -211,6 +213,14 @@ export function getBatch() {
   return inBatchOrder(async () => {
     const { documents } = await libraryOnce();
     return openBatch({ drafts: documents });
+  });
+}
+
+/** Remove the quality warning for this photo. */
+export function keepPage(documentId: string, page: BatchPage) {
+  return inBatchOrder(async () => {
+    const { documents } = await libraryOnce();
+    await keepBatchPage(documents, documentId, page);
   });
 }
 

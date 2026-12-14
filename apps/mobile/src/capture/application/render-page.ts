@@ -1,10 +1,10 @@
-import type { ImagePipeline, WorkFiles } from "@/imaging/application/ports";
+import type { ImagePipeline, PipelineRun, WorkFiles } from "@/imaging/application/ports";
 import { newPageFileNames } from "@/library/application/page-file-names";
 import type { DraftPage, DraftPageFiles, DraftStore, PageFiles } from "@/library/application/ports";
 import type { Page } from "@/library/domain/page";
 
 import { rotatedQuad } from "../domain/page-rotation";
-import { filesNotIn, removeEach } from "./batch";
+import { filesNotIn, photoQuality, removeEach } from "./batch";
 
 export type RenderDeps = {
   pipeline: Pick<ImagePipeline, "process" | "resize">;
@@ -48,9 +48,15 @@ export function requireOriginal<P extends Page>(found: P): PageWithOriginal<P> {
 export function renderBatchPage(
   deps: RenderPageDeps,
   documentId: string,
-  { source, ...page }: PageWithOriginal<DraftPage>,
+  { source, quality, ...page }: PageWithOriginal<DraftPage>,
+  change: "crop" | "filter" | "rotate",
 ) {
-  return renderPage(deps, page, (next) => deps.drafts.replaceDraftPage(documentId, next, source));
+  return renderPage(deps, page, (next, run) => {
+    // Only a new crop changes the area of the photo. Keep the decision for the same photo.
+    const result =
+      change === "crop" && quality !== "kept" ? photoQuality(run) : quality ? { quality } : {};
+    return deps.drafts.replaceDraftPage(documentId, { ...next, ...result }, source);
+  });
 }
 
 /**
@@ -61,7 +67,7 @@ export function renderBatchPage(
 export async function renderPage(
   deps: RenderDeps,
   page: PageWithOriginal,
-  write: (next: Page) => Promise<DraftPageFiles>,
+  write: (next: Page, run: PipelineRun) => Promise<DraftPageFiles>,
 ): Promise<void> {
   const { pipeline, workFiles, pageFiles, newId } = deps;
   const job = newId();
@@ -94,7 +100,7 @@ export async function renderPage(
     }
 
     const rendered = { ...page, imageFile, width: run.width, height: run.height };
-    replaced = { old: await write(rendered), page: rendered };
+    replaced = { old: await write(rendered, run), page: rendered };
   } catch (error) {
     await removeEach(written, (name) => pageFiles.remove(name));
     throw error;

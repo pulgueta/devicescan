@@ -279,6 +279,24 @@ describe("applyHasWork", () => {
 });
 
 describe("cropBatchPage", () => {
+  for (const [before, glare, after] of [
+    ["blur", true, "glare"],
+    ["both", false, undefined],
+    ["kept", true, "kept"],
+  ] as const) {
+    test(`changes quality from ${before} to ${after ?? "none"} after the crop`, async () => {
+      const first = { ...page("p1"), quality: before };
+      const { deps, draft } = fakes([first]);
+      const process = deps.pipeline.process;
+      deps.pipeline.process = async (...args) => ({ ...(await process(...args)), glare });
+
+      await cropBatchPage(deps, "draft", "p1", newCrop, source);
+
+      expect(draft()?.pages[0]?.quality).toBe(after);
+      expect(draft()?.pages[0]).not.toHaveProperty("noOutlineFound");
+    });
+  }
+
   test("gives the pipeline the stored filter and intensity", async () => {
     const { deps, filters } = fakes([
       page("p1", { filter: "black-and-white", filterIntensity: 0.3 }),

@@ -137,5 +137,5 @@ export async function cropBatchPage(
     documentId,
     pageId,
   );
-  await renderBatchPage(deps, documentId, { ...page, cropQuad: quad });
+  await renderBatchPage(deps, documentId, { ...page, cropQuad: quad }, "crop");
 }
