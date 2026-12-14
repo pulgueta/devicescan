@@ -32,9 +32,14 @@ export function FilterPanel({
   onCancel: () => void;
   onApply: () => void;
 }) {
-  const note = autoNote(filter, picture?.autoChoice);
   const label = sliderLabel(filter);
   const value = valueText(intensity);
+  const slider = hasSlider(filter);
+  // One helper line for each filter, or an empty line, so that the panel keeps one height.
+  const helper =
+    filter === "black-and-white"
+      ? "Higher keeps lighter marks black."
+      : autoNote(filter, picture?.autoChoice);
   return (
     <ScrollView className="max-h-[65%] grow-0" contentContainerClassName="gap-3 px-4">
       <Typography weight="bold" accessibilityRole="header" className="text-on-camera">
@@ -67,14 +72,20 @@ export function FilterPanel({
           ))}
         </TagGroup.List>
       </TagGroup>
-      {note ? <Typography className="text-on-camera">{note}</Typography> : null}
-      {hasSlider(filter) ? (
+      {/* Original has no slider. The hidden slider keeps its space, so the preview does not move.
+          The inset keeps the thumb out of the Android back gesture area at the screen edges. */}
+      <View
+        className={slider ? "px-6" : "px-6 opacity-0"}
+        accessibilityElementsHidden={!slider}
+        importantForAccessibility={slider ? "auto" : "no-hide-descendants"}
+        pointerEvents={slider ? "auto" : "none"}
+      >
         <Slider
           minValue={0}
           maxValue={1}
           step={0.01}
           value={intensity}
-          isDisabled={isApplying}
+          isDisabled={isApplying || !slider}
           onChange={(next) => {
             if (typeof next === "number") onChange({ filter, intensity: next });
           }}
@@ -101,12 +112,16 @@ export function FilterPanel({
             />
           </Slider.Track>
         </Slider>
-      ) : null}
+      </View>
+      <Typography
+        className="text-on-camera"
+        accessibilityElementsHidden={helper === null}
+        importantForAccessibility={helper === null ? "no-hide-descendants" : "auto"}
+      >
+        {helper ?? " "}
+      </Typography>
       {__DEV__ && picture ? (
         <Typography className="text-xs text-on-camera">{`Preview: ${Math.round(picture.ms)} ms`}</Typography>
-      ) : null}
-      {filter === "black-and-white" ? (
-        <Typography className="text-on-camera">Higher keeps lighter marks black.</Typography>
       ) : null}
       <View className="flex-row flex-wrap gap-2">
         <Button
