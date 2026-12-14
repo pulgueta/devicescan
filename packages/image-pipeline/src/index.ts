@@ -10,6 +10,8 @@ export type {
   ImagePipeline,
   PipelineRun,
   Point,
+  PreviewBaseRun,
+  PreviewFilterRun,
   Quad,
   ResizeRun,
   Segment,

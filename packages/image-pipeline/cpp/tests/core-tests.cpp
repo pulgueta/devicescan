@@ -27,6 +27,7 @@
 #include "core/orientation.hpp"
 #include "core/perspective.hpp"
 #include "core/photo.hpp"
+#include "core/preview.hpp"
 #include "core/process.hpp"
 #include "core/resize.hpp"
 #include "core/sharpness.hpp"
@@ -318,6 +319,17 @@ static bool sameImage(const Image& a, const Image& b) {
 }
 
 static bool sameSize(const Image& a, const Image& b) { return a.width == b.width && a.height == b.height; }
+
+static double peakSignalToNoise(const Image& a, const Image& b) {
+  if (!sameSize(a, b)) return -INFINITY;
+  size_t count = static_cast<size_t>(a.width) * a.height * 3;
+  double sum = 0;
+  for (size_t i = 0; i < count; i++) {
+    double difference = a.row(0)[i] - b.row(0)[i];
+    sum += difference * difference;
+  }
+  return sum > 0 ? 10 * std::log10(255.0 * 255 * count / sum) : INFINITY;
+}
 
 static double meanDifference(const Image& a, const Image& b) {
   double sum = 0;
@@ -1992,6 +2004,62 @@ int main() {
     std::remove("build/preview-small.jpg");
   });
 
+  test("the preview base keeps the crop ratio, the turn and the original colours", [] {
+    Image source = makeImage(320, 240);
+    fill(source, 0, 0, 320, 240, 140, 140, 140);
+    fill(source, 40, 60, 100, 120, 210, 30, 30);
+    writeFile("build/crop.png", pngOf(source.row(0), 320, 240, 3));
+    Quad crop{{40, 60}, {280, 60}, {280, 180}, {40, 180}};
+    auto base = preparePreview("build/crop.png", crop, "build/base.jpg", 120);
+    CHECK(base.width == 120 && base.height == 60);
+    Image small = decodeImage("build/base.jpg").image;
+    CHECK(small.width == 120 && small.height == 60 && isColour(small, 12, 12, 210, 30, 30) &&
+          isColour(small, 80, 40, 140, 140, 140));
+
+    Quad turned{crop.bottomLeft, crop.topLeft, crop.topRight, crop.bottomRight};
+    preparePreview("build/crop.png", turned, "build/base.jpg", 1280);
+    Image upright = decodeImage("build/base.jpg").image;
+    CHECK(upright.width == 120 && upright.height == 240 && isColour(upright, 90, 30, 210, 30, 30));
+    std::remove("build/crop.png");
+    std::remove("build/base.jpg");
+  });
+
+  test("Original keeps the base pixels and Colour is near the full page at the preview size", [] {
+    Quad page = writeTestPhoto("build/source-6.jpg", 6);
+    auto base = preparePreview("build/source-6.jpg", page, "build/base.jpg", 1280);
+    CHECK(base.width == 1280);
+    auto original = previewFilter("build/base.jpg", "build/filtered.jpg", "original", 1);
+    CHECK(original.autoChoice == "original");
+    CHECK(peakSignalToNoise(decodeImage("build/base.jpg").image, decodeImage("build/filtered.jpg").image) > 35);
+
+    auto start = std::chrono::steady_clock::now();
+    auto colour = previewFilter("build/base.jpg", "build/filtered.jpg", "colour", 1);
+    std::printf("  previewFilter at 1280 px: %lld ms\n", msSince(start));
+    CHECK(colour.width == base.width && colour.height == base.height && colour.autoChoice == "colour");
+    processPhoto("build/source-6.jpg", page, "build/full.jpg", 90, "colour", 1);
+    Image reference = downscale(decodeImage("build/full.jpg").image, {base.width, base.height});
+    double psnr = peakSignalToNoise(reference, decodeImage("build/filtered.jpg").image);
+    std::printf("  Colour preview PSNR: %.2f dB\n", psnr);
+    // The 64 px blocks cover different areas at the two sizes. Allow 1.6 dB below
+    // the 36.64 dB of this photo for differences in rounding and JPEG loss.
+    CHECK(psnr >= 35);
+    for (const char* file : {"source-6.jpg", "base.jpg", "filtered.jpg", "full.jpg"}) {
+      std::remove((std::string("build/") + file).c_str());
+    }
+  });
+
+  test("the preview refuses a bad edge, filter or intensity", [] {
+    encodeJpeg(patternImage(32, 32), "build/base.jpg", 95);
+    Quad full{{0, 0}, {32, 0}, {32, 32}, {0, 32}};
+    CHECK(errorOf([&] { preparePreview("build/base.jpg", full, "build/out.jpg", 0); }) ==
+          "The preview edge must be 1 pixel or more.");
+    CHECK(errorOf([&] { previewFilter("build/base.jpg", "build/out.jpg", "unknown", 1); }) ==
+          "The page filter is unknown.");
+    CHECK(errorOf([&] { previewFilter("build/base.jpg", "build/out.jpg", "original", -0.1); }) ==
+          "The filter intensity must be from 0 to 1.");
+    std::remove("build/base.jpg");
+  });
+
   test("ten edits from the source keep the final bytes, but ten edits from the last page lose detail", [] {
     Image source = patternImage(128, 96);
     writeFile("build/edits.png", pngOf(source.row(0), 128, 96, 3));
@@ -2017,13 +2085,7 @@ int main() {
     Image reference = decodeImage("build/direct.jpg").image;
     Image chain = decodeImage("build/chain.jpg").image;
     CHECK(sameSize(reference, chain));
-    double sum = 0;
-    for (int i = 0; i < 128 * 96 * 3; i++) {
-      double difference = reference.row(0)[i] - chain.row(0)[i];
-      sum += difference * difference;
-    }
-    double mse = sum / (128 * 96 * 3);
-    double psnr = mse > 0 ? 10 * std::log10(255 * 255 / mse) : INFINITY;
+    double psnr = peakSignalToNoise(reference, chain);
     std::printf("  PSNR of the chain: %.2f dB\n", psnr);
     CHECK(psnr < 40);
     for (const char* file : {"edits.png", "direct.jpg", "old.jpg", "edit.jpg", "chain.jpg"}) {

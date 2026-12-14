@@ -58,6 +58,25 @@ export interface DetectRun {
   detectMs: number;
 }
 
+/** The base size in pixels and the times in milliseconds. The crop time includes the change of size. */
+export interface PreviewBaseRun {
+  width: number;
+  height: number;
+  decodeMs: number;
+  perspectiveMs: number;
+  encodeMs: number;
+}
+
+/** The preview size in pixels, the times in milliseconds and the filter in use. */
+export interface PreviewFilterRun {
+  width: number;
+  height: number;
+  decodeMs: number;
+  filterMs: number;
+  encodeMs: number;
+  autoChoice: string;
+}
+
 /** The size of the resized image in pixels, and the time of the full resize in milliseconds. */
 export interface ResizeRun {
   width: number;
@@ -115,6 +134,20 @@ export interface ImagePipeline extends HybridObject<{ ios: "c++"; android: "c++"
     filter: string,
     intensity: number,
   ): Promise<PipelineRun>;
+  /** Crops the upright photo and writes a JPEG with no filter and a long edge of at most `maxEdge`. */
+  preparePreview(
+    inputPath: string,
+    corners: Quad,
+    outputPath: string,
+    maxEdge: number,
+  ): Promise<PreviewBaseRun>;
+  /** Filters the small JPEG from `preparePreview` without a wait for a full page. */
+  previewFilter(
+    basePath: string,
+    outputPath: string,
+    filter: string,
+    intensity: number,
+  ): Promise<PreviewFilterRun>;
   /**
    * Decodes a JPEG or PNG photo as `process` does, downscales it so that its long edge is `maxEdge`
    * pixels or less (never larger), and writes it to a JPEG file in the same way as `process`.

@@ -23,6 +23,7 @@ add_library(${PACKAGE_NAME} SHARED
   ../cpp/core/orientation.cpp
   ../cpp/core/perspective.cpp
   ../cpp/core/photo.cpp
+  ../cpp/core/preview.cpp
   ../cpp/core/process.cpp
   ../cpp/core/resize.cpp
   ../cpp/core/sharpness.cpp

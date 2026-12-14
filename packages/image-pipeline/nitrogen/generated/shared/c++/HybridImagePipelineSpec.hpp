@@ -17,6 +17,10 @@
 namespace margelo::nitro::imagepipeline { struct Quad; }
 // Forward declaration of `PipelineRun` to properly resolve imports.
 namespace margelo::nitro::imagepipeline { struct PipelineRun; }
+// Forward declaration of `PreviewBaseRun` to properly resolve imports.
+namespace margelo::nitro::imagepipeline { struct PreviewBaseRun; }
+// Forward declaration of `PreviewFilterRun` to properly resolve imports.
+namespace margelo::nitro::imagepipeline { struct PreviewFilterRun; }
 // Forward declaration of `ResizeRun` to properly resolve imports.
 namespace margelo::nitro::imagepipeline { struct ResizeRun; }
 // Forward declaration of `CropAid` to properly resolve imports.
@@ -27,6 +31,8 @@ namespace margelo::nitro::imagepipeline { struct CropAid; }
 #include <string>
 #include "PipelineRun.hpp"
 #include <optional>
+#include "PreviewBaseRun.hpp"
+#include "PreviewFilterRun.hpp"
 #include "ResizeRun.hpp"
 #include "CropAid.hpp"
 
@@ -63,6 +69,8 @@ namespace margelo::nitro::imagepipeline {
       // Methods
       virtual std::shared_ptr<Promise<Quad>> writeTestPhoto(const std::string& path, double orientation) = 0;
       virtual std::shared_ptr<Promise<PipelineRun>> process(const std::string& inputPath, const std::optional<Quad>& corners, const std::string& outputPath, const std::string& filter, double intensity) = 0;
+      virtual std::shared_ptr<Promise<PreviewBaseRun>> preparePreview(const std::string& inputPath, const Quad& corners, const std::string& outputPath, double maxEdge) = 0;
+      virtual std::shared_ptr<Promise<PreviewFilterRun>> previewFilter(const std::string& basePath, const std::string& outputPath, const std::string& filter, double intensity) = 0;
       virtual std::shared_ptr<Promise<ResizeRun>> resize(const std::string& inputPath, const std::string& outputPath, double maxEdge) = 0;
       virtual std::shared_ptr<Promise<CropAid>> prepareCrop(const std::string& inputPath, const std::string& displayPath, double displayEdge) = 0;
 

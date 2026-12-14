@@ -9,6 +9,7 @@
 #include "core/codec.hpp"
 #include "core/detect.hpp"
 #include "core/photo.hpp"
+#include "core/preview.hpp"
 #include "core/process.hpp"
 #include "core/resize.hpp"
 #include "core/test-photo.hpp"
@@ -29,6 +30,9 @@ using Clock = std::chrono::steady_clock;
 // for the decode, thus two or more together can make the system stop the app. A job waits on a pool
 // thread until the job before it ends.
 static std::mutex heavyJob;
+
+// Only one filter preview at a time. The small base lets it run with a full page.
+static std::mutex previewJob;
 
 static double millisecondsSince(Clock::time_point& start) {
   Clock::time_point end = Clock::now();
@@ -59,6 +63,9 @@ static pipeline::Segmenter photoSegmenter() {
 }
 
 static pipeline::Point toCore(const Point& p) { return {p.x, p.y}; }
+static pipeline::Quad toCore(const Quad& q) {
+  return {toCore(q.topLeft), toCore(q.topRight), toCore(q.bottomRight), toCore(q.bottomLeft)};
+}
 static Point fromCore(const pipeline::Point& p) { return Point(p.x, p.y); }
 
 std::shared_ptr<Promise<Quad>> HybridImagePipeline::writeTestPhoto(const std::string& path, double orientation) {
@@ -75,10 +82,7 @@ std::shared_ptr<Promise<PipelineRun>> HybridImagePipeline::process(const std::st
                                                                    const std::string& outputPath,
                                                                    const std::string& filter, double intensity) {
   std::optional<pipeline::Quad> quad;
-  if (corners.has_value()) {
-    quad = pipeline::Quad{toCore(corners->topLeft), toCore(corners->topRight), toCore(corners->bottomRight),
-                          toCore(corners->bottomLeft)};
-  }
+  if (corners.has_value()) quad = toCore(*corners);
   return Promise<PipelineRun>::async([inputPath, quad, outputPath, filter, intensity]() {
     // The times start after the wait.
     std::lock_guard<std::mutex> lock(heavyJob);
@@ -97,6 +101,24 @@ std::shared_ptr<Promise<PipelineRun>> HybridImagePipeline::process(const std::st
     return PipelineRun(run.decodeMs, run.perspectiveMs, run.filterMs, run.enhanceMs, run.encodeMs,
                        run.autoChoice, run.page.width, run.page.height, run.source.width, run.source.height,
                        run.working.width, run.working.height, detect);
+  });
+}
+
+std::shared_ptr<Promise<PreviewBaseRun>> HybridImagePipeline::preparePreview(
+    const std::string& inputPath, const Quad& corners, const std::string& outputPath, double maxEdge) {
+  return Promise<PreviewBaseRun>::async([inputPath, quad = toCore(corners), outputPath, maxEdge]() {
+    std::lock_guard<std::mutex> lock(heavyJob);
+    auto run = pipeline::preparePreview(inputPath, quad, outputPath, maxEdge);
+    return PreviewBaseRun(run.width, run.height, run.decodeMs, run.perspectiveMs, run.encodeMs);
+  });
+}
+
+std::shared_ptr<Promise<PreviewFilterRun>> HybridImagePipeline::previewFilter(
+    const std::string& basePath, const std::string& outputPath, const std::string& filter, double intensity) {
+  return Promise<PreviewFilterRun>::async([basePath, outputPath, filter, intensity]() {
+    std::lock_guard<std::mutex> lock(previewJob);
+    auto run = pipeline::previewFilter(basePath, outputPath, filter, intensity);
+    return PreviewFilterRun(run.width, run.height, run.decodeMs, run.filterMs, run.encodeMs, run.autoChoice);
   });
 }
 
