@@ -24,6 +24,8 @@ import {
 import type { ReviewState } from "../application/review-state";
 import { BatchStrip, useBatch } from "./batch-strip";
 import { ROW_BUTTON } from "./crop-screen";
+import { FilterPanel } from "./filter-panel";
+import { useFilterPreview } from "./use-filter-preview";
 
 const NOT_SAVED = {
   title: "The pages were not saved",
@@ -37,6 +39,15 @@ const NOT_DELETED = {
 };
 const NOT_OPENED = { title: "The camera did not open", detail: "The batch did not change." };
 const CROP_NOT_OPENED = { title: "The crop did not open", detail: "The page did not change." };
+const FILTER_NOT_OPENED = {
+  title: "The filters did not open",
+  detail: "The pages did not change.",
+};
+const PREVIEW_FAILED = { title: "The preview did not update", detail: "The pages did not change." };
+const FILTER_FAILED = {
+  title: "The filter was not applied to all pages",
+  detail: "Some pages can have the new filter. The other pages did not change.",
+};
 const NO_OUTLINE = "The app did not find the page edges. Set the crop.";
 const TRY_AGAIN = "Try again.";
 const SAVED = "Document saved.";
@@ -170,7 +181,7 @@ function announce(text: string) {
 
 /**
  * The review screen of the open batch: the selected page, its actions (Retake, Rotate, Crop,
- * Delete, Move left and Move right), the strip and Save. For a page with no outline that the
+ * Filter, Delete, Move left and Move right), the strip and Save. For a page with no outline that the
  * detector found, a message asks for a crop (Q20); Save stays available. It opens at `pageId`, or at the first page. Back
  * goes to the camera, to add pages. Save makes the batch a document, and the document screen
  * replaces the scan screens.
@@ -187,9 +198,14 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
   const [batch, , reload] = useBatch();
   const [state, setState] = useState<ReviewState>({ selectedId: pageId, hiddenId: null });
   const [isBusy, setIsBusy] = useState(false);
-  const [working, setWorking] = useState<"rotate" | "save" | null>(null);
-  // The action row wraps to two rows of two when one row does not fit (D1).
+  const [working, setWorking] = useState<"rotate" | "filter" | "save" | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
+  const clearFailure = useCallback(() => setFailure(null), []);
+  const preview = useFilterPreview(clearFailure, () => {
+    setFailure(PREVIEW_FAILED);
+    announceFailure(PREVIEW_FAILED);
+  });
+  const { panel } = preview;
   // The page of the undo message, or null when the message does not show.
   const [undoId, setUndoId] = useState<string | null>(null);
   // Two presses in one frame come before the render that disables the controls. The ref stops the
@@ -357,6 +373,19 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
       return "none";
     }, CROP_NOT_OPENED);
 
+  const onFilter = (documentId: string, selectedId: string) =>
+    runChange(async () => {
+      setWorking("filter");
+      await preview.open(documentId, selectedId);
+      return "none";
+    }, FILTER_NOT_OPENED);
+
+  const onApply = () =>
+    runChange(async () => {
+      if (await preview.apply(reload)) announce("Filter applied to all pages.");
+      return "none";
+    }, FILTER_FAILED);
+
   const onSave = (documentId: string) =>
     runChange(async () => {
       setWorking("save");
@@ -374,7 +403,18 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
     }, NOT_OPENED);
 
   let pageArea: ReactNode = null;
-  if (page) pageArea = <ReviewPage name={page.imageFile} label={view.label} />;
+  if (panel?.picture) {
+    pageArea = (
+      <Image
+        source={{ uri: panel.picture.uri }}
+        accessible
+        role="img"
+        accessibilityLabel={`Preview of page ${view.index + 1} of ${view.visible.length}`}
+        resizeMode="contain"
+        className="flex-1"
+      />
+    );
+  } else if (page) pageArea = <ReviewPage name={page.imageFile} label={view.label} />;
   else if (batch !== undefined) {
     pageArea = (
       <Typography className="text-center text-on-camera">There are no pages to review.</Typography>
@@ -388,13 +428,13 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
           label="Back to camera"
           hint="Add more pages."
           icon={{ ios: "chevron.left", android: "arrow_back" }}
-          isDisabled={isBusy}
+          isDisabled={isBusy || panel !== null}
           onPress={() => void onBack()}
         />
         <Typography weight="bold" accessibilityRole="header" className="flex-1 text-on-camera">
           {page ? view.label : ""}
         </Typography>
-        {batch && page ? (
+        {!panel && batch && page ? (
           <>
             <IconButton
               label="Move left"
@@ -414,7 +454,7 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
 
       <View className="flex-1 justify-center px-4">{pageArea}</View>
 
-      {view.needsCrop ? (
+      {!panel && view.needsCrop ? (
         <View className="px-4">
           <Alert status="warning">
             <Alert.Indicator />
@@ -434,7 +474,7 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
         </View>
       )}
 
-      {batch && page ? (
+      {!panel && batch && page ? (
         <View className="flex-row flex-wrap gap-2 px-4">
           <ActionButton
             label="Retake"
@@ -467,6 +507,18 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
             onPress={() => void onCrop(page.id)}
           />
           <ActionButton
+            label="Filter"
+            hint={
+              view.canCrop
+                ? "Opens the filters for all pages."
+                : "Not available. The original photo of this page is deleted."
+            }
+            icon={{ ios: "camera.filters", android: "filter" }}
+            isDisabled={isBusy || !view.canCrop}
+            isWorking={working === "filter"}
+            onPress={() => void onFilter(batch.documentId, page.id)}
+          />
+          <ActionButton
             label="Delete"
             hint="Removes this page. You can undo it."
             icon={{ ios: "trash", android: "delete" }}
@@ -476,7 +528,7 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
         </View>
       ) : null}
 
-      {batch && view.visible.length > 0 ? (
+      {!panel && batch && view.visible.length > 0 ? (
         <BatchStrip
           pages={view.visible}
           selectedId={page?.id}
@@ -500,7 +552,16 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
         ) : null}
       </View>
 
-      {batch ? (
+      {panel ? (
+        <FilterPanel
+          settings={panel.settings}
+          picture={panel.picture}
+          isApplying={isBusy}
+          onChange={preview.change}
+          onCancel={preview.cancel}
+          onApply={() => void onApply()}
+        />
+      ) : batch ? (
         <View className="px-4">
           <Button
             variant="ghost"

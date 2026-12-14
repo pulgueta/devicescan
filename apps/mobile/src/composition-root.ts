@@ -256,6 +256,8 @@ export function filterBatch(documentId: string, filter: PageFilter, intensity: n
   );
 }
 
+export { jpegDataUri };
+
 export function openFilterPreview(documentId: string, pageId: string) {
   return inBatchOrder(async () => openPreview(await pageEditDeps(), documentId, pageId));
 }

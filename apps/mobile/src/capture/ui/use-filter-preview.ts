@@ -1,0 +1,127 @@
+import { useFocusEffect, useNavigation, usePreventRemove } from "expo-router";
+import { useCallback, useRef, useState } from "react";
+
+import {
+  closeFilterPreview,
+  filterBatch,
+  jpegDataUri,
+  openFilterPreview,
+  renderFilterPreview,
+} from "@/composition-root";
+
+import { previewQueue } from "../application/filter-panel";
+import type { FilterSettings } from "../application/filter-panel";
+import type { FilterPreview } from "../application/filter-preview";
+
+type Picture = { uri: string; autoChoice: string | undefined; ms: number };
+type Panel = { settings: FilterSettings; picture: Picture | null };
+type Session = {
+  handle: FilterPreview;
+  settings: FilterSettings;
+  applying: boolean;
+  request: (settings: FilterSettings) => void;
+  close: () => Promise<void>;
+};
+
+async function removeBase(handle: FilterPreview) {
+  try {
+    await closeFilterPreview(handle);
+  } catch (error) {
+    if (__DEV__) console.warn(`CLOSE_FILTER_PREVIEW failed: ${String(error)}`);
+  }
+}
+
+export function useFilterPreview(clearFailure: () => void, previewFailed: () => void) {
+  const navigation = useNavigation();
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const session = useRef<Session | null>(null);
+  const generation = useRef(0);
+  const closing = useRef<Promise<void> | undefined>(undefined);
+
+  const close = useCallback(() => {
+    generation.current += 1;
+    if (!session.current) return;
+    closing.current = session.current.close();
+    session.current = null;
+    setPanel(null);
+    clearFailure();
+  }, [clearFailure]);
+
+  useFocusEffect(useCallback(() => close, [close]));
+  const cancel = () => {
+    if (!session.current?.applying) close();
+  };
+  usePreventRemove(panel !== null, cancel);
+
+  const open = async (documentId: string, pageId: string) => {
+    if (!navigation.isFocused()) return;
+    const id = generation.current;
+    await closing.current;
+    if (id !== generation.current) return;
+    const handle = await openFilterPreview(documentId, pageId);
+    // The screen can lose focus before the base is ready.
+    if (id !== generation.current) {
+      await removeBase(handle);
+      return;
+    }
+
+    const settings = { filter: handle.filter, intensity: handle.filterIntensity };
+    const queue = previewQueue(
+      (value) => renderFilterPreview(handle, value.filter, value.intensity),
+      ({ bytes, autoChoice, ms }) => {
+        const picture = {
+          uri: jpegDataUri(bytes),
+          autoChoice: session.current?.settings.filter === "auto" ? autoChoice : undefined,
+          ms,
+        };
+        setPanel((current) => current && { ...current, picture });
+      },
+      () => {
+        if (!session.current?.applying) previewFailed();
+      },
+    );
+    // Apply and a loss of focus can close the same preview.
+    let cleanup: Promise<void> | undefined;
+    const finish = async () => {
+      await queue.close();
+      await removeBase(handle);
+    };
+    session.current = {
+      handle,
+      settings,
+      applying: false,
+      request: (value) => void queue.request(value),
+      close: () => (cleanup ??= finish()),
+    };
+    setPanel({ settings, picture: null });
+    void queue.request(settings);
+  };
+
+  const change = (settings: FilterSettings) => {
+    const current = session.current;
+    if (!current || current.applying) return;
+    current.settings = settings;
+    clearFailure();
+    setPanel((before) => before && { ...before, settings });
+    current.request(settings);
+  };
+
+  const apply = async (reload: () => Promise<unknown>) => {
+    const current = session.current;
+    if (!current || current.applying) return false;
+    current.applying = true;
+    try {
+      const { filter, intensity } = current.settings;
+      await filterBatch(current.handle.documentId, filter, intensity);
+      await current.close();
+      await reload();
+      if (session.current !== current) return false;
+      close();
+      return true;
+    } finally {
+      current.applying = false;
+    }
+  };
+
+  return { panel, open, change, cancel, apply };
+}

@@ -1,0 +1,132 @@
+import { Button } from "heroui-native/button";
+import { Slider } from "heroui-native/slider";
+import { Spinner } from "heroui-native/spinner";
+import { TagGroup } from "heroui-native/tag-group";
+import { Typography } from "heroui-native/text";
+import { ScrollView, View } from "react-native";
+
+import {
+  FILTERS,
+  autoNote,
+  hasSlider,
+  sliderLabel,
+  startIntensity,
+  stepIntensity,
+  valueText,
+} from "../application/filter-panel";
+import type { FilterSettings } from "../application/filter-panel";
+import { ROW_BUTTON } from "./crop-screen";
+
+export function FilterPanel({
+  settings: { filter, intensity },
+  picture,
+  isApplying,
+  onChange,
+  onCancel,
+  onApply,
+}: {
+  settings: FilterSettings;
+  picture: { autoChoice: string | undefined; ms: number } | null;
+  isApplying: boolean;
+  onChange: (settings: FilterSettings) => void;
+  onCancel: () => void;
+  onApply: () => void;
+}) {
+  const note = autoNote(filter, picture?.autoChoice);
+  const label = sliderLabel(filter);
+  const value = valueText(intensity);
+  return (
+    <ScrollView className="max-h-[65%] grow-0" contentContainerClassName="gap-3 px-4">
+      <Typography weight="bold" accessibilityRole="header" className="text-on-camera">
+        Filter for all pages
+      </Typography>
+      <TagGroup
+        accessibilityLabel="Filter for all pages"
+        selectionMode="single"
+        size="lg"
+        isDisabled={isApplying}
+        selectedKeys={[filter]}
+        onSelectionChange={(keys) => {
+          const selected = FILTERS.find(({ id }) => keys.has(id));
+          if (selected && selected.id !== filter) {
+            onChange({ filter: selected.id, intensity: startIntensity(selected.id) });
+          }
+        }}
+      >
+        <TagGroup.List>
+          {FILTERS.map(({ id, label: name }) => (
+            <TagGroup.Item
+              key={id}
+              id={id}
+              className={id === filter ? "bg-on-camera" : "bg-camera-control"}
+            >
+              <TagGroup.ItemLabel className={id === filter ? "text-camera" : "text-on-camera"}>
+                {name}
+              </TagGroup.ItemLabel>
+            </TagGroup.Item>
+          ))}
+        </TagGroup.List>
+      </TagGroup>
+      {note ? <Typography className="text-on-camera">{note}</Typography> : null}
+      {hasSlider(filter) ? (
+        <Slider
+          minValue={0}
+          maxValue={1}
+          step={0.01}
+          value={intensity}
+          isDisabled={isApplying}
+          onChange={(next) => {
+            if (typeof next === "number") onChange({ filter, intensity: next });
+          }}
+        >
+          <View className="flex-row justify-between">
+            <Typography className="text-on-camera">{label}</Typography>
+            <Slider.Output>
+              <Typography className="text-on-camera">{value}</Typography>
+            </Slider.Output>
+          </View>
+          <Slider.Track className="bg-camera-control">
+            <Slider.Fill className="bg-on-camera" />
+            <Slider.Thumb
+              accessible
+              accessibilityRole="adjustable"
+              accessibilityLabel={label}
+              accessibilityValue={{ text: value }}
+              accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+              onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+                if (actionName === "increment" || actionName === "decrement") {
+                  onChange({ filter, intensity: stepIntensity(intensity, actionName) });
+                }
+              }}
+            />
+          </Slider.Track>
+        </Slider>
+      ) : null}
+      {__DEV__ && picture ? (
+        <Typography className="text-xs text-on-camera">{`Preview: ${Math.round(picture.ms)} ms`}</Typography>
+      ) : null}
+      {filter === "black-and-white" ? (
+        <Typography className="text-on-camera">Higher keeps lighter marks black.</Typography>
+      ) : null}
+      <View className="flex-row flex-wrap gap-2">
+        <Button
+          variant="ghost"
+          className={`${ROW_BUTTON} bg-camera-control`}
+          isDisabled={isApplying}
+          onPress={onCancel}
+        >
+          <Button.Label className="text-on-camera">Cancel</Button.Label>
+        </Button>
+        <Button
+          variant="ghost"
+          className={`${ROW_BUTTON} bg-on-camera`}
+          isDisabled={isApplying}
+          onPress={onApply}
+        >
+          {isApplying ? <Spinner size="sm" /> : null}
+          <Button.Label className="text-camera">Apply to all pages</Button.Label>
+        </Button>
+      </View>
+    </ScrollView>
+  );
+}
