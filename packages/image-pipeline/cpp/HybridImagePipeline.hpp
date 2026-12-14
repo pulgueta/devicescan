@@ -20,6 +20,11 @@ class HybridImagePipeline : public HybridImagePipelineSpec {
                                                            const std::string& filter, double intensity) override;
   std::shared_ptr<Promise<ResizeRun>> resize(const std::string& inputPath, const std::string& outputPath,
                                              double maxEdge) override;
+  std::shared_ptr<Promise<ExportPageRun>> exportPage(const std::string& inputPath, const std::string& outputPath,
+                                                     double maxWidth, double maxHeight, ExportFormat format,
+                                                     double quality) override;
+  std::shared_ptr<Promise<double>> writePdf(const std::vector<PdfPage>& pages, const std::string& title,
+                                            const std::string& outputPath) override;
   std::shared_ptr<Promise<CropAid>> prepareCrop(const std::string& inputPath, const std::string& displayPath,
                                                 double displayEdge) override;
 };

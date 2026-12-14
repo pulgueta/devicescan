@@ -115,6 +115,12 @@ function fakes(
       if (next === undefined) throw new Error("No more resizes.");
       return next;
     },
+    exportPage: () => {
+      throw new Error("The check does not export a page.");
+    },
+    writePdf: () => {
+      throw new Error("The check does not write a PDF.");
+    },
     preparePreview: () => {
       throw new Error("The check does not make a preview base.");
     },

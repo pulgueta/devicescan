@@ -51,6 +51,14 @@ export type DetectRun = {
   detectMs: number;
 };
 
+export type ExportFormat = "jpeg" | "png";
+
+/** The size in pixels and the number of bytes in the output file. */
+export type ExportPageRun = { width: number; height: number; bytes: number };
+
+/** A saved page with no metadata. The page size is in PDF points. */
+export type PdfPage = { jpegPath: string; widthPt: number; heightPt: number };
+
 /** The size of the resized image in pixels, and the time of the full resize in milliseconds. */
 export type ResizeRun = { width: number; height: number; totalMs: number };
 
@@ -116,6 +124,17 @@ export type ImagePipeline = {
   >;
   /** Reads a JPEG or PNG photo upright and writes a smaller JPEG copy with a long edge of `maxEdge` or less. */
   resize(inputPath: string, outputPath: string, maxEdge: number): Promise<ResizeRun>;
+  /** Fit a saved page inside both pixel limits. Only JPEG uses the quality (1 to 100). */
+  exportPage(
+    inputPath: string,
+    outputPath: string,
+    maxWidth: number,
+    maxHeight: number,
+    format: ExportFormat,
+    quality: number,
+  ): Promise<ExportPageRun>;
+  /** Write the JPEG files in order, with no new encode. Return the PDF size in bytes. */
+  writePdf(pages: PdfPage[], title: string, outputPath: string): Promise<number>;
   /**
    * Reads a JPEG or PNG photo upright one time, writes a display copy as `resize` does (a long edge
    * of `displayEdge` or less), and gives the sizes and the aids of the classic detector for the

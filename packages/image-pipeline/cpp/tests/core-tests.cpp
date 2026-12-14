@@ -23,8 +23,10 @@
 #include "core/detect.hpp"
 #include "core/enhance.hpp"
 #include "core/exif.hpp"
+#include "core/export-page.hpp"
 #include "core/filter.hpp"
 #include "core/orientation.hpp"
+#include "core/pdf.hpp"
 #include "core/perspective.hpp"
 #include "core/photo.hpp"
 #include "core/preview.hpp"
@@ -591,7 +593,144 @@ static bool spans(const Segment& s, double a, double b, double tolerance) {
   return std::abs(first - a) <= tolerance && std::abs(last - b) <= tolerance;
 }
 
+// stb writes three components, even for grey input. Keep its tables and use one grey block.
+// The luminance codes for zero DC and end of block are 00 and 1010. Two 1 bits fill the byte.
+static std::string greyJpeg() {
+  std::string jpeg = encodeJpeg(patternImage(8, 8), 90);
+  size_t tables = jpeg.find("\xff\xc4");
+  return jpeg.substr(0, jpeg.find("\xff\xc0")) +
+         segment(0xc0, {8, 0, 8, 0, 8, 1, 1, 0x11, 0}) +
+         jpeg.substr(tables, jpeg.find("\xff\xda") - tables) +
+         segment(0xda, {1, 1, 0, 0, 63, 0}) + "\x2b\xff\xd9";
+}
+
+static void checkPdfOffsets(const std::string& pdf) {
+  size_t start = pdf.rfind("startxref\n");
+  CHECK(start != std::string::npos);
+  if (start == std::string::npos) return;
+  size_t table = std::stoull(pdf.substr(start + 10));
+  CHECK(pdf.compare(table, 7, "xref\n0 ") == 0);
+  size_t count = std::stoull(pdf.substr(table + 7));
+  CHECK(count > 2);
+  CHECK(pdf.find("/Size " + std::to_string(count), table) != std::string::npos);
+  size_t entry = pdf.find('\n', table + 7) + 1;
+  CHECK(pdf.substr(entry, 18) == "0000000000 65535 f");
+  for (size_t n = 1; n < count; n++) {
+    entry += 20;
+    std::string offset = pdf.substr(entry, 10);
+    CHECK(offset.find_first_not_of("0123456789") == std::string::npos);
+    CHECK(pdf.substr(entry + 10, 8) == " 00000 n");
+    CHECK(pdf.substr(std::stoull(offset)).starts_with(std::to_string(n) + " 0 obj\n"));
+  }
+  CHECK(pdf.substr(entry + 20).starts_with("trailer\n"));
+}
+
 int main() {
+  test("the PNG encoder keeps all RGB pixels and checks the edge limit", [] {
+    Image image = patternImage(37, 19);
+    encodePng(image, "build/rgb.png");
+    CHECK(readFile("build/rgb.png").starts_with("\x89PNG\r\n\x1a\n"));
+    CHECK(sameImage(image, decodeImage("build/rgb.png").image));
+    CHECK(!errorOf([] { encodePng(makeImage(65536, 1), "build/wide.png"); }).empty());
+  });
+
+  test("an export fits both limits, keeps the aspect and does not enlarge the page", [] {
+    std::string source = "build/source.jpg";
+    std::string output = "build/export.jpg";
+    writeFile(source, withSegments(encodeJpeg(patternImage(320, 160), 95),
+                                   segment(0xe1, "Exif") + segment(0xfe, "private")));
+    auto high = exportPage(source, output, 150, 60, "jpeg", 90);
+    CHECK(high.width == 120 && high.height == 60);
+    CHECK(high.bytes == readFile(output).size());
+    Image jpeg = decodeImage(output).image;
+    CHECK(jpeg.width == 120 && jpeg.height == 60);
+    for (auto marker : markersOf(readFile(output))) CHECK(marker != 0xe1 && marker != 0xfe);
+    auto low = exportPage(source, output, 150, 60, "jpeg", 40);
+    CHECK(low.bytes == readFile(output).size() && low.bytes < high.bytes);
+    auto full = exportPage(source, output, 500, 500, "jpeg", 100);
+    CHECK(full.width == 320 && full.height == 160);
+    auto png = exportPage(source, "build/export.png", 90, 200, "png", 1);
+    CHECK(png.width == 90 && png.height == 45);
+    CHECK(png.bytes == readFile("build/export.png").size());
+    CHECK(readFile("build/export.png").starts_with("\x89PNG"));
+    Image decoded = decodeImage("build/export.png").image;
+    CHECK(decoded.width == png.width && decoded.height == png.height);
+  });
+
+  test("an export refuses bad limits, format, quality or input", [] {
+    std::string source = "build/valid.jpg";
+    encodeJpeg(patternImage(8, 8), source, 90);
+    auto refuses = [&](double w, double h, const std::string& format, double quality) {
+      CHECK(!errorOf([&] { exportPage(source, "build/bad.jpg", w, h, format, quality); }).empty());
+    };
+    refuses(0, 10, "jpeg", 90);
+    refuses(5, -1, "png", 90);
+    refuses(INFINITY, 10, "jpeg", 90);
+    refuses(10, 10, "gif", 90);
+    refuses(10, 10, "jpeg", 0);
+    refuses(10, 10, "jpeg", 101);
+    refuses(10, 10, "png", NAN);
+    writeFile(source, "not an image");
+    refuses(10, 10, "jpeg", 90);
+  });
+
+  test("a PDF keeps both JPEG streams in order, fits the pages and has only a title", [] {
+    std::string rgb = encodeJpeg(patternImage(32, 16), 90);
+    std::string grey = greyJpeg();
+    writeFile("build/colour.jpg", rgb);
+    writeFile("build/grey.jpg", grey);
+    CHECK(decodeImage("build/grey.jpg").image.width == 8);
+    std::filesystem::create_directories("build/pdf");
+    std::string output = "build/pdf/pages.pdf";
+    auto bytes = writePdf({{"build/colour.jpg", 600, 800}, {"build/grey.jpg", 510.5, 510.5}},
+                          "Scan é 📄", output);
+    std::string pdf = readFile(output);
+    CHECK(bytes == pdf.size());
+    CHECK(pdf.starts_with("%PDF-1.4\n%"));
+    CHECK(pdf.ends_with("%%EOF\n"));
+    CHECK(pdf.find("/Count 2") != std::string::npos);
+    CHECK(pdf.find("/MediaBox [0 0 600 800]") < pdf.find("/MediaBox [0 0 510.5 510.5]"));
+    CHECK(pdf.find("/MediaBox [0 0 510.5 510.5]") != std::string::npos);
+    CHECK(pdf.find("600 0 0 300 0 250 cm") != std::string::npos);
+    CHECK(pdf.find("510.5 0 0 510.5 0 0 cm") != std::string::npos);
+    CHECK(pdf.find("stream\n" + rgb + "\nendstream") < pdf.find("stream\n" + grey + "\nendstream"));
+    CHECK(pdf.find("stream\n" + grey + "\nendstream") != std::string::npos);
+    CHECK(pdf.find("/Filter /DCTDecode") != std::string::npos);
+    CHECK(pdf.find("/DeviceRGB") != std::string::npos);
+    CHECK(pdf.find("/DeviceGray") != std::string::npos);
+    CHECK(pdf.find("/Title <FEFF005300630061006E002000E90020D83DDCC4>") != std::string::npos);
+    for (auto key : {"/Producer", "/Creator", "/Author", "/CreationDate", "/ModDate", "/ID", "/Metadata"}) {
+      CHECK(pdf.find(key) == std::string::npos);
+    }
+    checkPdfOffsets(pdf);
+    CHECK(filesIn("build/pdf") == std::vector<std::string>{"pages.pdf"});
+  });
+
+  test("a PDF failure keeps the old file and removes the temporary file", [] {
+    std::filesystem::create_directories("build/pdf-failure");
+    std::string output = "build/pdf-failure/old.pdf";
+    writeFile(output, "old");
+    PdfPage page{"build/page.jpg", 100, 200};
+    encodeJpeg(patternImage(16, 16), page.jpegPath, 90);
+    CHECK(!errorOf([&] { writePdf({}, "", output); }).empty());
+    for (double size : {0.0, -1.0, double(NAN), double(INFINITY)}) {
+      CHECK(!errorOf([&] { writePdf({{page.jpegPath, size, 200}}, "", output); }).empty());
+      CHECK(!errorOf([&] { writePdf({{page.jpegPath, 100, size}}, "", output); }).empty());
+    }
+    for (auto title : {"\xc0\x80", "\xe0\x80\x80", "\xed\xa0\x80", "\xf4\x90\x80\x80", "\xf0\x90"}) {
+      CHECK(!errorOf([&] { writePdf({page}, title, output); }).empty());
+    }
+    encodePng(patternImage(8, 8), "build/not-jpeg.png");
+    CHECK(!errorOf([&] { writePdf({page, {"build/not-jpeg.png", 100, 200}}, "", output); }).empty());
+    std::string four = readFile(page.jpegPath);
+    four.replace(four.find("\xff\xc0"), 19, segment(0xc0, {8, 0, 8, 0, 8, 4, 1, 17, 0, 2, 17, 0,
+                                                          3, 17, 0, 4, 17, 0}));
+    writeFile(page.jpegPath, four);
+    CHECK(!errorOf([&] { writePdf({page}, "", output); }).empty());
+    CHECK(readFile(output) == "old");
+    CHECK(filesIn("build/pdf-failure") == std::vector<std::string>{"old.pdf"});
+  });
+
   test("an identity quadrilateral keeps the pixels", [] {
     Image source = makeImage(64, 48);
     for (int y = 0; y < 48; y++) {

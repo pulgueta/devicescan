@@ -77,6 +77,22 @@ export interface PreviewFilterRun {
   autoChoice: string;
 }
 
+export type ExportFormat = "jpeg" | "png";
+
+/** The size in pixels and the number of bytes in the output file. */
+export interface ExportPageRun {
+  width: number;
+  height: number;
+  bytes: number;
+}
+
+/** A saved page with no metadata. The page size is in PDF points. */
+export interface PdfPage {
+  jpegPath: string;
+  widthPt: number;
+  heightPt: number;
+}
+
 /** The size of the resized image in pixels, and the time of the full resize in milliseconds. */
 export interface ResizeRun {
   width: number;
@@ -153,6 +169,17 @@ export interface ImagePipeline extends HybridObject<{ ios: "c++"; android: "c++"
    * pixels or less (never larger), and writes it to a JPEG file in the same way as `process`.
    */
   resize(inputPath: string, outputPath: string, maxEdge: number): Promise<ResizeRun>;
+  /** Fit a saved page inside both pixel limits. Only JPEG uses the quality (1 to 100). */
+  exportPage(
+    inputPath: string,
+    outputPath: string,
+    maxWidth: number,
+    maxHeight: number,
+    format: ExportFormat,
+    quality: number,
+  ): Promise<ExportPageRun>;
+  /** Write the JPEG files in order, with no new encode. Return the PDF size in bytes. */
+  writePdf(pages: PdfPage[], title: string, outputPath: string): Promise<number>;
   /**
    * Decodes a JPEG or PNG photo one time, as `process` does, for the manual crop. Writes an upright
    * display copy to `displayPath` as `resize` does, with a long edge of `displayEdge` pixels or less

@@ -30,7 +30,7 @@
 
 namespace pipeline {
 
-using File = std::unique_ptr<std::FILE, decltype(&std::fclose)>;
+using File = std::unique_ptr<std::FILE, int (*)(std::FILE*)>;
 
 static bool isJpeg(std::FILE* file) {
   unsigned char start[3] = {};
@@ -57,6 +57,7 @@ struct JpegFrame {
   int components = 0;
   int h[4] = {};  // The horizontal sampling factor of each component, 1 to 4.
   int v[4] = {};  // The vertical sampling factor of each component, 1 to 4.
+  int width = 0, height = 0, precision = 0;
 };
 
 // Reads the markers of a JPEG file from its start to the first frame header. Gives false when the
@@ -85,6 +86,9 @@ static bool readJpegFrame(std::FILE* file, JpegFrame& frame) {
       int count = data[5];
       if (count < 1 || count > 4 || length < 6 + 3 * count) break;
       if (std::fread(data + 6, 1, static_cast<size_t>(3 * count), file) != static_cast<size_t>(3 * count)) break;
+      frame.precision = data[0];
+      frame.height = data[1] << 8 | data[2];
+      frame.width = data[3] << 8 | data[4];
       frame.progressive = marker == 0xc2;
       frame.components = count;
       found = true;
@@ -101,6 +105,15 @@ static bool readJpegFrame(std::FILE* file, JpegFrame& frame) {
   }
   std::fseek(file, 0, SEEK_SET);
   return found;
+}
+
+JpegHeader readJpegHeader(std::FILE* file) {
+  JpegFrame frame;
+  if (!isJpeg(file) || !readJpegFrame(file, frame) || frame.precision != 8 ||
+      frame.width == 0 || frame.height == 0) {
+    throw std::runtime_error("Cannot read the JPEG frame.");
+  }
+  return {frame.width, frame.height, frame.components};
 }
 
 // The number of output channels: grey with alpha (2) and RGB with alpha (4) decode as RGBA, to put
@@ -254,14 +267,19 @@ static void appendTo(void* context, void* data, int size) {
   static_cast<std::string*>(context)->append(static_cast<const char*>(data), static_cast<size_t>(size));
 }
 
-std::string encodeJpeg(const Image& image, int quality) {
+static void checkEdges(const Image& image, const char* format) {
   // stb_image_write writes only the low 16 bits of each edge and reports success.
   if (image.width > kMaxJpegEdge || image.height > kMaxJpegEdge) {
     std::ostringstream message;
     message << "The image size " << image.width << " x " << image.height
-            << " is too large for a JPEG file. The maximum is " << kMaxJpegEdge << " pixels for each edge.";
+            << " is too large for a " << format << " file. The maximum is " << kMaxJpegEdge
+            << " pixels for each edge.";
     throw std::invalid_argument(message.str());
   }
+}
+
+std::string encodeJpeg(const Image& image, int quality) {
+  checkEdges(image, "JPEG");
   // stb_image_write writes the JFIF segment (APP0), the tables and the image data, and no other
   // segment. The host tests check that an output has no APP1 segment and no comment.
   std::string data;
@@ -272,7 +290,7 @@ std::string encodeJpeg(const Image& image, int quality) {
   return data;
 }
 
-void writeFileAtomic(const std::string& path, const std::string& data) {
+uint64_t writeStreamAtomic(const std::string& path, const std::function<void(std::FILE*)>& write) {
   // Random bits make the temporary name different for each process, and a number makes it
   // different for each write in this process. The output name is not in the temporary name, so
   // that the temporary name stays short.
@@ -286,15 +304,43 @@ void writeFileAtomic(const std::string& path, const std::string& data) {
   size_t slash = path.find_last_of('/');
   std::string folder = slash == std::string::npos ? "" : path.substr(0, slash + 1);
   std::string temporary = folder + "." + processBits + "-" + std::to_string(counter++) + ".tmp";
-  std::FILE* file = std::fopen(temporary.c_str(), "wb");
-  if (file == nullptr) throw std::runtime_error("Cannot write the file " + path + ".");
-  bool written = std::fwrite(data.data(), 1, data.size(), file) == data.size();
-  // fclose also writes the buffer, thus its result is part of the check.
-  written = std::fclose(file) == 0 && written;
-  if (!written || std::rename(temporary.c_str(), path.c_str()) != 0) {
+  File file(std::fopen(temporary.c_str(), "wb"), &std::fclose);
+  if (!file) throw std::runtime_error("Cannot write the file " + path + ".");
+  try {
+    write(file.get());
+    long bytes = std::ftell(file.get());
+    bool ok = bytes >= 0 && !std::ferror(file.get());
+    // The last buffer can fail at close.
+    if (std::fclose(file.release()) != 0 || !ok || std::rename(temporary.c_str(), path.c_str()) != 0) {
+      throw std::runtime_error("Cannot write the file " + path + ".");
+    }
+    return static_cast<uint64_t>(bytes);
+  } catch (...) {
+    file.reset();
     std::remove(temporary.c_str());
-    throw std::runtime_error("Cannot write the file " + path + ".");
+    throw;
   }
+}
+
+void writeFileAtomic(const std::string& path, const std::string& data) {
+  writeStreamAtomic(path, [&](std::FILE* file) {
+    if (std::fwrite(data.data(), 1, data.size(), file) != data.size()) {
+      throw std::runtime_error("Cannot write the file " + path + ".");
+    }
+  });
+}
+
+uint64_t encodePng(const Image& image, const std::string& path) {
+  checkEdges(image, "PNG");
+  return writeStreamAtomic(path, [&](std::FILE* file) {
+    // Write the buffer from stb directly. Do not make a second copy of the PNG.
+    auto save = [](void* out, void* data, int size) {
+      std::fwrite(data, 1, static_cast<size_t>(size), static_cast<std::FILE*>(out));
+    };
+    if (!stbi_write_png_to_func(save, file, image.width, image.height, 3, image.pixels.get(), 0)) {
+      throw std::runtime_error("Cannot encode the image.");
+    }
+  });
 }
 
 void encodeJpeg(const Image& image, const std::string& path, int quality) {

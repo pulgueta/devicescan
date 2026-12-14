@@ -19,6 +19,8 @@ namespace margelo::nitro::imagepipeline {
       prototype.registerHybridMethod("preparePreview", &HybridImagePipelineSpec::preparePreview);
       prototype.registerHybridMethod("previewFilter", &HybridImagePipelineSpec::previewFilter);
       prototype.registerHybridMethod("resize", &HybridImagePipelineSpec::resize);
+      prototype.registerHybridMethod("exportPage", &HybridImagePipelineSpec::exportPage);
+      prototype.registerHybridMethod("writePdf", &HybridImagePipelineSpec::writePdf);
       prototype.registerHybridMethod("prepareCrop", &HybridImagePipelineSpec::prepareCrop);
     });
   }

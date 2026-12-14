@@ -8,6 +8,8 @@
 #include "core/choose-outline.hpp"
 #include "core/codec.hpp"
 #include "core/detect.hpp"
+#include "core/export-page.hpp"
+#include "core/pdf.hpp"
 #include "core/photo.hpp"
 #include "core/preview.hpp"
 #include "core/process.hpp"
@@ -130,6 +132,28 @@ std::shared_ptr<Promise<ResizeRun>> HybridImagePipeline::resize(const std::strin
     pipeline::Photo photo = pipeline::loadPhoto(inputPath, maxEdge);
     pipeline::encodeJpeg(photo.image, outputPath, kJpegQuality);
     return ResizeRun(photo.image.width, photo.image.height, millisecondsSince(time));
+  });
+}
+
+std::shared_ptr<Promise<ExportPageRun>> HybridImagePipeline::exportPage(
+    const std::string& inputPath, const std::string& outputPath, double maxWidth, double maxHeight,
+    ExportFormat format, double quality) {
+  return Promise<ExportPageRun>::async([inputPath, outputPath, maxWidth, maxHeight, format, quality]() {
+    std::lock_guard<std::mutex> lock(heavyJob);
+    auto run = pipeline::exportPage(inputPath, outputPath, maxWidth, maxHeight,
+                                    format == ExportFormat::JPEG ? "jpeg" : "png", quality);
+    return ExportPageRun(run.width, run.height, static_cast<double>(run.bytes));
+  });
+}
+
+std::shared_ptr<Promise<double>> HybridImagePipeline::writePdf(
+    const std::vector<PdfPage>& pages, const std::string& title, const std::string& outputPath) {
+  return Promise<double>::async([pages, title, outputPath]() {
+    std::lock_guard<std::mutex> lock(heavyJob);
+    std::vector<pipeline::PdfPage> inputs;
+    inputs.reserve(pages.size());
+    for (const auto& page : pages) inputs.push_back({page.jpegPath, page.widthPt, page.heightPt});
+    return static_cast<double>(pipeline::writePdf(inputs, title, outputPath));
   });
 }
 

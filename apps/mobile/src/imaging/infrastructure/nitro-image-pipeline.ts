@@ -36,6 +36,9 @@ export const nitroImagePipeline: ImagePipeline = {
     getImagePipeline().previewFilter(basePath, outputPath, filter, intensity),
   resize: (inputPath, outputPath, maxEdge) =>
     getImagePipeline().resize(inputPath, outputPath, maxEdge),
+  exportPage: (inputPath, outputPath, maxWidth, maxHeight, format, quality) =>
+    getImagePipeline().exportPage(inputPath, outputPath, maxWidth, maxHeight, format, quality),
+  writePdf: (pages, title, outputPath) => getImagePipeline().writePdf(pages, title, outputPath),
   prepareCrop: async (inputPath, displayPath, displayEdge) => {
     const { outline, ...aid } = await getImagePipeline().prepareCrop(
       inputPath,

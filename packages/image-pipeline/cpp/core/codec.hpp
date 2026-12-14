@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdio>
+#include <functional>
 #include <string>
 
 #include "image.hpp"
@@ -47,6 +49,13 @@ struct ImageHeader {
 // checks.
 ImageHeader readImageHeader(const std::string& path);
 
+struct JpegHeader {
+  int width, height, components;
+};
+
+// Read the frame without a decode. Move the file back to its start.
+JpegHeader readJpegHeader(std::FILE* file);
+
 // The JPEG frame header has 16 bits for each edge.
 constexpr int kMaxJpegEdge = 65535;
 
@@ -67,6 +76,13 @@ std::string encodeJpeg(const Image& image, int quality);
 // or the rename. Callers write to a temporary folder that the app empties at each start.
 // Throws std::runtime_error when the file cannot be written.
 void writeFileAtomic(const std::string& path, const std::string& data);
+
+// The same atomic write for a stream. The callback must not close the file.
+// Return the number of bytes after the rename.
+uint64_t writeStreamAtomic(const std::string& path, const std::function<void(std::FILE*)>& write);
+
+// Write RGB pixels with no metadata. Use the same edge limit as for JPEG.
+uint64_t encodePng(const Image& image, const std::string& path);
 
 // encodeJpeg, then writeFileAtomic.
 void encodeJpeg(const Image& image, const std::string& path, int quality);

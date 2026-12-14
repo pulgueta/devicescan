@@ -23,6 +23,12 @@ namespace margelo::nitro::imagepipeline { struct PreviewBaseRun; }
 namespace margelo::nitro::imagepipeline { struct PreviewFilterRun; }
 // Forward declaration of `ResizeRun` to properly resolve imports.
 namespace margelo::nitro::imagepipeline { struct ResizeRun; }
+// Forward declaration of `ExportPageRun` to properly resolve imports.
+namespace margelo::nitro::imagepipeline { struct ExportPageRun; }
+// Forward declaration of `ExportFormat` to properly resolve imports.
+namespace margelo::nitro::imagepipeline { enum class ExportFormat; }
+// Forward declaration of `PdfPage` to properly resolve imports.
+namespace margelo::nitro::imagepipeline { struct PdfPage; }
 // Forward declaration of `CropAid` to properly resolve imports.
 namespace margelo::nitro::imagepipeline { struct CropAid; }
 
@@ -34,6 +40,10 @@ namespace margelo::nitro::imagepipeline { struct CropAid; }
 #include "PreviewBaseRun.hpp"
 #include "PreviewFilterRun.hpp"
 #include "ResizeRun.hpp"
+#include "ExportPageRun.hpp"
+#include "ExportFormat.hpp"
+#include "PdfPage.hpp"
+#include <vector>
 #include "CropAid.hpp"
 
 namespace margelo::nitro::imagepipeline {
@@ -72,6 +82,8 @@ namespace margelo::nitro::imagepipeline {
       virtual std::shared_ptr<Promise<PreviewBaseRun>> preparePreview(const std::string& inputPath, const Quad& corners, const std::string& outputPath, double maxEdge) = 0;
       virtual std::shared_ptr<Promise<PreviewFilterRun>> previewFilter(const std::string& basePath, const std::string& outputPath, const std::string& filter, double intensity) = 0;
       virtual std::shared_ptr<Promise<ResizeRun>> resize(const std::string& inputPath, const std::string& outputPath, double maxEdge) = 0;
+      virtual std::shared_ptr<Promise<ExportPageRun>> exportPage(const std::string& inputPath, const std::string& outputPath, double maxWidth, double maxHeight, ExportFormat format, double quality) = 0;
+      virtual std::shared_ptr<Promise<double>> writePdf(const std::vector<PdfPage>& pages, const std::string& title, const std::string& outputPath) = 0;
       virtual std::shared_ptr<Promise<CropAid>> prepareCrop(const std::string& inputPath, const std::string& displayPath, double displayEdge) = 0;
 
     protected:
