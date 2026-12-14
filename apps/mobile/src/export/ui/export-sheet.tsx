@@ -1,4 +1,4 @@
-import { usePreventRemove } from "expo-router";
+import { Stack, usePreventRemove } from "expo-router";
 import { Alert } from "heroui-native/alert";
 import { Button } from "heroui-native/button";
 import { Description } from "heroui-native/description";
@@ -12,7 +12,7 @@ import { Typography } from "heroui-native/text";
 import { TextField } from "heroui-native/text-field";
 import { useEffect, useRef, useState } from "react";
 import type { ComponentRef } from "react";
-import { AccessibilityInfo, Keyboard, ScrollView, View } from "react-native";
+import { AccessibilityInfo, BackHandler, Keyboard, ScrollView, View } from "react-native";
 
 import { exportDocument, readExportChoices, writeExportChoices } from "@/composition-root";
 
@@ -81,7 +81,17 @@ export function ExportSheet({ id }: { id: string }) {
   const busy = useRef(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const onAccent = useThemeColor("accent-foreground");
-  usePreventRemove(running);
+  // The Android form sheet can always close with a swipe (react-native-screens makes it hideable). A
+  // prevented removal there leaves the native stack and the JS state different. Thus only iOS
+  // prevents it; on Android a swipe closes the sheet and the export ends in the edit queue.
+  usePreventRemove(running && process.env.EXPO_OS !== "android");
+
+  // On Android, Back closes a form sheet also when the screen prevents its removal.
+  useEffect(() => {
+    if (!running) return undefined;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => true);
+    return () => subscription.remove();
+  }, [running]);
 
   useEffect(() => {
     void readExportChoices().then((saved) => setFields(fieldsFrom(saved)));
@@ -141,6 +151,8 @@ export function ExportSheet({ id }: { id: string }) {
         if (feedback) scroll.current?.scrollToEnd({ animated: false });
       }}
     >
+      {/* No swipe closes the sheet while an export runs. */}
+      <Stack.Screen options={{ gestureEnabled: !running }} />
       {/* The native stack shows the grabber only on iOS. */}
       {process.env.EXPO_OS === "android" ? (
         <View className="h-1 w-8 self-center rounded-full bg-muted" />
