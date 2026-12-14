@@ -1,4 +1,5 @@
 import Crop from "@expo/material-symbols/crop.xml";
+import Filter from "@expo/material-symbols/filter.xml";
 import MoreVert from "@expo/material-symbols/more_vert.xml";
 import Share from "@expo/material-symbols/share.xml";
 import Signature from "@expo/material-symbols/signature.xml";
@@ -8,13 +9,15 @@ import { Stack } from "expo-router";
 import { useThemeColor } from "heroui-native/hooks";
 import { View } from "react-native";
 
-// The actions have no feature behind them yet, thus they do nothing.
-export function DocumentToolbar() {
-  const [container, onContainer, primary, onPrimary] = useThemeColor([
+import type { DocumentToolbarProps } from "./document-toolbar";
+
+export function DocumentToolbar({ onCrop, onFilter }: DocumentToolbarProps) {
+  const [container, onContainer, primary, onPrimary, muted] = useThemeColor([
     "surface-secondary",
     "foreground",
     "accent",
     "accent-foreground",
+    "muted",
   ]);
 
   return (
@@ -35,8 +38,15 @@ export function DocumentToolbar() {
               fabContentColor: onPrimary,
             }}
           >
-            <IconButton>
-              <Icon source={Crop} tint={onContainer} contentDescription="Crop" />
+            <IconButton enabled={!!onCrop} onClick={() => onCrop?.()}>
+              <Icon source={Crop} tint={onCrop ? onContainer : muted} contentDescription="Crop" />
+            </IconButton>
+            <IconButton enabled={!!onFilter} onClick={() => onFilter?.()}>
+              <Icon
+                source={Filter}
+                tint={onFilter ? onContainer : muted}
+                contentDescription="Filter"
+              />
             </IconButton>
             <IconButton>
               <Icon source={Signature} tint={onContainer} contentDescription="Sign" />

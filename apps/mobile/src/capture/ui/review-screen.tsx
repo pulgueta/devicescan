@@ -1,4 +1,4 @@
-import { useFocusEffect, useNavigation, useRouter } from "expo-router";
+import { useFocusEffect, useNavigation, usePreventRemove, useRouter } from "expo-router";
 import { Alert } from "heroui-native/alert";
 import { Button } from "heroui-native/button";
 import { Spinner } from "heroui-native/spinner";
@@ -7,7 +7,14 @@ import { useCallback, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { AccessibilityInfo, Image, View } from "react-native";
 
-import { deletePage, movePage, rotatePage, saveCurrentBatch } from "@/composition-root";
+import {
+  deletePage,
+  filterBatch,
+  movePage,
+  openFilterPreview,
+  rotatePage,
+  saveCurrentBatch,
+} from "@/composition-root";
 import { usePageImage } from "@/library/ui/document-screen";
 import { ThemedSymbol } from "@/shared/ui/themed-symbol";
 
@@ -24,7 +31,7 @@ import {
 import type { ReviewState } from "../application/review-state";
 import { BatchStrip, useBatch } from "./batch-strip";
 import { ROW_BUTTON } from "./crop-screen";
-import { FilterPanel } from "./filter-panel";
+import { FILTER_FAILED, FILTER_NOT_OPENED, PREVIEW_FAILED, FilterPanel } from "./filter-panel";
 import { useFilterPreview } from "./use-filter-preview";
 
 const NOT_SAVED = {
@@ -39,15 +46,6 @@ const NOT_DELETED = {
 };
 const NOT_OPENED = { title: "The camera did not open", detail: "The batch did not change." };
 const CROP_NOT_OPENED = { title: "The crop did not open", detail: "The page did not change." };
-const FILTER_NOT_OPENED = {
-  title: "The filters did not open",
-  detail: "The pages did not change.",
-};
-const PREVIEW_FAILED = { title: "The preview did not update", detail: "The pages did not change." };
-const FILTER_FAILED = {
-  title: "The filter was not applied to all pages",
-  detail: "Some pages can have the new filter. The other pages did not change.",
-};
 const NO_OUTLINE = "The app did not find the page edges. Set the crop.";
 const TRY_AGAIN = "Try again.";
 const SAVED = "Document saved.";
@@ -201,11 +199,12 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
   const [working, setWorking] = useState<"rotate" | "filter" | "save" | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const clearFailure = useCallback(() => setFailure(null), []);
-  const preview = useFilterPreview(clearFailure, () => {
+  const preview = useFilterPreview(openFilterPreview, filterBatch, clearFailure, () => {
     setFailure(PREVIEW_FAILED);
     announceFailure(PREVIEW_FAILED);
   });
   const { panel } = preview;
+  usePreventRemove(panel !== null, preview.cancel);
   // The page of the undo message, or null when the message does not show.
   const [undoId, setUndoId] = useState<string | null>(null);
   // Two presses in one frame come before the render that disables the controls. The ref stops the

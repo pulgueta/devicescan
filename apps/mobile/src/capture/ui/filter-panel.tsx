@@ -17,6 +17,19 @@ import {
 import type { FilterSettings } from "../application/filter-panel";
 import { ROW_BUTTON } from "./crop-screen";
 
+export const FILTER_NOT_OPENED = {
+  title: "The filters did not open",
+  detail: "The pages did not change.",
+};
+export const PREVIEW_FAILED = {
+  title: "The preview did not update",
+  detail: "The pages did not change.",
+};
+export const FILTER_FAILED = {
+  title: "The filter was not applied to all pages",
+  detail: "Some pages can have the new filter. The other pages did not change.",
+};
+
 export function FilterPanel({
   settings: { filter, intensity },
   picture,

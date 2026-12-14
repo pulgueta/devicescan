@@ -23,6 +23,14 @@ export default function RootLayout() {
           }}
         />
         <Stack.Screen
+          name="document/crop"
+          options={{ headerShown: false, gestureEnabled: false, statusBarStyle: "light" }}
+        />
+        <Stack.Screen
+          name="document/filter"
+          options={{ headerShown: false, statusBarStyle: "light" }}
+        />
+        <Stack.Screen
           name="scan"
           options={{ presentation: "fullScreenModal", headerShown: false, statusBarStyle: "light" }}
         />
