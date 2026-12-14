@@ -170,6 +170,8 @@ Save to folder opens the picker each time. Only the encrypted setting `export.la
 
 For export, use the saved page, not the original photo. `exportPage` fits the page inside both pixel limits. It never makes the page larger. It writes a JPEG or PNG file with no metadata. `writePdf` copies each JPEG into the PDF in order, with no change to the bytes (`DCTDecode`). It centres the image on the page. The title is the only PDF metadata.
 
+`processPhoto` measures the quality of the cropped page before the filter (`cpp/core/quality.cpp`). It gives two flags: `blurry` (the sharpness of `frameSharpness` on a grey copy of 640 px is less than 0.18) and `glare` (more than 0.80 % of the page is clipped white with near-white neighbours). When more than 10 % of the page is near white, the paper itself is near white and the glare flag stays off. `bun run quality` in `packages/image-pipeline` tunes the limits on the test set and on blurred and glared copies made by code.
+
 Rules for each photo and each output file:
 
 - Input: JPEG or PNG files. A 16-bit PNG becomes 8-bit, and a PNG with transparency is put on white. The decoder reads the file header before it allocates memory for the pixels. It refuses a file whose header does not read, an image of more than 64 megapixels, and a file whose decode needs more than 400 MB of memory (`cpp/core/codec.cpp` has the formula). Thus a 64-megapixel progressive JPEG or 16-bit PNG gives an error, not a stop of the app. A 50-megapixel baseline JPEG and a 12-megapixel photo are in the limit. One exception: an interlaced 16-bit RGBA PNG file of 12 megapixels and more than approximately 55 MB.
