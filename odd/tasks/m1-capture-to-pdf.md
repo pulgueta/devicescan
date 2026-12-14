@@ -942,6 +942,20 @@ Route: delegated (one Codex writer, 17 files). The parent read `document-detail.
 
 Evidence (Pi): RED (migration and schema tests 10 fail; start and scan line 2 fail; slip 8 fail; the new repository and event tests fail). GREEN focused 301 pass. `bun run test`: 777 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. `expo export` Android and iOS: exit 0.
 
+Commits: `8719861 feat(export): record shares and saves on the routing slip`, `4ee6f7c docs(architecture): describe the fixed routes`, `fb33aa0 docs(odd): plan T12 and record T12.1`. Assessment: medium, `review_due` false, `under_budget`.
+
+### T12.2 code done (device check pending)
+
+Route: delegated (one Codex writer, 12 files). The parent wrote the UI text and read `share-save.ts` and the composition root part.
+
+- `expo-sharing` 58.0.24, with no config plugin (the plugin is for receiving shares). `expo install` exited 1 only because it could not write the plugin into `app.config.ts`; the package is installed.
+- Ports `ShareSheet`, `FolderPicker`, `FolderFiles` and their adapters (`export/infrastructure/share-save.ts`). Copy into the picked folder with no JS buffer: Android `File.move(directory, { overwrite: false })` (a native stream into the SAF tree); iOS `File.copy(target, { overwrite: false })` (`FileManager.copyItem`). Expo refuses an existing name before the Android provider can number it (`CopyMoveStrategy.kt:172`), thus the app adds " (2)", " (3)" on both systems (`freeFileName`).
+- `export/application/share-save.ts`: `shareDocument` (export, then the share sheet, then `recordShare`, then the folder is emptied) and `saveDocument` (export, the picker at `export.lastFolder`, the copies, a rollback of the copies on a failure, then the setting, `recordSave`, the folder emptied). A cancel or a closed screen writes no event.
+- Queues: the export stays in the edit queue (`inBatchOrder`); a second queue `inExportOrder` keeps one share or save job at a time on the export folder; the edit queue is free while a system sheet is open.
+- Sheet: "Share" and "Save to folder"; the line "To share more than one image, save them to a folder." with Share disabled; the sheet closes after a share or a save ("The file is saved." / "The files are saved." to the screen reader); the Alerts "The share sheet did not open" / "No file was shared. Try again." and "The files were not saved" / "No file was saved. Try again.".
+
+Evidence (Pi): RED focused 83 pass, 14 fail; GREEN 100 pass. `bun run test`: 794 + 14 + 41 pass. Typecheck, lint, `format:check`, `git diff --check`: exit 0. No `StyleSheet`, no `TODO(copy)`. `expo export` Android and iOS: exit 0.
+
 ## Work location (since 2026-12-13)
 
 Owner order of 2026-12-13: the code lives on the Raspberry Pi (T3 environment "mcqueen"); the work thread there uses Opus 5.5 at high effort. The MacBook is only for the iOS Simulator and the Android Emulator. The branch `feat/m1-capture-to-pdf` is on `origin` (the owner selected GitHub as the transfer path between the two machines). `main` does not change, and no pull request is opened without an order. A native build for the simulators uses a temporary copy of the code on the MacBook, deleted after the build.
