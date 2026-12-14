@@ -343,6 +343,10 @@ Oxlint enforces the first two rules. A review enforces the others.
 
 Navigation uses the native components of each system: a native stack and native tabs from Expo Router. The Scan control is a separate button beside the tab bar on iOS and an extended FAB on Android. The scan route is a full-screen modal with its own stack: the camera, the review screen, the retake camera and the crop editor.
 
+The document pager keeps the selected page by ID when the screen gets focus again.
+For a saved document, Crop changes the selected page. Filter changes all pages.
+The review screen and the document filter editor give their own open and apply functions to `useFilterPreview`.
+
 ## Identity
 
 `brand.json` at the repository root holds the display name, the slug, the URL scheme, the iOS bundle identifier and the Android package. `apps/mobile/app.config.ts` reads it. No other file holds these values.
