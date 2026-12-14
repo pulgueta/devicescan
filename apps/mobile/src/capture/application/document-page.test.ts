@@ -82,6 +82,8 @@ function fakes(pages = [page]) {
         enhanceMs: 1,
         encodeMs: 1,
         autoChoice: filter,
+        blurry: false,
+        glare: false,
         detect: null,
       };
     },

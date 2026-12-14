@@ -63,6 +63,8 @@ function fakes(detected: Quad | null = outline) {
           enhanceMs: 1,
           filterMs: 1,
           autoChoice: filter === "auto" ? "colour" : filter,
+          blurry: false,
+          glare: false,
           encodeMs: 1,
           // The page has its own size: the crop and the perspective change the size.
           width: 2480,

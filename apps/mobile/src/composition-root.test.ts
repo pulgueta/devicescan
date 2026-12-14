@@ -187,6 +187,8 @@ void mock.module("image-pipeline", () => ({
         sourceHeight: 3024,
         filterMs: 7,
         autoChoice: filter === "auto" ? "greyscale" : filter,
+        blurry: true,
+        glare: false,
         ...detect,
       };
     },
@@ -415,7 +417,7 @@ describe("the app with the encrypted database", () => {
 
     expect(nativeCorners.at(-1)).toBeUndefined();
     expect(nativeFilters.at(-1)).toEqual(["auto", 0.4]);
-    expect(run).toMatchObject({ filterMs: 7, autoChoice: "greyscale" });
+    expect(run).toMatchObject({ filterMs: 7, autoChoice: "greyscale", blurry: true, glare: false });
     expect(run.detect).toEqual({ corners: null, confidence: 0.2, detectMs: 1 });
   });
 

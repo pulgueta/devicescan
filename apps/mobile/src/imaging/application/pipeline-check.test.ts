@@ -45,6 +45,8 @@ function run(
     enhanceMs,
     filterMs: enhanceMs,
     autoChoice: "colour",
+    blurry: false,
+    glare: false,
     encodeMs,
     ...SIZES,
     detect,

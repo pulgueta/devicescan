@@ -466,8 +466,10 @@ std::pair<int, int> longestRun(const std::vector<int>& counts) {
 
 }  // namespace
 
-GrayImage detectionImage(const Image& image) {
-  Size size = fitSize({image.width, image.height}, INT64_MAX, kDetectEdge);
+GrayImage detectionImage(const Image& image) { return grayCopy(image, kDetectEdge); }
+
+GrayImage grayCopy(const Image& image, int maxEdge) {
+  Size size = fitSize({image.width, image.height}, INT64_MAX, maxEdge);
   Image small;
   const Image* source = &image;
   if (size.width != image.width || size.height != image.height) {

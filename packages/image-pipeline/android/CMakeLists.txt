@@ -27,6 +27,7 @@ add_library(${PACKAGE_NAME} SHARED
   ../cpp/core/photo.cpp
   ../cpp/core/preview.cpp
   ../cpp/core/process.cpp
+  ../cpp/core/quality.cpp
   ../cpp/core/resize.cpp
   ../cpp/core/sharpness.cpp
   ../cpp/core/test-photo.cpp

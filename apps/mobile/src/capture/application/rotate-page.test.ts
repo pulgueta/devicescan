@@ -72,6 +72,8 @@ function fakes(pages: Page[] = [page("p1"), page("p2")]) {
           enhanceMs: 1,
           filterMs: 1,
           autoChoice: filter === "auto" ? "colour" : filter,
+          blurry: false,
+          glare: false,
           encodeMs: 1,
           // A quarter turn exchanges the width and the height.
           width: 3508,

@@ -16,6 +16,7 @@ export const nitroImagePipeline: ImagePipeline = {
       filter,
       intensity,
     );
+    // Keep both quality flags in the run. Only the optional fields need a conversion.
     // Nitro gives no `detect` property when the caller gave the corners, and no `corners` property
     // when the detector found no outline.
     return {

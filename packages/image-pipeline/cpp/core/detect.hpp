@@ -38,6 +38,9 @@ struct Detection {
   double confidence = 0;
 };
 
+// Reduce the long edge to maxEdge or less. Then calculate the luma of each pixel.
+GrayImage grayCopy(const Image& image, int maxEdge);
+
 // The gray image for the detector: an area-average downscale of `image` to a long edge of
 // kDetectEdge or less, then the luma of each pixel.
 GrayImage detectionImage(const Image& image);

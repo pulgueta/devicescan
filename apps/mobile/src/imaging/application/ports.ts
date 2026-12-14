@@ -37,6 +37,9 @@ export type PipelineRun = {
   sourceHeight: number;
   workingWidth: number;
   workingHeight: number;
+  /** Warnings for the crop before the filter. */
+  blurry: boolean;
+  glare: boolean;
   detect: DetectRun | null;
 };
 

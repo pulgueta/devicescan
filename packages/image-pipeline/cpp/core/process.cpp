@@ -5,6 +5,7 @@
 #include "codec.hpp"
 #include "filter.hpp"
 #include "photo.hpp"
+#include "quality.hpp"
 
 namespace pipeline {
 
@@ -59,6 +60,10 @@ PageRun processPhoto(const std::string& inputPath, const std::optional<Quad>& co
     page = cropPage(photo, quad);
   }
   run.perspectiveMs = millisecondsSince(time);
+  PageQuality warnings = pageQuality(page);
+  run.blurry = warnings.blurry;
+  run.glare = warnings.glare;
+  time = Clock::now();
   FilterRun result = applyFilter(page, filter, intensity);
   run.filterMs = millisecondsSince(time);
   run.enhanceMs = result.enhanceMs;

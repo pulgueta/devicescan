@@ -24,6 +24,9 @@ struct PageRun {
   double encodeMs = 0;
   // The filter in use. For Auto this is "colour" or "greyscale".
   std::string autoChoice;
+  // Warnings for the crop before the filter.
+  bool blurry = false;
+  bool glare = false;
   // The size of the output page.
   Size page{};
   // The upright size of the source photo, and the size that the perspective step used.

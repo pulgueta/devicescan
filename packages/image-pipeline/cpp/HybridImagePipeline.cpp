@@ -102,7 +102,7 @@ std::shared_ptr<Promise<PipelineRun>> HybridImagePipeline::process(const std::st
     }
     return PipelineRun(run.decodeMs, run.perspectiveMs, run.filterMs, run.enhanceMs, run.encodeMs,
                        run.autoChoice, run.page.width, run.page.height, run.source.width, run.source.height,
-                       run.working.width, run.working.height, detect);
+                       run.working.width, run.working.height, run.blurry, run.glare, detect);
   });
 }
 

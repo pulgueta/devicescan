@@ -54,11 +54,13 @@ namespace margelo::nitro::imagepipeline {
     double sourceHeight     SWIFT_PRIVATE;
     double workingWidth     SWIFT_PRIVATE;
     double workingHeight     SWIFT_PRIVATE;
+    bool blurry     SWIFT_PRIVATE;
+    bool glare     SWIFT_PRIVATE;
     std::optional<DetectRun> detect     SWIFT_PRIVATE;
 
   public:
     PipelineRun() = default;
-    explicit PipelineRun(double decodeMs, double perspectiveMs, double filterMs, double enhanceMs, double encodeMs, std::string autoChoice, double width, double height, double sourceWidth, double sourceHeight, double workingWidth, double workingHeight, std::optional<DetectRun> detect): decodeMs(decodeMs), perspectiveMs(perspectiveMs), filterMs(filterMs), enhanceMs(enhanceMs), encodeMs(encodeMs), autoChoice(autoChoice), width(width), height(height), sourceWidth(sourceWidth), sourceHeight(sourceHeight), workingWidth(workingWidth), workingHeight(workingHeight), detect(detect) {}
+    explicit PipelineRun(double decodeMs, double perspectiveMs, double filterMs, double enhanceMs, double encodeMs, std::string autoChoice, double width, double height, double sourceWidth, double sourceHeight, double workingWidth, double workingHeight, bool blurry, bool glare, std::optional<DetectRun> detect): decodeMs(decodeMs), perspectiveMs(perspectiveMs), filterMs(filterMs), enhanceMs(enhanceMs), encodeMs(encodeMs), autoChoice(autoChoice), width(width), height(height), sourceWidth(sourceWidth), sourceHeight(sourceHeight), workingWidth(workingWidth), workingHeight(workingHeight), blurry(blurry), glare(glare), detect(detect) {}
 
   public:
     friend bool operator==(const PipelineRun& lhs, const PipelineRun& rhs) = default;
@@ -86,6 +88,8 @@ namespace margelo::nitro {
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "sourceHeight"))),
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "workingWidth"))),
         JSIConverter<double>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "workingHeight"))),
+        JSIConverter<bool>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "blurry"))),
+        JSIConverter<bool>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "glare"))),
         JSIConverter<std::optional<margelo::nitro::imagepipeline::DetectRun>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "detect")))
       );
     }
@@ -103,6 +107,8 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "sourceHeight"), JSIConverter<double>::toJSI(runtime, arg.sourceHeight));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "workingWidth"), JSIConverter<double>::toJSI(runtime, arg.workingWidth));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "workingHeight"), JSIConverter<double>::toJSI(runtime, arg.workingHeight));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "blurry"), JSIConverter<bool>::toJSI(runtime, arg.blurry));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "glare"), JSIConverter<bool>::toJSI(runtime, arg.glare));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "detect"), JSIConverter<std::optional<margelo::nitro::imagepipeline::DetectRun>>::toJSI(runtime, arg.detect));
       return obj;
     }
@@ -126,6 +132,8 @@ namespace margelo::nitro {
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "sourceHeight")))) return false;
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "workingWidth")))) return false;
       if (!JSIConverter<double>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "workingHeight")))) return false;
+      if (!JSIConverter<bool>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "blurry")))) return false;
+      if (!JSIConverter<bool>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "glare")))) return false;
       if (!JSIConverter<std::optional<margelo::nitro::imagepipeline::DetectRun>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "detect")))) return false;
       return true;
     }

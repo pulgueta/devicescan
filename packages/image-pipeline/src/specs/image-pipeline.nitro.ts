@@ -37,6 +37,9 @@ export interface PipelineRun {
   sourceHeight: number;
   workingWidth: number;
   workingHeight: number;
+  /** Warnings for the crop before the filter. */
+  blurry: boolean;
+  glare: boolean;
   /** The result of the detector. Absent when the caller gave the corners. */
   detect?: DetectRun;
 }

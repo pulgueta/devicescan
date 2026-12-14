@@ -93,6 +93,8 @@ function fakes(pages: Page[] = [page("p1"), page("p2")]) {
           enhanceMs: 1,
           filterMs: 1,
           autoChoice: filter === "auto" ? "colour" : filter,
+          blurry: false,
+          glare: false,
           encodeMs: 1,
           width: 3300,
           height: 2700,

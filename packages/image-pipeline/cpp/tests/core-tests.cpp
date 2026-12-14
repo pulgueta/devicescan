@@ -2199,6 +2199,30 @@ int main() {
     std::remove("build/base.jpg");
   });
 
+  test("processPhoto checks the crop for blur and glare before the filter", [] {
+    Quad full{{0, 0}, {640, 0}, {640, 480}, {0, 480}};
+    auto process = [&](const Image& image) {
+      writeFile("build/quality.png", pngOf(image.row(0), 640, 480, 3));
+      return processPhoto("build/quality.png", full, "build/quality.jpg", 90, "black-and-white");
+    };
+
+    Image page = pageScene(640, 480, full, 31);
+    PageRun sharp = process(page);
+    CHECK(!sharp.blurry && !sharp.glare);
+    PageRun blurred = process(boxBlurred(page, 3));
+    CHECK(blurred.blurry && !blurred.glare);
+
+    // The filter makes the paper white. Only the original crop shows the spot.
+    for (int y = 40; y < 120; y++) std::memset(pixel(page, 200, y), 255, 80 * 3);
+    PageRun spot = process(page);
+    CHECK(spot.glare && !spot.blurry);
+
+    std::memset(page.row(0), 255, 640 * 480 * 3);
+    CHECK(!process(page).glare);
+    std::remove("build/quality.png");
+    std::remove("build/quality.jpg");
+  });
+
   test("ten edits from the source keep the final bytes, but ten edits from the last page lose detail", [] {
     Image source = patternImage(128, 96);
     writeFile("build/edits.png", pngOf(source.row(0), 128, 96, 3));
