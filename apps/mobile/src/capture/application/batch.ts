@@ -109,9 +109,12 @@ export async function saveBatch(
       pageCount: draft.pages.length,
       source: batchSource(draft.pages.map((page) => page.source)),
     },
-    // No shadow removal (F29) and no text recognition (M2) exist yet. Thus the event has no word
-    // count.
-    { kind: "processed", documentId, occurredAt: savedAt, shadowsRemoved: false },
+    {
+      kind: "processed",
+      documentId,
+      occurredAt: savedAt,
+      shadowsRemoved: draft.pages.some((page) => page.removeShadows && page.filter !== "original"),
+    },
     { kind: "encrypted", documentId, occurredAt: savedAt },
   ]);
 }

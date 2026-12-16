@@ -85,7 +85,7 @@ export async function renderPage(
       workFiles.path(pageWork),
       page.filter,
       page.filterIntensity,
-      false,
+      page.removeShadows,
     );
     await pipeline.resize(workFiles.path(pageWork), workFiles.path(thumbnailWork), THUMBNAIL_EDGE);
 

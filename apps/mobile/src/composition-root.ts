@@ -25,6 +25,7 @@ import {
   filterBatch as applyBatchFilter,
   filterBatchPage,
 } from "@/capture/application/filter-page";
+import type { PageShadow } from "@/capture/application/filter-page";
 import {
   closeFilterPreview as closePreview,
   openFilterPreview as openPreview,
@@ -284,9 +285,14 @@ export function filterPage(
   );
 }
 
-export function filterBatch(documentId: string, filter: PageFilter, intensity: number) {
+export function filterBatch(
+  documentId: string,
+  filter: PageFilter,
+  intensity: number,
+  shadow: PageShadow,
+) {
   return inBatchOrder(async () =>
-    applyBatchFilter(await pageEditDeps(), documentId, filter, intensity),
+    applyBatchFilter(await pageEditDeps(), documentId, filter, intensity, shadow),
   );
 }
 
@@ -317,9 +323,14 @@ export function openDocumentFilterPreview(documentId: string, pageId: string) {
   return inBatchOrder(async () => openDocumentPreview(await pageEditDeps(), documentId, pageId));
 }
 
-export function filterDocument(documentId: string, filter: PageFilter, intensity: number) {
+export function filterDocument(
+  documentId: string,
+  filter: PageFilter,
+  intensity: number,
+  shadow: PageShadow,
+) {
   return inBatchOrder(async () =>
-    applyDocumentFilter(await pageEditDeps(), documentId, filter, intensity),
+    applyDocumentFilter(await pageEditDeps(), documentId, filter, intensity, shadow),
   );
 }
 
@@ -394,12 +405,18 @@ export async function writeExportChoices(choices: ExportChoices) {
 }
 
 // Render and close use only work files. The slider must not wait for a full batch render.
-export function renderFilterPreview(handle: FilterPreview, filter: PageFilter, intensity: number) {
+export function renderFilterPreview(
+  handle: FilterPreview,
+  filter: PageFilter,
+  intensity: number,
+  removeShadows: boolean,
+) {
   return renderPreview(
     { pipeline: nitroImagePipeline, workFiles: workFolder, newId: randomUUID },
     handle,
     filter,
     intensity,
+    removeShadows,
   );
 }
 

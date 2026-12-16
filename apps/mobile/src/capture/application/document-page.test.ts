@@ -35,6 +35,7 @@ const page: Page = {
   removeShadows: false,
 };
 
+const shadow = { pageId: "p1", removeShadows: false };
 const failure = (job: Promise<unknown>) => job.then(() => "no error", String);
 
 function fakes(pages = [page]) {
@@ -208,9 +209,11 @@ test("checks the filter and intensity before it reads the document", async () =>
   deps.documents.pagesOf = async () => {
     throw new Error("Unexpected read.");
   };
-  expect(await failure(filterDocument(deps, "doc", "auto", NaN))).toContain("intensity");
+  expect(await failure(filterDocument(deps, "doc", "auto", NaN, shadow))).toContain("intensity");
   // @ts-expect-error An untyped caller can give an unknown filter.
-  expect(await failure(filterDocument(deps, "doc", "other", 1))).toContain("not a valid filter");
+  expect(await failure(filterDocument(deps, "doc", "other", 1, shadow))).toContain(
+    "not a valid filter",
+  );
 });
 
 test("filters in order, skips an unchanged page and stops at the first failure", async () => {
@@ -225,7 +228,9 @@ test("filters in order, skips an unchanged page and stops at the first failure",
     if (next.id === "p3") throw new Error("Write failed.");
     return write(id, next);
   };
-  expect(await failure(filterDocument(deps, "doc", "whiteboard", 0.4))).toContain("Write failed");
+  expect(await failure(filterDocument(deps, "doc", "whiteboard", 0.4, shadow))).toContain(
+    "Write failed",
+  );
   expect(reads).toEqual(["photo", "third"]);
   expect(corners).toEqual([turned, turned]);
   expect(filters).toEqual([
@@ -241,7 +246,9 @@ test("refuses a draft before it opens a preview or filters pages", async () => {
   expect(await failure(openDocumentFilterPreview(deps, "draft", "p1"))).toContain(
     "not in the document",
   );
-  expect(await failure(filterDocument(deps, "draft", "auto", 1))).toContain("no saved pages");
+  expect(await failure(filterDocument(deps, "draft", "auto", 1, shadow))).toContain(
+    "no saved pages",
+  );
   expect(reads).toEqual([]);
 });
 

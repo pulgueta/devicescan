@@ -172,6 +172,22 @@ describe("openBatch", () => {
 });
 
 describe("saveBatch", () => {
+  for (const [filter, expected] of [
+    ["auto", true],
+    ["original", false],
+  ] as const) {
+    test(`records shadowsRemoved as ${expected} when only a page with ${filter} has the switch on`, async () => {
+      const draft = draftOf(["camera", "import"]);
+      const second = draft.pages[1];
+      if (!second) throw new Error("The draft needs two pages.");
+      second.filter = filter;
+      second.removeShadows = true;
+      const { deps, saved } = fakes(draft);
+      await saveBatch(deps, "draft");
+      expect(saved[0]?.[1][1]).toMatchObject({ kind: "processed", shadowsRemoved: expected });
+    });
+  }
+
   test("saves the batch with the events captured, processed and encrypted", async () => {
     const { deps, saved } = fakes(draftOf(["camera", "import", "camera"]));
 

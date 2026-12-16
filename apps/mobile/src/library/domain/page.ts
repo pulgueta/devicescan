@@ -48,13 +48,10 @@ export type Page = {
   height: number;
 };
 
-/**
- * The settings of a new page: the automatic filter at full intensity. Shadow removal is off,
- * because the app cannot remove shadows yet (F29).
- */
+/** New pages use Auto at full intensity with shadow removal on (F29). */
 export const NEW_PAGE_SETTINGS = {
   filter: "auto",
   filterIntensity: 1,
-  removeShadows: false,
+  removeShadows: true,
   rotation: 0,
 } as const satisfies Pick<Page, "filter" | "filterIntensity" | "removeShadows" | "rotation">;

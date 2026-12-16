@@ -38,6 +38,7 @@ function fakes(originalFile: string | null = "photo") {
   };
 }
 
+const shadow = { pageId: "p1", removeShadows: false };
 const failure = (promise: Promise<unknown>) => promise.then(() => "no error", String);
 
 describe("filterBatchPage", () => {
@@ -78,11 +79,21 @@ describe("filterBatchPage", () => {
 test("the batch filter checks the settings before it reads the draft", async () => {
   const deps = fakes();
   deps.drafts.findDraft = unexpected;
-  expect(await failure(filterBatch(deps, "draft", "colour", 1.1))).toContain("intensity");
+  expect(await failure(filterBatch(deps, "draft", "colour", 1.1, shadow))).toContain("intensity");
   // @ts-expect-error An untyped caller can give an unknown filter.
-  expect(await failure(filterBatch(deps, "draft", "unknown", 1))).toContain("not a valid filter");
+  expect(await failure(filterBatch(deps, "draft", "unknown", 1, shadow))).toContain(
+    "not a valid filter",
+  );
 });
 
 test("the batch filter refuses another document", async () => {
-  expect(await failure(filterBatch(fakes(), "other", "colour", 1))).toContain("open batch");
+  expect(await failure(filterBatch(fakes(), "other", "colour", 1, shadow))).toContain("open batch");
+});
+
+test("refuses a page that left the batch before Apply", async () => {
+  expect(
+    await failure(
+      filterBatch(fakes(), "draft", "colour", 1, { pageId: "gone", removeShadows: true }),
+    ),
+  ).toContain("gone");
 });

@@ -1,3 +1,5 @@
+import { NEW_PAGE_SETTINGS } from "@/library/domain/page";
+
 import type {
   CropAid,
   ImagePipeline,
@@ -215,7 +217,14 @@ export async function runPipelineCheck(deps: PipelineCheckDeps): Promise<Pipelin
     for (let index = 0; index < RUNS; index++) {
       runs.push(
         // oxlint-disable-next-line no-await-in-loop -- One run at a time.
-        await pipeline.process(files.path(INPUT), null, files.path(OUTPUT), "colour", 1, false),
+        await pipeline.process(
+          files.path(INPUT),
+          null,
+          files.path(OUTPUT),
+          "colour",
+          1,
+          NEW_PAGE_SETTINGS.removeShadows,
+        ),
       );
     }
     for (let index = 0; index < RUNS; index++) {
@@ -238,7 +247,7 @@ export async function runPipelineCheck(deps: PipelineCheckDeps): Promise<Pipelin
       files.path(TURNED_OUTPUT),
       "colour",
       1,
-      false,
+      NEW_PAGE_SETTINGS.removeShadows,
     );
     turnedCropAid = (await timedCrop(pipeline, files)).aid;
   } finally {

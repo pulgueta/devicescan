@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from "react";
 
 import { closeFilterPreview, jpegDataUri, renderFilterPreview } from "@/composition-root";
 
+import type { PageShadow } from "../application/filter-page";
 import { previewQueue } from "../application/filter-panel";
 import type { FilterSettings } from "../application/filter-panel";
 import type { FilterPreview } from "../application/filter-preview";
@@ -31,6 +32,7 @@ export function useFilterPreview(
     documentId: string,
     filter: FilterSettings["filter"],
     intensity: number,
+    shadow: PageShadow,
   ) => Promise<void>,
   clearFailure: () => void,
   previewFailed: () => void,
@@ -68,9 +70,13 @@ export function useFilterPreview(
         return;
       }
 
-      const settings = { filter: handle.filter, intensity: handle.filterIntensity };
+      const settings = {
+        filter: handle.filter,
+        intensity: handle.filterIntensity,
+        removeShadows: handle.removeShadows,
+      };
       const queue = previewQueue(
-        (value) => renderFilterPreview(handle, value.filter, value.intensity),
+        (value) => renderFilterPreview(handle, value.filter, value.intensity, value.removeShadows),
         ({ bytes, autoChoice, ms }) => {
           const picture = {
             uri: jpegDataUri(bytes),
@@ -116,8 +122,9 @@ export function useFilterPreview(
     if (!current || current.applying) return false;
     current.applying = true;
     try {
-      const { filter, intensity } = current.settings;
-      await applyFilter(current.handle.documentId, filter, intensity);
+      const { filter, intensity, removeShadows } = current.settings;
+      const { documentId, pageId } = current.handle;
+      await applyFilter(documentId, filter, intensity, { pageId, removeShadows });
       await current.close();
       await reload?.();
       if (session.current !== current) return false;

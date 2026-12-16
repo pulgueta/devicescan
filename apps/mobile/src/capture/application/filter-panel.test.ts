@@ -4,6 +4,7 @@ import {
   FILTERS,
   autoNote,
   hasSlider,
+  shadowSwitch,
   previewQueue,
   sliderLabel,
   startIntensity,
@@ -35,6 +36,28 @@ test("hides the slider only for Original and starts each intensity at full stren
     expect(hasSlider(filter)).toBe(true);
     expect(startIntensity(filter)).toBe(1);
     expect(sliderLabel(filter)).toBe("Intensity");
+  }
+});
+
+test("hides the shadow switch only for Original", () => {
+  expect(shadowSwitch("original")).toEqual({
+    visible: false,
+    label: "Remove shadows",
+    description: "Changes only this page.",
+  });
+  for (const filter of [
+    "auto",
+    "colour",
+    "greyscale",
+    "black-and-white",
+    "whiteboard",
+    "faded-text",
+  ] as const) {
+    expect(shadowSwitch(filter)).toEqual({
+      visible: true,
+      label: "Remove shadows",
+      description: "Changes only this page.",
+    });
   }
 });
 
@@ -72,9 +95,9 @@ test("runs one preview at a time and shows only the last request", async () => {
     },
   );
 
-  const work = queue.request({ filter: "auto", intensity: 1 });
-  void queue.request({ filter: "auto", intensity: 0.9 });
-  void queue.request({ filter: "colour", intensity: 0.6 });
+  const work = queue.request({ removeShadows: true, filter: "auto", intensity: 1 });
+  void queue.request({ removeShadows: true, filter: "auto", intensity: 0.9 });
+  void queue.request({ removeShadows: true, filter: "colour", intensity: 0.6 });
   expect(calls).toEqual([1]);
   await work;
   expect(calls).toEqual([1, 0.6]);
@@ -92,11 +115,11 @@ test("ignores an old failure and accepts a new request after a failure", async (
     () => events.push("failure"),
   );
 
-  const work = queue.request({ filter: "auto", intensity: 1 });
-  void queue.request({ filter: "original", intensity: 1 });
+  const work = queue.request({ removeShadows: true, filter: "auto", intensity: 1 });
+  void queue.request({ removeShadows: true, filter: "original", intensity: 1 });
   await work;
-  await queue.request({ filter: "auto", intensity: 0.5 });
-  await queue.request({ filter: "colour", intensity: 1 });
+  await queue.request({ removeShadows: true, filter: "auto", intensity: 0.5 });
+  await queue.request({ removeShadows: true, filter: "colour", intensity: 1 });
   expect(events).toEqual(["original", "failure", "colour"]);
 });
 
@@ -111,8 +134,8 @@ test("close waits for the active preview and discards its result and the next re
     () => events.push("failure"),
   );
 
-  void queue.request({ filter: "auto", intensity: 1 });
-  void queue.request({ filter: "greyscale", intensity: 1 });
+  void queue.request({ removeShadows: true, filter: "auto", intensity: 1 });
+  void queue.request({ removeShadows: true, filter: "greyscale", intensity: 1 });
   await queue.close();
   expect(events).toEqual(["auto"]);
 });

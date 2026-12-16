@@ -10,7 +10,7 @@ export const FILTERS = [
   { id: "faded-text", label: "Faded text" },
 ] as const satisfies readonly { id: PageFilter; label: string }[];
 
-export type FilterSettings = { filter: PageFilter; intensity: number };
+export type FilterSettings = { filter: PageFilter; intensity: number; removeShadows: boolean };
 
 export function startIntensity(filter: PageFilter) {
   return filter === "black-and-white" ? 0.5 : 1;
@@ -18,6 +18,14 @@ export function startIntensity(filter: PageFilter) {
 
 export function hasSlider(filter: PageFilter) {
   return filter !== "original";
+}
+
+export function shadowSwitch(filter: PageFilter) {
+  return {
+    visible: filter !== "original",
+    label: "Remove shadows",
+    description: "Changes only this page.",
+  };
 }
 
 export function sliderLabel(filter: PageFilter) {

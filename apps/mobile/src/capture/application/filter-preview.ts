@@ -15,6 +15,7 @@ export type FilterPreview = {
   baseName: string;
   filter: PageFilter;
   filterIntensity: number;
+  removeShadows: boolean;
 };
 
 export type PreviewDeps = Pick<RenderPageDeps, "pageFiles" | "workFiles" | "newId"> & {
@@ -56,6 +57,7 @@ export async function prepareFilterPreview(
       baseName,
       filter: page.filter,
       filterIntensity: page.filterIntensity,
+      removeShadows: page.removeShadows,
     };
   } finally {
     await removeEach(ready ? [original] : [original, baseName], (name) => workFiles.remove(name));
@@ -72,6 +74,7 @@ export async function renderFilterPreview(
   handle: FilterPreview,
   filter: PageFilter,
   intensity: number,
+  removeShadows: boolean,
 ) {
   const start = performance.now();
   checkFilter(filter, intensity);
@@ -84,7 +87,7 @@ export async function renderFilterPreview(
       workFiles.path(output),
       filter,
       intensity,
-      false,
+      removeShadows,
     );
     result = { bytes: await workFiles.read(output), width, height, autoChoice };
   } finally {

@@ -1,4 +1,7 @@
 import { Button } from "heroui-native/button";
+import { ControlField } from "heroui-native/control-field";
+import { Description } from "heroui-native/description";
+import { Label } from "heroui-native/label";
 import { Slider } from "heroui-native/slider";
 import { Spinner } from "heroui-native/spinner";
 import { TagGroup } from "heroui-native/tag-group";
@@ -9,6 +12,7 @@ import {
   FILTERS,
   autoNote,
   hasSlider,
+  shadowSwitch,
   sliderLabel,
   startIntensity,
   stepIntensity,
@@ -31,7 +35,7 @@ export const FILTER_FAILED = {
 };
 
 export function FilterPanel({
-  settings: { filter, intensity },
+  settings,
   picture,
   isApplying,
   onChange,
@@ -45,10 +49,12 @@ export function FilterPanel({
   onCancel: () => void;
   onApply: () => void;
 }) {
+  const { filter, intensity, removeShadows } = settings;
+  const shadow = shadowSwitch(filter);
   const label = sliderLabel(filter);
   const value = valueText(intensity);
   const slider = hasSlider(filter);
-  // One helper line for each filter, or an empty line, so that the panel keeps one height.
+  // Keep the space for the Auto note while the preview loads.
   const helper =
     filter === "black-and-white"
       ? "Higher keeps lighter marks black."
@@ -67,7 +73,11 @@ export function FilterPanel({
         onSelectionChange={(keys) => {
           const selected = FILTERS.find(({ id }) => keys.has(id));
           if (selected && selected.id !== filter) {
-            onChange({ filter: selected.id, intensity: startIntensity(selected.id) });
+            onChange({
+              filter: selected.id,
+              intensity: startIntensity(selected.id),
+              removeShadows,
+            });
           }
         }}
       >
@@ -85,7 +95,7 @@ export function FilterPanel({
           ))}
         </TagGroup.List>
       </TagGroup>
-      {/* Original has no slider. The hidden slider keeps its space, so the preview does not move.
+      {/* Keep the space for both controls on Original so the preview does not move.
           The inset keeps the thumb out of the Android back gesture area at the screen edges. */}
       <View
         className={slider ? "px-6" : "px-6 opacity-0"}
@@ -100,7 +110,7 @@ export function FilterPanel({
           value={intensity}
           isDisabled={isApplying || !slider}
           onChange={(next) => {
-            if (typeof next === "number") onChange({ filter, intensity: next });
+            if (typeof next === "number") onChange({ ...settings, intensity: next });
           }}
         >
           <View className="flex-row justify-between">
@@ -119,7 +129,7 @@ export function FilterPanel({
               accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
               onAccessibilityAction={({ nativeEvent: { actionName } }) => {
                 if (actionName === "increment" || actionName === "decrement") {
-                  onChange({ filter, intensity: stepIntensity(intensity, actionName) });
+                  onChange({ ...settings, intensity: stepIntensity(intensity, actionName) });
                 }
               }}
             />
@@ -133,6 +143,38 @@ export function FilterPanel({
       >
         {helper ?? " "}
       </Typography>
+      <ControlField
+        className={shadow.visible ? "" : "opacity-0"}
+        accessible={shadow.visible}
+        accessibilityElementsHidden={!shadow.visible}
+        importantForAccessibility={shadow.visible ? "auto" : "no-hide-descendants"}
+        pointerEvents={shadow.visible ? "auto" : "none"}
+        accessibilityRole="switch"
+        accessibilityLabel={shadow.label}
+        accessibilityHint={shadow.description}
+        accessibilityState={{ checked: removeShadows, disabled: isApplying }}
+        isSelected={removeShadows}
+        isDisabled={isApplying || !shadow.visible}
+        onSelectedChange={(next) => onChange({ ...settings, removeShadows: next })}
+      >
+        <View
+          className="flex-1"
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <Label>
+            <Label.Text className="text-on-camera">{shadow.label}</Label.Text>
+          </Label>
+          <Description className="text-on-camera">{shadow.description}</Description>
+        </View>
+        <ControlField.Indicator
+          variant="switch"
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        />
+      </ControlField>
       {__DEV__ && picture ? (
         <Typography className="text-xs text-on-camera">{`Preview: ${Math.round(picture.ms)} ms`}</Typography>
       ) : null}

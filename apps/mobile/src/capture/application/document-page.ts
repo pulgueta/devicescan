@@ -4,6 +4,7 @@ import type { PageFilter } from "@/library/domain/page";
 import { checkCrop, prepareCrop } from "./crop-page";
 import type { CropCorners, CropPageDeps, Size } from "./crop-page";
 import { checkFilter, filterPages } from "./filter-page";
+import type { PageShadow } from "./filter-page";
 import { prepareFilterPreview } from "./filter-preview";
 import type { PreviewDeps } from "./filter-preview";
 import { renderPage, requireOriginal } from "./render-page";
@@ -64,9 +65,12 @@ export async function filterDocument(
   documentId: string,
   filter: PageFilter,
   intensity: number,
+  shadow: PageShadow,
 ) {
   checkFilter(filter, intensity);
   const pages = await deps.documents.pagesOf(documentId);
   if (pages.length === 0) throw new Error(`The document ${documentId} has no saved pages.`);
-  await filterPages(pages, filter, intensity, (next) => renderDocumentPage(deps, documentId, next));
+  await filterPages(pages, filter, intensity, shadow, (next) =>
+    renderDocumentPage(deps, documentId, next),
+  );
 }

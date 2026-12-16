@@ -34,7 +34,7 @@ const outline: Quad = {
  */
 function fakes(detected: Quad | null = outline) {
   const calls: string[] = [];
-  const filters: [string, number][] = [];
+  const filters: [string, number, boolean][] = [];
   const work = new Map<string, Uint8Array>([
     ["photo-0.jpg", bytesOf("photo")],
     ["photo-1.jpg", bytesOf("photo")],
@@ -52,8 +52,8 @@ function fakes(detected: Quad | null = outline) {
 
   const deps: ImportPhotoDeps = {
     pipeline: {
-      process: async (input, corners, output, filter, intensity) => {
-        filters.push([filter, intensity]);
+      process: async (input, corners, output, filter, intensity, removeShadows) => {
+        filters.push([filter, intensity, removeShadows]);
         calls.push(`process ${nameOf(input)} ${JSON.stringify(corners)} ${nameOf(output)}`);
         fail("process");
         work.set(nameOf(output), bytesOf("page"));
@@ -211,8 +211,10 @@ describe("addPageToBatch", () => {
       if (!first) throw new Error("The first page is missing.");
       first.filter = "black-and-white";
       first.filterIntensity = 0.3;
+      first.removeShadows = false;
       const batch = await addPageToBatch(deps, "photo-2.jpg", source);
-      expect(filters.at(-1)).toEqual(["black-and-white", 0.3]);
+      expect(filters.at(-1)).toEqual(["black-and-white", 0.3, true]);
+      expect(draft()?.pages[2]?.removeShadows).toBe(true);
       expect(batch.pages[2]).toMatchObject({ filter: "black-and-white", filterIntensity: 0.3 });
     });
   }
@@ -232,7 +234,7 @@ describe("addPageToBatch", () => {
 
     await addPageToBatch(deps, "photo-0.jpg", "import");
 
-    expect(filters).toEqual([["auto", 1]]);
+    expect(filters).toEqual([["auto", 1, true]]);
     // id1 is the page, id2 the work files, id3 and id4 the page files, id5 the draft. The photo is
     // decoded one time: the call with no corners finds the outline and makes the page.
     expect(calls).toEqual([
@@ -273,7 +275,7 @@ describe("addPageToBatch", () => {
           originalFile: "original-id4",
           filter: "auto",
           filterIntensity: 1,
-          removeShadows: false,
+          removeShadows: true,
           cropQuad: outline,
           rotation: 0,
           width: 2480,
@@ -415,21 +417,34 @@ async function batchOfTwo() {
 }
 
 describe("retakeBatchPage", () => {
+  test("keeps shadow removal on when the first page has it off", async () => {
+    const { deps, filters, draft } = await batchOfTwo();
+    const [first, second] = draft()?.pages ?? [];
+    if (!first || !second) throw new Error("The draft needs two pages.");
+    first.removeShadows = false;
+    second.removeShadows = true;
+    await retakeBatchPage(deps, "photo-2.jpg", "import", second.id);
+    expect(filters.at(-1)).toEqual(["auto", 1, true]);
+    expect(draft()?.pages[1]?.removeShadows).toBe(true);
+  });
+
   test("keeps the filter and intensity but resets the crop and turn", async () => {
     const { deps, filters, draft } = await batchOfTwo();
     const old = draft()?.pages[1];
     if (!old) throw new Error("The second page is missing.");
     old.filter = "whiteboard";
     old.filterIntensity = 0.6;
+    old.removeShadows = false;
     old.cropQuad = fullFrame;
     old.rotation = 90;
 
     const batch = await retakeBatchPage(deps, "photo-2.jpg", "camera", "id6");
 
-    expect(filters.at(-1)).toEqual(["whiteboard", 0.6]);
+    expect(filters.at(-1)).toEqual(["whiteboard", 0.6, false]);
     expect(draft()?.pages[1]).toMatchObject({
       filter: "whiteboard",
       filterIntensity: 0.6,
+      removeShadows: false,
       cropQuad: outline,
       rotation: 0,
     });

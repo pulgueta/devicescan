@@ -62,7 +62,11 @@ async function storeNewPage<Result>(
   deps: Pick<ImportPhotoDeps, "pipeline" | "workFiles" | "pageFiles" | "newId">,
   photoName: string,
   pageId: string,
-  { filter, filterIntensity }: Pick<Page, "filter" | "filterIntensity">,
+  {
+    filter,
+    filterIntensity,
+    removeShadows,
+  }: Pick<Page, "filter" | "filterIntensity" | "removeShadows">,
   store: (page: DraftPageData) => Promise<Result>,
 ): Promise<Result> {
   const { pipeline, workFiles, pageFiles, newId } = deps;
@@ -80,7 +84,7 @@ async function storeNewPage<Result>(
       workFiles.path(pageWork),
       filter,
       filterIntensity,
-      false,
+      removeShadows,
     );
     const corners = page.detect?.corners ?? null;
     const cropQuad = corners ?? fullFrame(page.sourceWidth, page.sourceHeight);
@@ -105,6 +109,7 @@ async function storeNewPage<Result>(
       ...NEW_PAGE_SETTINGS,
       filter,
       filterIntensity,
+      removeShadows,
       cropQuad,
       ...photoQuality(page),
       ...(corners === null ? { noOutlineFound: true as const } : {}),
@@ -151,7 +156,8 @@ export async function addPageToBatch(
     await removeEach([photoName], (name) => deps.workFiles.remove(name));
     throw error;
   }
-  const settings = draft?.pages[0] ?? NEW_PAGE_SETTINGS;
+  const { filter, filterIntensity } = draft?.pages[0] ?? NEW_PAGE_SETTINGS;
+  const settings = { filter, filterIntensity, removeShadows: NEW_PAGE_SETTINGS.removeShadows };
   await storeNewPage(deps, photoName, newId(), settings, async (page) => {
     if (draft === null) {
       await drafts.createDraft(
@@ -174,7 +180,7 @@ export async function addPageToBatch(
 /**
  * Replaces a page of the open batch with a new photo in the work folder (a retake), in the steps of
  * `storeNewPage`: new page files with new names, then one transaction changes the row. The page
- * keeps its id, place, filter and intensity. The crop is the new outline. The turn is 0.
+ * keeps its id, place and filter settings. The crop is the new outline. The turn is 0.
  * Remove the old files only after the commit. If a step fails, the old page and its files stay.
  * No event is written. Gives the batch after the change.
  */
