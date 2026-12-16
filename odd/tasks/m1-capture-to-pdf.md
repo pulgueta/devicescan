@@ -109,7 +109,7 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T10b Crop and filter for a page of a saved document (F35): a storage port that replaces a page of a saved document, a page selection on the document screen, the "Crop" and "Filter" buttons of the document screen. Depends on T9b, T10. Route: one writer. Test first: the storage rule, the use cases. Device check.
 - [x] T11 PDF writer and export (F08): sizes, quality, target size, JPEG and PNG. Depends on T4. Route: one writer. Test first. Device check (10 pages in 5 s).
 - [x] T12 Share and save (F09): share sheet, folder picker, last folder kept, temporary folder cleanup; the `exported` event only on success; a fixed `routes` row for the share sheet in a new migration. Depends on T11, Q16. Route: one writer. Test first: the event rule. Device check (a document provider).
-- [ ] T13 Quality warning (F06): blur and glare measures, warning text. Depends on T4, T8. Route: one writer. Test first. Device check.
+- [x] T13 Quality warning (F06): blur and glare measures, warning text. Depends on T4, T8. Route: one writer. Test first. Device check.
 - [ ] T14 Shadow removal (F29) with a switch for each page. Depends on T10. Route: one writer. Test first: an evenness measure on the shadow photos. Device check.
 - [ ] T15 Capture controls (F34): volume key, lens list (main lens by default, kept), automatic torch, timer. Depends on T7. Route: one writer. Test first: the lens choice. Device check (a physical phone for the volume key).
 - [ ] T16 Import from the photo library, files and PDF (F07); a memory limit for the decoder's allocator (see T4, known limits). Depends on T3, Q15. Route: one writer. Test first. Device check.
@@ -1007,6 +1007,33 @@ Route: delegated direct (one Codex writer; 19 files). Parent: review of the stri
 - Capture and photo import set it from `PipelineRun`. A crop change sets it again unless `kept`. Filter and turn keep it (the crop area does not change). Retake measures the new photo (the page id stays, the file name changes, so a stale "Keep page" does nothing). The save transaction clears it.
 - Strip: one mark per page; the Q20 mark wins. Review: the Q20 warning first; then the quality Alert with the Q31 texts; the button "Keep page" (hint "Removes the quality warning for this page.") next to the existing "Retake". Failure text: "The app could not remove the warning" / "The page did not change." Screen-reader labels: "Page N of M. The page is not sharp." (and the glare and both forms).
 - RED: focused 197 pass / 20 fail. GREEN: 217 pass. `bun run test` (writer): 808 pass, 3 fail (`schema-check.test.ts` expected version 3; corrected by the parent). Parent rerun through a child: 811 + 14 + 41 pass, 0 fail. Typecheck, lint, `format:check`, `git diff --check`, both `expo export`: pass (writer).
+- Commits: `208a526` feat(capture), `fbb8e3a` docs(architecture), `b9d3356` docs(odd); pushed `d291581..b9d3356`. Review assessment: medium, `review_due` false, `under_budget` (7,987 lines). Mirror SHA-256 match (`6428b3bd…`).
+
+### T13 device check (build b9d3356, 2026-12-14 build, 2026-12-16 check)
+
+MacBook child (Claude Opus 5.5, high). Native build from a temporary clone: Android 190 s (the first try failed with "SDK location not found"; `ANDROID_HOME` set for the command), iOS 263 s. Metro on the Pi. Test photos made by a Core Image script from one test-set photo (grid paper on brown): normal, blur (Gaussian, 2.5 px at 1,024 px), small glare spot (about 2 %), blur and glare, large glare spot (about 15 %), no page edges (inner crop, blurred). One batch of 6 pages on each system. A second photo (a page on tiles) was not usable: the app found no page edges, also on the normal copy.
+
+| # | Check | iOS | Android |
+|---|---|---|---|
+| 1 | Normal photo: no mark, no Alert, no "Keep page" | pass | pass |
+| 2 | Blur: mark, exact text, "Retake" and "Keep page" | pass | pass |
+| 3 | Small glare: exact text | pass | pass |
+| 4 | Blur and glare: exact text | pass | pass |
+| 5 | Large glare (15 %) | no warning (known limit) | no warning (known limit) |
+| 6 | No page edges: only the Q20 warning; after the crop, the blur Alert | pass | pass |
+| 7 | Keep page: Alert, button and mark go; not back after a crop change, a filter change ("Apply to all pages") and a restart; other pages keep their marks | pass | pass |
+| 8 | Strip label "Page 2 of 6. The page is not sharp." | pass | pass |
+| 9 | Retake measures the new photo | not run (no camera) | not conclusive: the new photo (virtual scene) was sharp with no glare, and the warning went; a good photo cannot show the difference between "measured again" and "cleared" (unit tests cover the rule) |
+| 10 | Saved document: no quality mark or Alert | pass | pass |
+| 11 | `__DEV__` filter preview time | 169 ms Auto, 31 ms Colour | 683 ms Auto, 122 ms Colour |
+
+Observations (not T13 defects):
+- The filter makes the area around a saturated glare spot darker (a grey square halo on iOS, a dark ring on the Android thumbnails). Input for T14 (shadow removal works on the same light correction).
+- More → Rename and More → Delete in the document toolbar have no action (no handler in `document-toolbar.tsx` and `document-toolbar.android.tsx`); Sign and Text also have none. This is the known open owner point (no M1 task deletes a document). Test documents stay: iOS "Scan 16 Dec 2026, 15:17", Android "Scan 16 Dec 2026, 15:22" (6 pages each).
+
+Clean-up: Android test photos removed (media scan done); iOS Photos copies stay (no tool removes them); the relay and `adb reverse` stopped; the clone and the photo folder deleted; `/Users/pulgueta/dev/devicescan` not used.
+
+Points for T18: real blur and glare on a physical phone; a glare spot larger than 10 % of the page gives no warning; the inert toolbar actions (Rename, Delete, Sign, Text).
 
 ## Work location (since 2026-12-13)
 
@@ -1051,7 +1078,7 @@ Machine facts for later tasks:
 
 ## Next step
 
-T12 is done (2026-12-14). Next: T13 (quality warning, F06, rules Q31). Open owner point for later: a delete action for a document (no M1 task has one).
+T13 is done (2026-12-16). Next: T14 (shadow removal, F29, with a switch for each page; input: the halo around glare spots seen in the T13 device check). Open owner point for later: a delete action for a document (no M1 task has one; the toolbar shows Rename and Delete with no action).
 
 T13 plan (parent, 2026-12-14, from a read-only map):
 
