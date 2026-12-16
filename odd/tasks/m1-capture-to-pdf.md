@@ -1058,6 +1058,18 @@ Round 4 (Codex writer): the edge band covers 5 x 5 cells; the four local gains a
 
 Known gap (Q34, for a later milestone): limits (a) to (d) are not met on the code-made copies (paper copies both 30/70, (d) 25/70); the flyer shadow is not corrected; the chart page keeps a light strip; shadows over pictures, coloured areas and cards stay. Points for T18: real hand and phone shadows on a physical phone; the faint outline at a soft shadow edge; the full-page time with a hard shadow on a slow phone.
 
+Commits: `dffe312` feat(image-pipeline), `b89421e` docs(architecture), `dacd891` docs(odd); pushed `073dc09..dacd891`. Review assessment: medium, `review_due` false, `under_budget` (9,263 lines). Mirror SHA-256 match (`6158e170…`).
+
+### T14.2 code (shadow switch in the app)
+
+Route: delegated direct (one Codex writer; 19 files). Parent: review of the strings and the switch markup, the architecture lines.
+
+- New captures, imports and added pages start with `removeShadows: true` (`library/domain/page.ts`); a retake keeps the page value; stored pages keep their value (no migration).
+- Every render path (capture, import, retake, crop, rotate, filter, saved-document crop and filter) and the preview pass the page value to `process` and `previewFilter`.
+- Filter panel: a HeroUI Native `ControlField` switch "Remove shadows" with the description "Changes only this page." (`capture/application/filter-panel.ts:26-27`), role switch, checked and disabled state; hidden for Original (its space stays; hidden from screen readers and not pressable). Apply: filter and intensity for all pages, the switch for the previewed page only; a switch-only change renders only that page; Apply stops before any write if the previewed page is gone.
+- Save: `shadowsRemoved` true when at least one non-Original page has the switch on.
+- RED: focused 150 pass / 16 fail. GREEN: 166 pass. `bun run test` 817 + 14 + 41; typecheck, lint, `format:check`, `git diff --check`, both `expo export`: pass (writer).
+
 ## Work location (since 2026-12-13)
 
 Owner order of 2026-12-13: the code lives on the Raspberry Pi (T3 environment "mcqueen"); the work thread there uses Opus 5.5 at high effort. The MacBook is only for the iOS Simulator and the Android Emulator. The branch `feat/m1-capture-to-pdf` is on `origin` (the owner selected GitHub as the transfer path between the two machines). `main` does not change, and no pull request is opened without an order. A native build for the simulators uses a temporary copy of the code on the MacBook, deleted after the build.
