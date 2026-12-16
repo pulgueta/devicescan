@@ -32,6 +32,7 @@
 #include "core/preview.hpp"
 #include "core/process.hpp"
 #include "core/resize.hpp"
+#include "core/shadows.hpp"
 #include "core/sharpness.hpp"
 #include "core/test-photo.hpp"
 // Only the declarations. codec.cpp has the implementation. The tests use the encoder directly to
@@ -889,6 +890,245 @@ int main() {
     }
     CHECK(greyPaper == 0);
     CHECK(lightText == 0);
+  });
+
+  test("with shadow removal off, all seven filters keep the old bytes", [] {
+    // Each entry gives the RGB values of the two paper areas and the two marks on them.
+    auto sample = [](const uint8_t (&rgb)[12]) {
+      Image image = makeImage(128, 64);
+      for (int y = 0; y < 64; y++) {
+        for (int x = 0; x < 128; x++) {
+          int area = (y >= 56 ? 2 : 0) + (x >= 64 ? 1 : 0);
+          std::memcpy(pixel(image, x, y), rgb + 3 * area, 3);
+        }
+      }
+      return image;
+    };
+    const uint8_t input[] = {100, 96, 92, 200, 192, 184, 25, 21, 18, 162, 75, 48};
+    // Output of the filters at 073dc09.
+    auto check = [&](const char* filter, const uint8_t (&expected)[12]) {
+      Image page = sample(input);
+      applyFilter(page, filter, 1, false);
+      CHECK(sameImage(page, sample(expected)));
+    };
+    check("auto", {96, 96, 96, 255, 255, 255, 0, 0, 0, 216, 53, 2});
+    check("colour", {96, 96, 96, 255, 255, 255, 0, 0, 0, 216, 53, 2});
+    check("greyscale", {96, 96, 96, 255, 255, 255, 0, 0, 0, 96, 96, 96});
+    check("black-and-white", {0, 0, 0, 255, 255, 255, 0, 0, 0, 0, 0, 0});
+    check("original", input);
+    check("whiteboard", {96, 96, 96, 255, 255, 255, 0, 0, 0, 216, 0, 0});
+    check("faded-text", {0, 0, 0, 248, 248, 248, 0, 0, 0, 128, 0, 0});
+  });
+
+  test("letters across a hard shadow edge keep their ink level and width", [] {
+    Image page = makeImage(640, 480);
+    fill(page, 0, 0, 307, 480, 100, 100, 100);
+    fill(page, 307, 0, 640, 480, 200, 200, 200);
+    // Two equal stems and one bar form an H across the edge.
+    fill(page, 300, 200, 303, 220, 45, 45, 45);
+    fill(page, 311, 200, 314, 220, 90, 90, 90);
+    fill(page, 303, 208, 307, 211, 45, 45, 45);
+    fill(page, 307, 208, 311, 211, 90, 90, 90);
+    correctShadows(page);
+    int ink[2]{}, width[2]{};
+    for (int x = 300; x < 314; x++) {
+      for (int y = 200; y < 220; y++) {
+        int value = *pixel(page, x, y);
+        if (x < 303 || x >= 311 || (y >= 208 && y < 211)) ink[x >= 307] += value;
+        if (y == 204) width[x >= 307] += value < 140;
+      }
+    }
+    CHECK(std::abs(ink[0] - ink[1]) <= 5 * 72);
+    CHECK(width[0] == 3 && width[1] == 3);
+    // Measure the bar on the two sides of the edge, not only at the stems.
+    for (int x = 303; x < 311; x++) {
+      int thickness = 0;
+      for (int y = 200; y < 220; y++) thickness += *pixel(page, x, y) < 140;
+      CHECK(thickness == 3);
+    }
+  });
+
+  test("a diagonal shadow edge has no steps on the paper between text lines", [] {
+    Image page = makeImage(960, 720);
+    auto edge = [](int y) { return 280 + y / 3; };
+    for (int y = 0; y < page.height; y++) {
+      for (int x = 0; x < page.width; x++) {
+        // The paper goes from 100 to 200 in ten pixels.
+        int level = 150 + 10 * std::clamp(x - edge(y), -5, 5);
+        bool line = x > 120 && x < 840 && y % 40 >= 16 && y % 40 < 28;
+        bool ink = line && (x % 12 < 2 || y % 40 == 21);
+        std::fill_n(pixel(page, x, y), 3, ink ? level / 3 : level);
+      }
+    }
+    correctShadows(page);
+    int largestStep = 0, lightest = 0, darkest = 255;
+    for (int y = 40; y < page.height - 40; y++) {
+      if (y % 40 >= 12) continue;
+      for (int x = edge(y) - 24; x <= edge(y) + 24; x++) {
+        int paper = *pixel(page, x, y);
+        lightest = std::max(lightest, paper);
+        darkest = std::min(darkest, paper);
+        largestStep = std::max({largestStep, std::abs(paper - *pixel(page, x + 1, y)),
+                                std::abs(paper - *pixel(page, x, y + 1))});
+      }
+    }
+    CHECK(largestStep <= 10 + 2);
+    CHECK(lightest <= 200 + 2);
+    CHECK(darkest >= 200 - 12);
+  });
+
+  test("thin light strokes in a shadow stay below the paper level", [] {
+    Image page = makeImage(640, 480);
+    fill(page, 0, 0, 307, 480, 100, 100, 100);
+    fill(page, 307, 0, 640, 480, 200, 200, 200);
+    fill(page, 80, 204, 306, 205, 88, 88, 88);
+    correctShadows(page);
+    int contrast = 255;
+    for (int x = 80; x < 306; x++) {
+      contrast = std::min(contrast, *pixel(page, x, 202) - *pixel(page, x, 204));
+    }
+    CHECK(contrast >= 18);
+  });
+
+  test("a light blue chart gets the shadow gain without a change of colour", [] {
+    Image page = makeImage(640, 480);
+    fill(page, 0, 0, 307, 480, 100, 100, 100);
+    fill(page, 307, 0, 640, 480, 200, 200, 200);
+    fill(page, 60, 80, 260, 320, 68, 88, 100);
+    correctShadows(page);
+    auto p = pixel(page, 160, 200);
+    CHECK(std::abs(p[0] - 136) <= 3 && std::abs(p[1] - 176) <= 3 && std::abs(p[2] - 200) <= 3);
+    CHECK(std::abs(100 * p[0] - 68 * p[2]) <= 100);
+  });
+
+  test("the shadow step never decreases a channel", [] {
+    Image page = makeImage(640, 480);
+    fill(page, 0, 0, 307, 480, 100, 100, 100);
+    fill(page, 307, 0, 640, 480, 200, 200, 200);
+    for (int x = 0; x < 640; x++) {
+      fill(page, x, 220, x + 1, 240, x % 256, 255 - x % 256, 96);
+    }
+    auto p = page.row(0);
+    std::vector<uint8_t> before(p, p + 640 * 480 * 3);
+    correctShadows(page);
+    CHECK(*pixel(page, 100, 100) > 100);
+    CHECK(std::equal(before.begin(), before.end(), p, std::less_equal<int>()));
+  });
+
+  test("shadow removal keeps the paper white up to a sharp edge and keeps the text dark", [] {
+    Image page = makeImage(640, 480);
+    for (int y = 0; y < page.height; y++) {
+      for (int x = 0; x < page.width; x++) {
+        int level = y % 32 < 4 ? 40 : 200;
+        std::fill_n(pixel(page, x, y), 3, x < 307 ? level / 2 : level);
+      }
+    }
+    applyFilter(page, "auto", 1, true);
+    int paper = 255, text = 0;
+    for (int y = 0; y < page.height; y++) {
+      for (int x = 0; x < page.width; x++) {
+        int level = *pixel(page, x, y);
+        if (y % 32 < 4) text = std::max(text, level);
+        else paper = std::min(paper, level);
+      }
+    }
+    CHECK(paper >= 243);
+    CHECK(text <= 30);
+  });
+
+  test("shadow removal keeps the dark blue background behind white letters", [] {
+    Image page = makeImage(640, 480);
+    fill(page, 0, 0, 640, 480, 210, 210, 210);
+    fill(page, 40, 40, 600, 440, 24, 46, 96);
+    for (int y = 60; y < 420; y += 48) {
+      for (int x = 60; x < 580; x += 48) {
+        fill(page, x, y, x + 8, y + 24, 225, 225, 225);
+        fill(page, x, y + 16, x + 20, y + 24, 225, 225, 225);
+      }
+    }
+    applyFilter(page, "auto", 1, true);
+    int dark = 0;
+    for (int y = 40; y < 440; y++) {
+      for (int x = 40; x < 600; x++) dark += pixel(page, x, y)[1] < 128;
+    }
+    CHECK(dark > 0.8 * 560 * 400);
+    CHECK(*pixel(page, 61, 61) >= 240);
+  });
+
+  test("shadow removal keeps the colour of a yellow box on white paper", [] {
+    Image page = makeImage(640, 480);
+    fill(page, 0, 0, 640, 480, 210, 210, 210);
+    fill(page, 256, 160, 384, 320, 210, 190, 84);
+    applyFilter(page, "colour", 1, true);
+    const auto* box = pixel(page, 320, 240);
+    CHECK(box[0] >= 245 && box[1] >= 220 && box[2] < 100);
+  });
+
+  test("shadow removal leaves no dark specks along a hard edge on plain paper", [] {
+    Image page = makeImage(640, 480);
+    for (int y = 0; y < 480; y++) {
+      int edge = 300 + y / 8;
+      fill(page, 0, y, edge, y + 1, 100, 100, 100);
+      fill(page, edge, y, 640, y + 1, 200, 200, 200);
+      // Small changes in the paper level must not look like ink.
+      if (y % 13 == 0) std::fill_n(pixel(page, edge - 2, y), 3, 93);
+    }
+    applyFilter(page, "auto", 1, true);
+    for (int y = 1; y < 479; y++) {
+      int edge = 300 + y / 8;
+      for (int x = edge - 6; x <= edge + 6; x++) {
+        int neighbours = std::min(*pixel(page, x - 1, y), *pixel(page, x + 1, y));
+        CHECK(*pixel(page, x, y) >= neighbours - 40);
+      }
+    }
+  });
+
+  test("shadow removal keeps a thin grey line across the shadow edge", [] {
+    Image page = makeImage(640, 480);
+    fill(page, 0, 0, 307, 480, 100, 100, 100);
+    fill(page, 307, 0, 640, 480, 200, 200, 200);
+    fill(page, 0, 220, 307, 222, 50, 50, 50);
+    fill(page, 307, 220, 640, 222, 100, 100, 100);
+    applyFilter(page, "auto", 1, true);
+    for (int x = 300; x < 320; x++) CHECK(*pixel(page, x, 220) < 128);
+  });
+
+  test("shadow removal does not treat a white page as a glare spot", [] {
+    Image page = makeImage(640, 480);
+    fill(page, 0, 0, 640, 480, 255, 255, 255);
+    fill(page, 100, 80, 540, 84, 85, 85, 85);
+    applyFilter(page, "auto", 1, true);
+    CHECK(*pixel(page, 350, 82) < 50);
+  });
+
+  test("shadow removal leaves no grey ring around a clipped spot", [] {
+    Image page = makeImage(640, 480);
+    fill(page, 0, 0, 640, 480, 164, 164, 164);
+    fill(page, 260, 180, 380, 300, 255, 255, 255);
+    applyFilter(page, "auto", 1, true);
+    CHECK(*std::min_element(page.row(0), page.row(0) + 640 * 480 * 3) >= 252);
+  });
+
+  test("Original keeps all the pixels with shadow removal on", [] {
+    Image page = patternImage(128, 96);
+    applyFilter(page, "original", 1, true);
+    CHECK(sameImage(page, patternImage(128, 96)));
+  });
+
+  test("the full page and the preview both remove the shadow", [] {
+    Image page = makeImage(320, 240);
+    fill(page, 0, 0, 160, 240, 90, 90, 90);
+    fill(page, 160, 0, 320, 240, 180, 180, 180);
+    Quad full{{0, 0}, {320, 0}, {320, 240}, {0, 240}};
+    encodeJpeg(page, "build/shadow.jpg", 95);
+    processPhoto("build/shadow.jpg", full, "build/full.jpg", 90, "auto", 1, true);
+    previewFilter("build/shadow.jpg", "build/preview.jpg", "auto", 1, true);
+    for (const char* path : {"build/full.jpg", "build/preview.jpg"}) {
+      Image result = decodeImage(path).image;
+      CHECK(*pixel(result, 150, 120) >= 243);
+      std::remove(path);
+    }
+    std::remove("build/shadow.jpg");
   });
 
   test("Colour gives the original, the half mix and the old enhancement", [] {
@@ -2335,7 +2575,7 @@ int main() {
     };
 
     PageRun run = processPhoto("build/process-seg.jpg", std::nullopt, "build/process-seg-page.jpg", 90,
-                               "colour", 1, segmenter);
+                               "colour", 1, false, segmenter);
 
     CHECK(calls == 1);
     // The detector copy of the upright 4032 x 3024 photo.
@@ -2352,7 +2592,7 @@ int main() {
       return Segmentation{true, {{0.25, 0.25}, {0.75, 0.25}, {0.75, 0.75}, {0.25, 0.75}}, 0.5};
     };
     PageRun classic = processPhoto("build/process-seg.jpg", std::nullopt, "build/process-seg-page.jpg", 90,
-                                   "colour", 1, unsure);
+                                   "colour", 1, false, unsure);
     CHECK(classic.detection.has_value() && classic.detection->found);
     if (classic.detection.has_value() && classic.detection->found) {
       CHECK(cornerError(classic.detection->corners, page) < 40);
@@ -2360,7 +2600,7 @@ int main() {
 
     // With corners from the caller, no detector runs.
     calls = 0;
-    processPhoto("build/process-seg.jpg", page, "build/process-seg-page.jpg", 90, "colour", 1, segmenter);
+    processPhoto("build/process-seg.jpg", page, "build/process-seg-page.jpg", 90, "colour", 1, false, segmenter);
     CHECK(calls == 0);
     std::remove("build/process-seg.jpg");
     std::remove("build/process-seg-page.jpg");

@@ -33,7 +33,7 @@ const disk = new Map<string, Uint8Array>();
 // The input bytes and settings of each call to the native `process`.
 const nativeInputs: (Uint8Array | undefined)[] = [];
 const nativeCorners: unknown[] = [];
-const nativeFilters: [string, number][] = [];
+const nativeFilters: [string, number, boolean][] = [];
 const previewOutputs: string[] = [];
 const previewEdges: number[] = [];
 let previewFailure: "base" | "filter" | undefined;
@@ -172,10 +172,11 @@ void mock.module("image-pipeline", () => ({
       output: string,
       filter: string,
       intensity: number,
+      removeShadows: boolean,
     ) => {
       nativeInputs.push(disk.get(input));
       nativeCorners.push(corners);
-      nativeFilters.push([filter, intensity]);
+      nativeFilters.push([filter, intensity, removeShadows]);
       disk.set(output, bytesOf("page"));
       // With no corners from the caller and no outline: Nitro gives no corners property. With
       // corners from the caller: Nitro gives no detect property.
@@ -208,9 +209,15 @@ void mock.module("image-pipeline", () => ({
       if (previewFailure === "base") throw new Error("Cannot make the base.");
       return { width: edge, height: 960, decodeMs: 1, perspectiveMs: 2, encodeMs: 3 };
     },
-    previewFilter: async (input: string, output: string, filter: string, intensity: number) => {
+    previewFilter: async (
+      input: string,
+      output: string,
+      filter: string,
+      intensity: number,
+      removeShadows: boolean,
+    ) => {
       nativeInputs.push(disk.get(input));
-      nativeFilters.push([filter, intensity]);
+      nativeFilters.push([filter, intensity, removeShadows]);
       previewOutputs.push(output);
       disk.set(output, bytesOf("preview"));
       if (previewFailure === "filter") throw new Error("Cannot filter the base.");
@@ -413,11 +420,11 @@ describe("the app with the encrypted database", () => {
 
   test("gives null corners, not undefined, when the native detector found no outline", async () => {
     // The import records "no outline found" only when the corners are null.
-    const run = await nitroImagePipeline.process("photo.jpg", null, "page.jpg", "auto", 0.4);
+    const run = await nitroImagePipeline.process("photo.jpg", null, "page.jpg", "auto", 0.4, false);
     disk.delete("page.jpg");
 
     expect(nativeCorners.at(-1)).toBeUndefined();
-    expect(nativeFilters.at(-1)).toEqual(["auto", 0.4]);
+    expect(nativeFilters.at(-1)).toEqual(["auto", 0.4, false]);
     expect(run).toMatchObject({ filterMs: 7, autoChoice: "greyscale", blurry: true, glare: false });
     expect(run.detect).toEqual({ corners: null, confidence: 0.2, detectMs: 1 });
   });
@@ -436,11 +443,12 @@ describe("the app with the encrypted database", () => {
       "page.jpg",
       "whiteboard",
       0.6,
+      true,
     );
     disk.delete("page.jpg");
 
     expect(nativeCorners.at(-1)).toBe(corners);
-    expect(nativeFilters.at(-1)).toEqual(["whiteboard", 0.6]);
+    expect(nativeFilters.at(-1)).toEqual(["whiteboard", 0.6, true]);
     expect(run.detect).toBeNull();
   });
 
@@ -462,7 +470,7 @@ describe("the app with the encrypted database", () => {
       });
       expect(nativeInputs.at(-1)).toEqual(bytesOf("source"));
       expect(nativeCorners.at(-1)).toEqual(corners);
-      expect(await nitroImagePipeline.previewFilter("base", "out", "auto", 0.7)).toEqual({
+      expect(await nitroImagePipeline.previewFilter("base", "out", "auto", 0.7, true)).toEqual({
         width: 1280,
         height: 960,
         decodeMs: 1,
@@ -471,7 +479,7 @@ describe("the app with the encrypted database", () => {
         autoChoice: "greyscale",
       });
       expect(nativeInputs.at(-1)).toEqual(bytesOf("base"));
-      expect(nativeFilters.at(-1)).toEqual(["auto", 0.7]);
+      expect(nativeFilters.at(-1)).toEqual(["auto", 0.7, true]);
       expect(disk.get("out")).toEqual(bytesOf("preview"));
     } finally {
       for (const path of ["input", "base", "out"]) disk.delete(path);
@@ -802,7 +810,7 @@ describe("the review actions with the encrypted database (T8b)", () => {
         bottomRight: crop.bottomLeft,
         bottomLeft: crop.topLeft,
       });
-      expect(nativeFilters.at(-1)).toEqual(["faded-text", 0.2]);
+      expect(nativeFilters.at(-1)).toEqual(["faded-text", 0.2, false]);
       expect((await getBatch())?.pages[0]).toMatchObject({
         filter: "faded-text",
         filterIntensity: 0.2,
@@ -925,7 +933,7 @@ describe("the filter preview and the batch filter", () => {
       });
       expect(result.ms).toBeGreaterThanOrEqual(0);
       expect(nativeInputs.at(-1)).toEqual(bytesOf("base"));
-      expect(nativeFilters.at(-1)).toEqual(["auto", 0.4]);
+      expect(nativeFilters.at(-1)).toEqual(["auto", 0.4, false]);
       await renderFilterPreview(handle, "colour", 1);
       expect(previewOutputs.at(-1)).not.toBe(previewOutputs.at(-2));
       expect(workPaths()).toEqual([`cache/work/${handle.baseName}`]);
@@ -977,8 +985,8 @@ describe("the filter preview and the batch filter", () => {
         getBatch(),
       ]);
       expect(nativeFilters.slice(start)).toEqual([
-        ["black-and-white", 0.3],
-        ["black-and-white", 0.3],
+        ["black-and-white", 0.3, false],
+        ["black-and-white", 0.3, false],
       ]);
       expect(batch?.pages.map((p) => [p.id, p.filter, p.filterIntensity])).toEqual(
         pageIds.map((id) => [id, "black-and-white", 0.3]),

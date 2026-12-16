@@ -25,7 +25,7 @@ double millisecondsSince(Clock::time_point& start) {
 
 PageRun processPhoto(const std::string& inputPath, const std::optional<Quad>& corners,
                      const std::string& outputPath, int quality, const std::string& filter,
-                     double intensity, const Segmenter& segmenter) {
+                     double intensity, bool removeShadows, const Segmenter& segmenter) {
   PageRun run;
   Clock::time_point time = Clock::now();
   Image page;
@@ -64,7 +64,7 @@ PageRun processPhoto(const std::string& inputPath, const std::optional<Quad>& co
   run.blurry = warnings.blurry;
   run.glare = warnings.glare;
   time = Clock::now();
-  FilterRun result = applyFilter(page, filter, intensity);
+  FilterRun result = applyFilter(page, filter, intensity, removeShadows);
   run.filterMs = millisecondsSince(time);
   run.enhanceMs = result.enhanceMs;
   run.autoChoice = result.autoChoice;

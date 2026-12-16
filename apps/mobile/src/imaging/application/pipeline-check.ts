@@ -213,8 +213,10 @@ export async function runPipelineCheck(deps: PipelineCheckDeps): Promise<Pipelin
     corners = await pipeline.writeTestPhoto(files.path(INPUT), 1);
     // One run at a time, so that runs do not share the processor.
     for (let index = 0; index < RUNS; index++) {
-      // oxlint-disable-next-line no-await-in-loop -- One run at a time.
-      runs.push(await pipeline.process(files.path(INPUT), null, files.path(OUTPUT), "colour", 1));
+      runs.push(
+        // oxlint-disable-next-line no-await-in-loop -- One run at a time.
+        await pipeline.process(files.path(INPUT), null, files.path(OUTPUT), "colour", 1, false),
+      );
     }
     for (let index = 0; index < RUNS; index++) {
       // oxlint-disable-next-line no-await-in-loop -- One run at a time.
@@ -236,6 +238,7 @@ export async function runPipelineCheck(deps: PipelineCheckDeps): Promise<Pipelin
       files.path(TURNED_OUTPUT),
       "colour",
       1,
+      false,
     );
     turnedCropAid = (await timedCrop(pipeline, files)).aid;
   } finally {

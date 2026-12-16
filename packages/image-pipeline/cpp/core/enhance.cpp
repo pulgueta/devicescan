@@ -13,8 +13,30 @@ static constexpr double kPaperShare = 0.9;  // Text covers less than 10% of a bl
 
 // For each block and channel: the level below which 90% of the block is. A 3 x 3 maximum then
 // removes blocks that are mostly text.
-static std::vector<float> paperEstimate(const Image& image, int columns, int rows) {
+static std::vector<float> paperEstimate(const Image& image, int columns, int rows, bool ignoreGlare) {
   std::vector<float> blocks(static_cast<size_t>(columns) * rows * 3);
+  // Exclude a clipped spot and its bright rim from the paper estimate.
+  int step = std::max(4, std::min(image.width, image.height) / 48);
+  int w = (image.width + step - 1) / step, h = (image.height + step - 1) / step;
+  std::vector<uint8_t> glare;
+  if (ignoreGlare) {
+    glare.resize(w * h);
+    for (int y = 0; y < h; y++) {
+      for (int x = 0; x < w; x++) {
+        auto clipped = [&](int i, int j) {
+          auto p = image.row(std::min(image.height - 1, j)) + 3 * std::min(image.width - 1, i);
+          return p[0] == 255 && p[1] == 255 && p[2] == 255;
+        };
+        int i = x * step, j = y * step;
+        if (!clipped(i, j) || !clipped(i + step - 1, j + step - 1)) continue;
+        for (int a = std::max(0, y - 2); a <= std::min(h - 1, y + 2); a++) {
+          for (int b = std::max(0, x - 2); b <= std::min(w - 1, x + 2); b++) glare[a * w + b] = 1;
+        }
+      }
+    }
+    // A large white area can be the paper itself.
+    if (std::count(glare.begin(), glare.end(), 1) > 0.2 * w * h) ignoreGlare = false;
+  }
   std::array<int, kBins * 3> histogram;
   for (int by = 0; by < rows; by++) {
     for (int bx = 0; bx < columns; bx++) {
@@ -24,14 +46,16 @@ static std::vector<float> paperEstimate(const Image& image, int columns, int row
       // Every second pixel in each direction is sufficient for an estimate.
       for (int y = by * kBlock; y < y1; y += 2) {
         const uint8_t* p = image.row(y);
-        for (int x = bx * kBlock; x < x1; x += 2, samples++) {
+        for (int x = bx * kBlock; x < x1; x += 2) {
+          if (ignoreGlare && glare[y / step * w + x / step]) continue;
+          samples++;
           for (int c = 0; c < 3; c++) histogram[c * kBins + (p[x * 3 + c] >> 2)]++;
         }
       }
       for (int c = 0; c < 3; c++) {
         int count = 0, bin = 0;
         while (count + histogram[c * kBins + bin] < samples * kPaperShare) count += histogram[c * kBins + bin++];
-        blocks[(static_cast<size_t>(by) * columns + bx) * 3 + c] = static_cast<float>(bin * 4 + 2);
+        blocks[(static_cast<size_t>(by) * columns + bx) * 3 + c] = samples ? static_cast<float>(bin * 4 + 2) : 0;
       }
     }
   }
@@ -46,7 +70,7 @@ static std::vector<float> paperEstimate(const Image& image, int columns, int row
             lightest = std::max(lightest, blocks[(static_cast<size_t>(ny) * columns + nx) * 3 + c]);
           }
         }
-        paper[(static_cast<size_t>(by) * columns + bx) * 3 + c] = lightest;
+        paper[(static_cast<size_t>(by) * columns + bx) * 3 + c] = lightest > 0 ? lightest : 254;
       }
     }
   }
@@ -66,9 +90,9 @@ static Lerp lerpAt(int position, int count) {
   return {lower, std::min(lower + 1, count - 1), g - lower};
 }
 
-void enhance(Image& image, Contrast contrast) {
+void enhance(Image& image, Contrast contrast, bool ignoreGlare) {
   int columns = (image.width + kBlock - 1) / kBlock, rows = (image.height + kBlock - 1) / kBlock;
-  std::vector<float> paper = paperEstimate(image, columns, rows);
+  std::vector<float> paper = paperEstimate(image, columns, rows, ignoreGlare);
 
   // The scale that makes the paper level 255. A minimum paper level stops noise in dark areas.
   std::vector<float> scale(paper.size());

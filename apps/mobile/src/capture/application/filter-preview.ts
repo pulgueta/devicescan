@@ -84,6 +84,7 @@ export async function renderFilterPreview(
       workFiles.path(output),
       filter,
       intensity,
+      false,
     );
     result = { bytes: await workFiles.read(output), width, height, autoChoice };
   } finally {

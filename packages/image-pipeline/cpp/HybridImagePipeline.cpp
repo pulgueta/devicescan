@@ -82,14 +82,15 @@ std::shared_ptr<Promise<Quad>> HybridImagePipeline::writeTestPhoto(const std::st
 std::shared_ptr<Promise<PipelineRun>> HybridImagePipeline::process(const std::string& inputPath,
                                                                    const std::optional<Quad>& corners,
                                                                    const std::string& outputPath,
-                                                                   const std::string& filter, double intensity) {
+                                                                   const std::string& filter, double intensity,
+                                                                   bool removeShadows) {
   std::optional<pipeline::Quad> quad;
   if (corners.has_value()) quad = toCore(*corners);
-  return Promise<PipelineRun>::async([inputPath, quad, outputPath, filter, intensity]() {
+  return Promise<PipelineRun>::async([inputPath, quad, outputPath, filter, intensity, removeShadows]() {
     // The times start after the wait.
     std::lock_guard<std::mutex> lock(heavyJob);
-    pipeline::PageRun run =
-        pipeline::processPhoto(inputPath, quad, outputPath, kJpegQuality, filter, intensity, photoSegmenter());
+    pipeline::PageRun run = pipeline::processPhoto(inputPath, quad, outputPath, kJpegQuality, filter,
+                                                    intensity, removeShadows, photoSegmenter());
     std::optional<DetectRun> detect;
     if (run.detection.has_value()) {
       const pipeline::Detection& d = *run.detection;
@@ -116,10 +117,11 @@ std::shared_ptr<Promise<PreviewBaseRun>> HybridImagePipeline::preparePreview(
 }
 
 std::shared_ptr<Promise<PreviewFilterRun>> HybridImagePipeline::previewFilter(
-    const std::string& basePath, const std::string& outputPath, const std::string& filter, double intensity) {
-  return Promise<PreviewFilterRun>::async([basePath, outputPath, filter, intensity]() {
+    const std::string& basePath, const std::string& outputPath, const std::string& filter,
+    double intensity, bool removeShadows) {
+  return Promise<PreviewFilterRun>::async([basePath, outputPath, filter, intensity, removeShadows]() {
     std::lock_guard<std::mutex> lock(previewJob);
-    auto run = pipeline::previewFilter(basePath, outputPath, filter, intensity);
+    auto run = pipeline::previewFilter(basePath, outputPath, filter, intensity, removeShadows);
     return PreviewFilterRun(run.width, run.height, run.decodeMs, run.filterMs, run.encodeMs, run.autoChoice);
   });
 }

@@ -8,13 +8,14 @@ import type { ImagePipeline } from "../application/ports";
  */
 export const nitroImagePipeline: ImagePipeline = {
   writeTestPhoto: (path, orientation) => getImagePipeline().writeTestPhoto(path, orientation),
-  process: async (inputPath, corners, outputPath, filter, intensity) => {
+  process: async (inputPath, corners, outputPath, filter, intensity, removeShadows) => {
     const { detect, ...run } = await getImagePipeline().process(
       inputPath,
       corners ?? undefined,
       outputPath,
       filter,
       intensity,
+      removeShadows,
     );
     // Keep both quality flags in the run. Only the optional fields need a conversion.
     // Nitro gives no `detect` property when the caller gave the corners, and no `corners` property
@@ -33,8 +34,8 @@ export const nitroImagePipeline: ImagePipeline = {
   },
   preparePreview: (inputPath, corners, outputPath, maxEdge) =>
     getImagePipeline().preparePreview(inputPath, corners, outputPath, maxEdge),
-  previewFilter: (basePath, outputPath, filter, intensity) =>
-    getImagePipeline().previewFilter(basePath, outputPath, filter, intensity),
+  previewFilter: (basePath, outputPath, filter, intensity, removeShadows) =>
+    getImagePipeline().previewFilter(basePath, outputPath, filter, intensity, removeShadows),
   resize: (inputPath, outputPath, maxEdge) =>
     getImagePipeline().resize(inputPath, outputPath, maxEdge),
   exportPage: (inputPath, outputPath, maxWidth, maxHeight, format, quality) =>

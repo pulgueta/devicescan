@@ -139,7 +139,7 @@ export interface ImagePipeline extends HybridObject<{ ios: "c++"; android: "c++"
    * and writes the page to a JPEG file. Runs off the JavaScript thread, one heavy job at a time.
    * The filter is "auto", "colour", "greyscale", "black-and-white", "original", "whiteboard" or
    * "faded-text". The intensity is from 0 to 1. It sets the threshold for "black-and-white" and
-   * has no effect on "original".
+   * has no effect on "original". Shadow removal also has no effect on "original".
    * With no `corners`, finds the outline of the page in a small gray copy of the same decode (a long
    * edge of 384 pixels or less) and uses it, or the full photo when it finds no clear outline. The
    * result then has `detect`.
@@ -152,6 +152,7 @@ export interface ImagePipeline extends HybridObject<{ ios: "c++"; android: "c++"
     outputPath: string,
     filter: string,
     intensity: number,
+    removeShadows: boolean,
   ): Promise<PipelineRun>;
   /** Crops the upright photo and writes a JPEG with no filter and a long edge of at most `maxEdge`. */
   preparePreview(
@@ -166,6 +167,7 @@ export interface ImagePipeline extends HybridObject<{ ios: "c++"; android: "c++"
     outputPath: string,
     filter: string,
     intensity: number,
+    removeShadows: boolean,
   ): Promise<PreviewFilterRun>;
   /**
    * Decodes a JPEG or PNG photo as `process` does, downscales it so that its long edge is `maxEdge`

@@ -14,6 +14,6 @@ struct FilterRun {
 
 // Changes the cropped page in place. Throws std::invalid_argument for an unknown filter
 // or an intensity that is not in the range from 0 to 1.
-FilterRun applyFilter(Image& page, const std::string& filter, double intensity);
+FilterRun applyFilter(Image& page, const std::string& filter, double intensity, bool removeShadows = false);
 
 }  // namespace pipeline

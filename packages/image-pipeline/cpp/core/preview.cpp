@@ -44,11 +44,11 @@ PreviewBaseRun preparePreview(const std::string& inputPath, const Quad& corners,
 }
 
 PreviewFilterRun previewFilter(const std::string& basePath, const std::string& outputPath,
-                               const std::string& filter, double intensity) {
+                               const std::string& filter, double intensity, bool removeShadows) {
   auto time = Clock::now();
   Image page = decodeImage(basePath).image;
   double decodeMs = millisecondsSince(time);
-  FilterRun result = applyFilter(page, filter, intensity);
+  FilterRun result = applyFilter(page, filter, intensity, removeShadows);
   double filterMs = millisecondsSince(time);
   encodeJpeg(page, outputPath, 85);
   return {page.width, page.height, decodeMs, filterMs, millisecondsSince(time), result.autoChoice};

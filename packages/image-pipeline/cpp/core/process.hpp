@@ -48,6 +48,6 @@ struct PageRun {
 // Throws as loadPhoto, cropPage, applyFilter, encodeJpeg and the segmenter do.
 PageRun processPhoto(const std::string& inputPath, const std::optional<Quad>& corners,
                      const std::string& outputPath, int quality, const std::string& filter = "colour",
-                     double intensity = 1, const Segmenter& segmenter = nullptr);
+                     double intensity = 1, bool removeShadows = false, const Segmenter& segmenter = nullptr);
 
 }  // namespace pipeline

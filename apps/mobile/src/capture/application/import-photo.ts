@@ -80,6 +80,7 @@ async function storeNewPage<Result>(
       workFiles.path(pageWork),
       filter,
       filterIntensity,
+      false,
     );
     const corners = page.detect?.corners ?? null;
     const cropQuad = corners ?? fullFrame(page.sourceWidth, page.sourceHeight);

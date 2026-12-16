@@ -11,6 +11,7 @@
     "build:detect-photos": "mkdir -p build && c++ -std=c++20 -O2 -Wall -Wextra -Icpp cpp/core/*.cpp cpp/tools/detect-photos.cpp -o build/detect-photos",
     "build:detect-photos:vision": "mkdir -p build && clang++ -std=c++20 -O2 -Wall -Wextra -fobjc-arc -DDETECT_WITH_VISION -Icpp cpp/core/*.cpp ios/DocumentSegmentation.mm cpp/tools/detect-photos.cpp -framework Foundation -framework CoreGraphics -framework CoreVideo -framework Vision -o build/detect-photos-vision",
     "quality": "mkdir -p build && c++ -std=c++20 -O2 -Wall -Wextra -Icpp cpp/core/*.cpp cpp/tools/quality.cpp -o build/quality && bun cpp/tools/run-quality.ts",
+    "shadows": "mkdir -p build && c++ -std=c++20 -O2 -Wall -Wextra -Icpp cpp/core/*.cpp cpp/tools/shadows.cpp -o build/shadows && bun cpp/tools/run-shadows.ts",
     "specs": "nitrogen --logLevel=\"warning\"",
     "test:native": "mkdir -p build && c++ -std=c++20 -O2 -Wall -Wextra -Icpp cpp/core/*.cpp cpp/tests/core-tests.cpp -o build/core-tests && build/core-tests",
     "test:native:asan": "mkdir -p build && c++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wextra -Icpp cpp/core/*.cpp cpp/tests/core-tests.cpp -o build/core-tests-asan && build/core-tests-asan",

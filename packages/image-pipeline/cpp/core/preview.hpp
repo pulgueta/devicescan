@@ -24,6 +24,6 @@ PreviewBaseRun preparePreview(const std::string& inputPath, const Quad& corners,
 
 // Read only the small JPEG from preparePreview. Keep the base for the next filter.
 PreviewFilterRun previewFilter(const std::string& basePath, const std::string& outputPath,
-                               const std::string& filter, double intensity);
+                               const std::string& filter, double intensity, bool removeShadows = false);
 
 }  // namespace pipeline

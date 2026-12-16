@@ -8,6 +8,7 @@
 
 #include "enhance.hpp"
 #include "resize.hpp"
+#include "shadows.hpp"
 
 namespace pipeline {
 namespace {
@@ -56,7 +57,7 @@ void whiteboard(uint8_t* p) {
 
 }  // namespace
 
-FilterRun applyFilter(Image& page, const std::string& filter, double intensity) {
+FilterRun applyFilter(Image& page, const std::string& filter, double intensity, bool removeShadows) {
   if (!(intensity >= 0 && intensity <= 1)) {
     throw std::invalid_argument("The filter intensity must be from 0 to 1.");
   }
@@ -79,7 +80,8 @@ FilterRun applyFilter(Image& page, const std::string& filter, double intensity) 
   if (binary || intensity > 0 || filter == "auto") {
     using Clock = std::chrono::steady_clock;
     auto start = Clock::now();
-    enhance(page, faded ? kFadedText : Contrast{});
+    if (removeShadows) correctShadows(page);
+    enhance(page, faded ? kFadedText : Contrast{}, removeShadows);
     run.enhanceMs = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
   }
   if (filter == "auto") run.autoChoice = hasColour(page) ? "colour" : "greyscale";

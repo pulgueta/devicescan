@@ -13,11 +13,12 @@ class HybridImagePipeline : public HybridImagePipelineSpec {
   std::shared_ptr<Promise<Quad>> writeTestPhoto(const std::string& path, double orientation) override;
   std::shared_ptr<Promise<PipelineRun>> process(const std::string& inputPath, const std::optional<Quad>& corners,
                                                 const std::string& outputPath, const std::string& filter,
-                                                double intensity) override;
+                                                double intensity, bool removeShadows) override;
   std::shared_ptr<Promise<PreviewBaseRun>> preparePreview(const std::string& inputPath, const Quad& corners,
                                                            const std::string& outputPath, double maxEdge) override;
   std::shared_ptr<Promise<PreviewFilterRun>> previewFilter(const std::string& basePath, const std::string& outputPath,
-                                                           const std::string& filter, double intensity) override;
+                                                           const std::string& filter, double intensity,
+                                                           bool removeShadows) override;
   std::shared_ptr<Promise<ResizeRun>> resize(const std::string& inputPath, const std::string& outputPath,
                                              double maxEdge) override;
   std::shared_ptr<Promise<ExportPageRun>> exportPage(const std::string& inputPath, const std::string& outputPath,

@@ -98,6 +98,7 @@ export type ImagePipeline = {
    * Reads a JPEG or PNG photo upright, crops the page, corrects its perspective, applies the filter and
    * writes it to a JPEG file with no metadata. The photo is decoded one time. The intensity is from 0 to 1.
    *
+   * Original ignores `removeShadows`.
    * With `corners` equal to `null`, the detector finds the outline of the page in a small gray copy
    * of the photo, and the page is in this outline. When the detector is not sure, the page is the
    * full photo and `detect.corners` is `null`: a wrong outline is worse than no outline.
@@ -108,6 +109,7 @@ export type ImagePipeline = {
     outputPath: string,
     filter: ImageFilter,
     intensity: number,
+    removeShadows: boolean,
   ): Promise<PipelineRun>;
   /** Crops and turns the upright photo. Writes a JPEG with no filter and a long edge of at most `maxEdge`. */
   preparePreview(
@@ -122,6 +124,7 @@ export type ImagePipeline = {
     outputPath: string,
     filter: ImageFilter,
     intensity: number,
+    removeShadows: boolean,
   ): Promise<
     Pick<PipelineRun, "width" | "height" | "decodeMs" | "filterMs" | "encodeMs" | "autoChoice">
   >;
