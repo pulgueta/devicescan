@@ -101,3 +101,13 @@ describe("pageJobs", () => {
     expect(results).toEqual(["doc2"]);
   });
 });
+
+test("a shutter request can check for a job before the next screen update", async () => {
+  const jobs = pageJobs();
+  const held = heldJob();
+  const first = jobs.start(held.job, () => {});
+  expect(jobs.isRunning()).toBe(true);
+  held.end("page");
+  await first;
+  expect(jobs.isRunning()).toBe(false);
+});

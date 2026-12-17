@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AccessibilityInfo } from "react-native";
 import { useAnimatedReaction, useSharedValue } from "react-native-reanimated";
 import type { SharedValue } from "react-native-reanimated";
@@ -53,9 +53,13 @@ export function useAutoCaptureSetting() {
  * Speaks the text only while a screen reader (VoiceOver or TalkBack) is on. With the queue option,
  * the text does not interrupt what VoiceOver reads.
  */
-async function speakWithScreenReader(text: string, options: AnnouncementOptions) {
+export async function speakWithScreenReader(
+  text: string,
+  options: AnnouncementOptions,
+  current: () => boolean,
+) {
   try {
-    if (await AccessibilityInfo.isScreenReaderEnabled()) {
+    if ((await AccessibilityInfo.isScreenReaderEnabled()) && current()) {
       AccessibilityInfo.announceForAccessibilityWithOptions(text, options);
     }
   } catch {
@@ -81,6 +85,8 @@ export function useAutoCapture({
   view,
   isOn,
   isBusy,
+  isPaused,
+  canSpeak,
   isFocused,
   startsArmed,
   onCapture,
@@ -91,12 +97,15 @@ export function useAutoCapture({
   view: SharedValue<Size>;
   isOn: boolean;
   isBusy: boolean;
+  isPaused: boolean;
+  canSpeak: () => boolean;
   isFocused: boolean;
   /** From `autoCaptureStartsArmed`. `undefined` while the batch is not read. */
   startsArmed: boolean | undefined;
   onCapture: () => void;
 }): { guidance: Guidance | null; isHolding: SharedValue<boolean> } {
   const isOnValue = useSharedValue(isOn && startsArmed !== undefined);
+  const paused = useSharedValue(isPaused);
   const isBusyValue = useSharedValue(isBusy);
   useEffect(() => {
     isOnValue.set(isOn && startsArmed !== undefined);
@@ -126,19 +135,23 @@ export function useAutoCapture({
 
   const [speaker] = useState(() =>
     guidanceSpeaker({
-      speak: (text, options) => void speakWithScreenReader(text, options),
+      speak: (text, options) => void speakWithScreenReader(text, options, canSpeak),
       now: () => performance.now(),
       setTimer: (run, delayMs) => setTimeout(run, delayMs),
       clearTimer: (timer) => clearTimeout(timer),
     }),
   );
+  useLayoutEffect(() => {
+    paused.set(isPaused);
+    if (isPaused) speaker.stop();
+  }, [isPaused, paused, speaker]);
   useEffect(() => () => speaker.stop(), [speaker]);
   const onGuidance = useCallback(
     (next: Guidance | null) => {
       setGuidance(next);
-      speaker.change(next);
+      if (canSpeak()) speaker.change(next);
     },
-    [speaker],
+    [canSpeak, speaker],
   );
 
   useAnimatedReaction(
@@ -147,6 +160,7 @@ export function useAutoCapture({
       isDetecting: isDetecting.get(),
       isOn: isOnValue.get(),
       isBusy: isBusyValue.get(),
+      isPaused: paused.get(),
       view: view.get(),
     }),
     (input) => {

@@ -308,6 +308,7 @@ const {
   filterDocument,
   filterPage,
   getAutoCaptureSetting,
+  getLensSetting,
   getBatch,
   getCaptureModeSetting,
   getDocument,
@@ -328,6 +329,7 @@ const {
   rotatePage,
   saveCurrentBatch,
   setAutoCaptureSetting,
+  setLensSetting,
   setCaptureModeSetting,
   shareDocument,
   startApp,
@@ -580,6 +582,12 @@ describe("the app with the encrypted database", () => {
 
     expect(result).toMatchObject({ outcome: "failed", reason: "camera" });
     expect([...disk.keys()].filter((path) => path.startsWith("app/tmp/"))).toEqual([]);
+  });
+
+  test("keeps the lens id in the library database", async () => {
+    expect(await getLensSetting()).toBeNull();
+    await setLensSetting("back-2");
+    expect(await getLensSetting()).toBe("back-2");
   });
 
   test("keeps the auto-capture switch in the library database, on for a new installation", async () => {

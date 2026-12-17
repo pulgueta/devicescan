@@ -386,3 +386,14 @@ describe("autoCaptureStartsArmed", () => {
     expect(autoCaptureStartsArmed({ ...afterReview, pageCount: undefined })).toBeUndefined();
   });
 });
+
+test("the countdown stops auto-capture and guidance, even when the page is too small", () => {
+  const paused = { isPaused: true, isOn: true };
+  expect(run(frames(PAGE, 0, 3000, paused)).fired).toEqual([]);
+  expect(run(frames(square(0.3, 0.3, 0.1), 0, 3000, paused)).guidance).toBeNull();
+});
+
+test("after a cancellation the page must stay still again before auto-capture", () => {
+  const steps = frames(PAGE, 0, 3000, { isPaused: true });
+  expect(run([...steps, { result: result(PAGE, 3033) }]).fired).toEqual([]);
+});

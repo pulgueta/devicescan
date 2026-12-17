@@ -4,15 +4,11 @@ import { PressableFeedback } from "heroui-native/pressable-feedback";
 import { Typography } from "heroui-native/text";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { AppState, View } from "react-native";
+import { AppState, ScrollView, View } from "react-native";
 import type { LayoutChangeEvent } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 
-import {
-  autoCaptureStartsArmed,
-  canTakeAutoPhoto,
-  guidanceText,
-} from "@/capture/application/auto-capture";
+import { autoCaptureStartsArmed, guidanceText } from "@/capture/application/auto-capture";
 import type { Batch } from "@/capture/application/batch";
 import { CAPTURE_MODE_AT_START } from "@/capture/application/capture-mode-setting";
 import type { CaptureMode } from "@/capture/application/capture-mode-setting";
@@ -29,6 +25,7 @@ import type { ScanCameraState } from "@/capture/application/scan-camera";
 import {
   DocumentCameraView,
   getScanDestination,
+  setLensSetting,
   useCameraAccess,
   useScanCamera,
   useScanOutline,
@@ -37,10 +34,12 @@ import type { DestinationLine } from "@/export/application/destination-line";
 import { ThemedSymbol } from "@/shared/ui/themed-symbol";
 
 import { BatchStrip, useBatch } from "./batch-strip";
+import { LensButton, TimerButton } from "./camera-controls";
 import { PageOutline } from "./page-outline";
 import { ImportStatus, usePhotoImport } from "./photo-import";
 import { useAutoCapture, useAutoCaptureSetting } from "./use-auto-capture";
 import { useCaptureModeSetting } from "./use-capture-mode";
+import { useShutter } from "./use-shutter";
 
 type PageJob = ReturnType<typeof usePhotoImport>;
 type CameraAccess = ReturnType<typeof useCameraAccess>;
@@ -91,14 +90,15 @@ function useDestination() {
 }
 
 /** True while the app is in the foreground. */
-function useIsForeground() {
+function useIsForeground(cancel: () => void) {
   const [isForeground, setIsForeground] = useState(AppState.currentState === "active");
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") cancel();
       setIsForeground(state === "active");
     });
     return () => subscription.remove();
-  }, []);
+  }, [cancel]);
   return isForeground;
 }
 
@@ -190,14 +190,14 @@ function ScanWithCamera({
   access: CameraAccess;
   controls: BatchControls;
 }) {
-  const { lookup, device, photoOutput, camera, hasTorch } = useScanCamera();
+  const { lookup, device, photoOutput, camera, hasTorch, lens, lenses, selectLens } =
+    useScanCamera();
+  const [isChoosing, setIsChoosing] = useState(false);
+  const lensOpen = isChoosing && lenses.length > 1;
   const isFocused = useIsFocused();
-  const isForeground = useIsForeground();
   const [isStarted, setIsStarted] = useState(false);
   const [hasFailed, setHasFailed] = useState(false);
   const [isTorchOn, setIsTorchOn] = useState(TORCH_AT_START);
-  // The camera runs only while the scan screen is on the screen and the app is in the foreground.
-  const isActive = isFocused && isForeground;
   // `hasLeft` is true after the screen had the focus and lost it (the review was on it). The state
   // changes during the render, as `wasActive` below.
   const [focus, setFocus] = useState({ hasHadFocus: isFocused, hasLeft: false });
@@ -210,22 +210,32 @@ function ScanWithCamera({
     failed: hasFailed,
   });
   const isReady = cameraState === "ready";
+  const shutter = useShutter({
+    isReady: isReady && !lensOpen,
+    isFocused,
+    isStarted,
+    isRunning: job.isRunning,
+    takePicture: () => void job.takePicture(camera),
+  });
+  const isForeground = useIsForeground(shutter.cancel);
+  const isActive = isFocused && isForeground;
+  const counting = shutter.remaining > 0;
+  const changeLens = (id: string) => {
+    if (id === lens?.id) return;
+    selectLens(id);
+    setIsTorchOn(false);
+    setLensSetting(id).catch((error: unknown) => {
+      // The camera still uses this lens until the screen closes.
+      if (__DEV__) console.warn(`LENS setting not kept: ${String(error)}`);
+    });
+  };
   // The live outline: only while the camera shows its image, and not while a photo is in work. After
   // a failed photo, the detection starts again.
   const { frameOutput, outline, isDetecting } = useScanOutline({
     isEnabled: shouldDetectOutline({ isReady, isActive, isStarted, isBusy: job.isBusy }),
   });
-  // Auto-capture (F01) uses the function of the shutter. The one-job rule of the page jobs stays the
-  // only guard: a second start while a job runs does nothing.
   const autoCapture = useAutoCaptureSetting();
   const view = useSharedValue<Size>({ width: 0, height: 0 });
-  const takePicture = () => void job.takePicture(camera);
-  // The automatic capture comes some time after the decision on the UI thread: it checks the gate
-  // again, with the app state of this time. The shutter path does not need this check.
-  const takeAutoPicture = () => {
-    const gate = { isReady, isFocused, isStarted, isBusy: job.isBusy };
-    if (canTakeAutoPhoto({ ...gate, appState: AppState.currentState })) takePicture();
-  };
   const { guidance, isHolding } = useAutoCapture({
     outline,
     isDetecting,
@@ -238,7 +248,9 @@ function ScanWithCamera({
       pageCount: controls.batch === undefined ? undefined : (controls.batch?.pages.length ?? 0),
       hasReturned: focus.hasLeft,
     }),
-    onCapture: takeAutoPicture,
+    isPaused: counting || lensOpen,
+    canSpeak: shutter.canSpeak,
+    onCapture: shutter.autoCapture,
   });
   const onCameraLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -270,10 +282,12 @@ function ScanWithCamera({
               isTorchOn={isTorchOn}
               onStarted={() => setIsStarted(true)}
               onStopped={() => {
+                shutter.cancel();
                 setIsStarted(false);
                 setIsTorchOn((isOn) => nextTorch(isOn, "camera-stopped"));
               }}
               onError={(error) => {
+                shutter.cancel();
                 if (__DEV__) console.warn(`CAMERA failed: ${error.message}`);
                 setHasFailed(true);
               }}
@@ -289,13 +303,44 @@ function ScanWithCamera({
           ? { isOn: autoCapture.isOn, onToggle: autoCapture.toggle }
           : undefined
       }
-      hint={isReady && guidance !== null ? guidanceText[guidance] : undefined}
+      hint={
+        isReady && !counting && !lensOpen && guidance !== null ? guidanceText[guidance] : undefined
+      }
       torch={
         isReady && hasTorch
           ? { isOn: isTorchOn, onToggle: () => setIsTorchOn((isOn) => nextTorch(isOn, "toggle")) }
           : undefined
       }
-      shutter={isReady ? { isEnabled: isStarted && !job.isBusy, onPress: takePicture } : undefined}
+      cameraControls={
+        isReady ? (
+          <>
+            {lens && lenses.length > 1 ? (
+              <LensButton
+                lenses={lenses}
+                lens={lens}
+                open={lensOpen}
+                setOpen={setIsChoosing}
+                select={changeLens}
+                disabled={job.isBusy || counting}
+              />
+            ) : null}
+            <TimerButton
+              seconds={shutter.seconds}
+              cycle={shutter.cycle}
+              disabled={job.isBusy || counting}
+            />
+          </>
+        ) : null
+      }
+      shutter={
+        isReady
+          ? {
+              isEnabled: isStarted && !job.isBusy,
+              onPress: shutter.request,
+              remaining: shutter.remaining,
+            }
+          : undefined
+      }
     />
   );
 }
@@ -306,6 +351,7 @@ function ScanLayout({
   controls,
   cameraState,
   cameraView,
+  cameraControls,
   torch,
   autoCapture,
   hint,
@@ -316,6 +362,7 @@ function ScanLayout({
   controls: BatchControls;
   cameraState: ScanCameraState;
   cameraView?: ReactNode;
+  cameraControls?: ReactNode;
   /** The auto-capture switch. Absent when the camera does not show or the setting is not read. */
   autoCapture?: { isOn: boolean; onToggle: () => void } | undefined;
   /** The guidance for the person ("Hold still"), or absent for no hint. */
@@ -323,10 +370,11 @@ function ScanLayout({
   /** Absent when the device has no torch or the camera does not show. */
   torch?: { isOn: boolean; onToggle: () => void } | undefined;
   /** Absent when the camera does not show. */
-  shutter?: { isEnabled: boolean; onPress: () => void } | undefined;
+  shutter?: { remaining: number; isEnabled: boolean; onPress: () => void } | undefined;
 }) {
   const router = useRouter();
   const destination = useDestination();
+  const counting = (shutter?.remaining ?? 0) > 0;
   const { retake } = controls;
   // In retake mode, no strip and no "Done": the review is under this screen.
   const pages = retake ? [] : (controls.batch?.pages ?? []);
@@ -365,7 +413,11 @@ function ScanLayout({
               </View>
             </View>
           ) : null}
-          <View className="flex-row gap-2">
+          <ScrollView
+            horizontal
+            className="flex-1"
+            contentContainerClassName="grow items-center justify-end gap-2"
+          >
             {controls.mode !== undefined && !retake ? (
               <Button
                 isIconOnly
@@ -436,7 +488,8 @@ function ScanLayout({
                 />
               </Button>
             ) : null}
-          </View>
+            {cameraControls}
+          </ScrollView>
         </View>
 
         {/* The camera image is the background in each scheme, thus the strip is light paper in each. */}
@@ -456,6 +509,18 @@ function ScanLayout({
 
         <View className="flex-1 justify-center gap-4 px-6">
           <CameraMessage state={cameraState} access={access} />
+          {counting ? (
+            <View
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              className="items-center self-center rounded-xl bg-camera-control px-4 py-2"
+            >
+              <Typography weight="bold" className="text-6xl text-on-camera">
+                {shutter?.remaining}
+              </Typography>
+              <Typography className="text-center text-on-camera">Cancel timer</Typography>
+            </View>
+          ) : null}
         </View>
 
         {/* DESIGN.md, Scan: the hint pill in the marker colour. A screen reader speaks the same
@@ -480,7 +545,7 @@ function ScanLayout({
             variant="ghost"
             accessibilityLabel="Import a photo"
             className="border border-camera-control bg-camera"
-            isDisabled={job.isBusy}
+            isDisabled={job.isBusy || counting}
             onPress={() => void job.importPhoto()}
           >
             <ThemedSymbol
@@ -512,13 +577,19 @@ function ScanLayout({
             {shutter ? (
               <PressableFeedback
                 accessibilityRole="button"
-                accessibilityLabel="Take picture"
+                accessibilityLabel={counting ? "Cancel timer" : "Take picture"}
                 accessibilityState={{ disabled: !shutter.isEnabled }}
                 isDisabled={!shutter.isEnabled}
                 className="size-20 items-center justify-center rounded-full border-4 border-on-camera"
                 onPress={shutter.onPress}
               >
-                <View className="size-16 rounded-full bg-on-camera" />
+                <View
+                  className={
+                    counting
+                      ? "size-8 rounded-sm bg-on-camera"
+                      : "size-16 rounded-full bg-on-camera"
+                  }
+                />
               </PressableFeedback>
             ) : null}
             <View className="flex-1 items-end">

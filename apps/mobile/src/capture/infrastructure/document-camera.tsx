@@ -19,6 +19,8 @@ import type {
 import { scheduleOnRN } from "react-native-worklets";
 import { withUniwind } from "uniwind";
 
+import { chooseLens, listLenses } from "../application/lenses";
+import type { Lens } from "../application/lenses";
 import type { OutlineCheckResult } from "../application/outline-rate";
 import type { FrameOutlineDetector } from "../application/ports";
 import { torchModeFor } from "../application/scan-camera";
@@ -55,33 +57,39 @@ export function useCameraAccess(): {
   };
 }
 
-/**
- * Finds the main back camera (`chooseMainBackCamera`). Call it only after the person gave the camera
- * permission: on Android, the list of cameras can be empty before that. The lookup is `failed` when
- * the list does not load.
- */
-function useMainBackCamera(): { lookup: CameraLookup; device: CameraDevice | undefined } {
-  const [result, setResult] = useState<{ lookup: CameraLookup; device?: CameraDevice }>({
-    lookup: "loading",
-  });
+type CameraList = {
+  lookup: CameraLookup;
+  devices: readonly CameraDevice[];
+  lenses: Lens[];
+};
+
+/** Read the list after permission. On Android it can be empty before that. */
+function useBackCamera(readLens: () => Promise<string | null>) {
+  const [selectedId, selectLens] = useState<string | null>(null);
+  const [result, setResult] = useState<CameraList>({ lookup: "loading", devices: [], lenses: [] });
 
   useEffect(() => {
     let isCurrent = true;
     let subscription: { remove(): void } | undefined;
     const load = async () => {
       try {
-        const factory = await VisionCamera.createDeviceFactory();
+        const [factory, keptId] = await Promise.all([
+          VisionCamera.createDeviceFactory(),
+          readLens(),
+        ]);
         if (!isCurrent) return;
+        selectLens(keptId);
         const show = (devices: readonly CameraDevice[]) => {
           if (!isCurrent) return;
-          const device = chooseMainBackCamera(factory.getDefaultCamera("back"), devices);
-          setResult(device ? { lookup: "found", device } : { lookup: "none" });
+          const main = chooseMainBackCamera(factory.getDefaultCamera("back"), devices);
+          const lenses = listLenses(devices, main?.id);
+          setResult({ lookup: lenses.length ? "found" : "none", devices, lenses });
         };
         show(factory.cameraDevices);
         subscription = factory.addOnCameraDevicesChangedListener(show);
       } catch (error) {
         if (__DEV__) console.warn(`CAMERA devices did not load: ${String(error)}`);
-        if (isCurrent) setResult({ lookup: "failed" });
+        if (isCurrent) setResult({ lookup: "failed", devices: [], lenses: [] });
       }
     };
     void load();
@@ -89,29 +97,33 @@ function useMainBackCamera(): { lookup: CameraLookup; device: CameraDevice | und
       isCurrent = false;
       subscription?.remove();
     };
-  }, []);
+  }, [readLens]);
 
-  return { lookup: result.lookup, device: result.device };
+  const lens = chooseLens(result.lenses, selectedId);
+  const device = result.devices.find((camera) => camera.id === lens?.id);
+  return { lookup: result.lookup, device, lens, lenses: result.lenses, selectLens };
 }
 
 /**
- * The main back camera and its photo output. `camera` takes a photo and moves it into the work
+ * The selected back camera and its photo output. `camera` takes a photo and moves it into the work
  * folder with `moveIn`.
  */
 export function useDocumentCamera({
+  readLens,
   moveIn,
   newId,
 }: {
+  readLens: () => Promise<string | null>;
   moveIn: (path: string, name: string) => Promise<void>;
   newId: () => string;
 }) {
-  const { lookup, device } = useMainBackCamera();
+  const back = useBackCamera(readLens);
   const photoOutput = usePhotoOutput(PHOTO_OUTPUT_OPTIONS);
   const camera = useMemo(
     () => visionPhotoCamera({ photoOutput, moveIn, newId }),
     [photoOutput, moveIn, newId],
   );
-  return { lookup, device, photoOutput, camera, hasTorch: device?.hasTorch ?? false };
+  return { ...back, photoOutput, camera, hasTorch: back.device?.hasTorch ?? false };
 }
 
 // The camera drops the frames that come during a detection (`FRAME_OUTPUT_OPTIONS`). This is

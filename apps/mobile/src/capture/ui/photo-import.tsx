@@ -109,6 +109,7 @@ export function usePhotoImport(onAdded: (batch: Batch) => void, retakeOf?: strin
 
   return {
     state,
+    isRunning: jobs.isRunning,
     isBusy: state.step === "picking" || state.step === "taking" || state.step === "working",
     importPhoto: () => start("picking", (onPicked) => importPhotoFromLibrary(onPicked, retakeOf)),
     takePicture: (camera: PhotoCamera) =>

@@ -18,6 +18,7 @@ export function pageJobs() {
       isMounted = false;
     },
     isMounted: () => isMounted,
+    isRunning: () => isRunning,
     /**
      * Runs `job`, then gives its result to `onResult` when the screen is mounted. Does nothing when
      * a job runs. When `job` fails, the error goes to the caller and the next start can run.

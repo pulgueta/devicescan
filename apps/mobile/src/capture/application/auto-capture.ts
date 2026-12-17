@@ -43,6 +43,7 @@ export const guidanceText: Record<Guidance, string> = {
 };
 
 export type AutoCaptureInput = {
+  isPaused?: boolean;
   /** The last detector result, or `null` when there is none (for example after a stop). */
   result: FrameOutline | null;
   /** The auto-capture switch. */
@@ -281,13 +282,17 @@ export function nextAutoCapture(state: AutoCaptureState, input: AutoCaptureInput
     };
   }
 
-  const steady = nextSteadyPage(state.steady, result);
+  // Keep the current page for a timed photo, but do not count the pause as hold time.
+  const steady = nextSteadyPage(input.isPaused ? NO_STEADY_PAGE : state.steady, result);
   let next: AutoCaptureState = rearmed(
     { ...state, steady, heldCorners: null, heldWidth: 0, heldHeight: 0, wasBusy: false },
     result,
   );
   const shouldCapture =
-    input.isOn && next.isArmed && isReadyToCapture(steady, result, input.visible);
+    !input.isPaused &&
+    input.isOn &&
+    next.isArmed &&
+    isReadyToCapture(steady, result, input.visible);
   if (shouldCapture) {
     next = {
       ...next,
@@ -300,7 +305,9 @@ export function nextAutoCapture(state: AutoCaptureState, input: AutoCaptureInput
   }
   // In the hold time after the last outline, the guidance stays with the last outline.
   const corners = result.corners ?? steady.reference;
-  const guidance = guidanceFor(corners, input.visible, input.isOn && next.isArmed);
+  const guidance = input.isPaused
+    ? null
+    : guidanceFor(corners, input.visible, input.isOn && next.isArmed);
   return { state: next, shouldCapture, guidance };
 }
 
@@ -327,7 +334,7 @@ export type AutoPhotoGate = {
  * background, the screen can lose the focus, or the camera can stop: then the photo can fail and the
  * person sees an error. Thus the capture checks the gate of the live outline (`shouldDetectOutline`)
  * again immediately before it takes the photo. The app state is read at that time, because the React
- * state of the screen can be one render late. The shutter path does not use this check.
+ * state of the screen can be one render late. The shutter checks the same gate before each photo.
  */
 export function canTakeAutoPhoto(gate: AutoPhotoGate): boolean {
   return shouldDetectOutline({

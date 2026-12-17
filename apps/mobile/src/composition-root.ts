@@ -34,6 +34,7 @@ import {
 import type { FilterPreview } from "@/capture/application/filter-preview";
 import { importCameraPhoto, importPickedPhoto } from "@/capture/application/import-photo";
 import type { ImportPhotoDeps, ImportResult } from "@/capture/application/import-photo";
+import { readLens, writeLens } from "@/capture/application/lenses";
 import type { OutlineCheckResult } from "@/capture/application/outline-rate";
 import type { PhotoCamera } from "@/capture/application/ports";
 import { rotateBatchPage } from "@/capture/application/rotate-page";
@@ -516,14 +517,26 @@ async function importDeps(): Promise<
   }
 }
 
+export function getLensSetting() {
+  return readLens({ read: async (key) => (await libraryOnce()).settings.read(key) });
+}
+
+export async function setLensSetting(id: string) {
+  await writeLens((await libraryOnce()).settings, id);
+}
+
 const moveCameraPhoto = (path: string, name: string) => workFolder.moveInPath(path, name);
 
 /**
- * The main back camera of the scan screen and its photo output. `camera` is the port for
+ * The selected back camera of the scan screen and its photo output. `camera` is the port for
  * `takePhotoWithCamera`. Call it only after the person gave the camera permission.
  */
 export function useScanCamera() {
-  return useDocumentCamera({ moveIn: moveCameraPhoto, newId: randomUUID });
+  return useDocumentCamera({
+    readLens: getLensSetting,
+    moveIn: moveCameraPhoto,
+    newId: randomUUID,
+  });
 }
 
 /**
