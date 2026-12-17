@@ -120,7 +120,7 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T14 Shadow removal (F29) with a switch for each page. Depends on T10. Route: one writer. Test first: an evenness measure on the shadow photos. Device check. Done 2026-12-17: the round-4 step (paper pages only, Q33), the switch "Remove shadows" for each page, off by default for new pages (Q35); known gaps under Q34 and Q35.
 - [x] T15 Capture controls (F34): volume key, lens list (main lens by default, kept), automatic torch, timer. Depends on T7. Route: one writer. Test first: the lens choice. Device check (a physical phone for the volume key). Done 2026-12-17: T15.1 `f7a0fdc`, T15.2 `f21e58b`, T15.3 `c485b01`, fixes `a70cc22` and `a425e6a`. Native build on both systems; device check on the Android emulator (timer, volume keys) and iOS start; the physical-phone points are in the T18 points from T15.
 - [x] T16 Import from the photo library, files and PDF (F07); a memory limit for the decoder's allocator (see T4, known limits). Depends on T3, Q15. Route: one writer. Test first. Device check. Done 2026-12-17: T16.1 `2142ba4`, T16.2 `df0bc00`, T16.3 `c7eb096`, T16.4 `1e3a256` (with a parent fix of the iOS PDF drawing scale). Native build on both systems; device check on the iOS Simulator and the Android emulator at `116c905`: all checks pass; the open points are in the T18 points from T16.
-- [ ] T17 Settings: the space that originals use and a delete action (F35); confirm before unsaved pages are discarded. Depends on T10. Route: parent inline. Test first. Device check.
+- [x] T17 Settings: the space that originals use and a delete action (F35); confirm before unsaved pages are discarded. Depends on T10. Route: parent inline. Test first. Device check. Done 2026-12-17 (rules Q38; route changed to delegated direct, two Codex writers): T17.1 `0ee5adb`, T17.2 `59ee010`; the document delete (open owner point) is included. Device check on the iOS Simulator and the Android emulator with Metro at `90123f9`: all checks pass; the open points are in the T18 points from T17.
 - [ ] T18 M1 gate: accuracy figure, times on physical phones, `check:apk` on the release package, the flow with a screen reader. Route: parent.
 
 ## Acceptance criteria
@@ -1172,7 +1172,9 @@ Machine facts for later tasks:
 
 ## Next step
 
-T16 is done (2026-12-17). Next: T17 (settings: the space that originals use and a delete action, F35; confirm before unsaved pages are discarded). Note for the T17 map: the T16 device check showed that a confirmation already exists when the batch closes ("15 pages are not saved." → Discard → "Discard 15 pages? The app deletes these pages from the phone. You cannot get them back." → "Discard pages"); the map must find which discard paths still have no confirmation.
+T17 is done (2026-12-17). Next: T18, the M1 gate (accuracy figure, times on physical phones, `check:apk` on the release package, the flow with a screen reader; and the T18 points from T9 to T17). Most T18 points need a physical phone and the owner.
+
+Earlier: T16 is done (2026-12-17). Then: T17 (settings: the space that originals use and a delete action, F35; confirm before unsaved pages are discarded). Note for the T17 map: the T16 device check showed that a confirmation already exists when the batch closes ("15 pages are not saved." → Discard → "Discard 15 pages? The app deletes these pages from the phone. You cannot get them back." → "Discard pages"); the map must find which discard paths still have no confirmation.
 
 T17 plan (parent, 2026-12-17, from a read-only map, one Claude Explore agent; rules Q38):
 
@@ -1194,6 +1196,20 @@ T17.2 code (Storage section and document delete screens; route: delegated direct
 - Texts: all Q38 texts, exact. Parent-added state texts (in the brief): "Reading the space of original photos." (loading label), "The app could not read the space of original photos." with "Try again", "The document was not deleted. Try again.". Writer-added loading labels: "Deleting original photos.", "Deleting document.".
 - Writer evidence: RED (empty and loading states, failure text, singular document text), GREEN 16 focused tests (7 new); `bun run test` 901 + 14 + 41, typecheck, lint, format (300 files), `git diff --check`, both `expo export`: pass.
 - Parent review: accepted. The list already loads again at each focus; the key only makes the result show again, and as a side effect the search text and the type filter start again after a delete (accepted, recorded in `ARCHITECTURE.md`).
+- T17.2 commits: `59ee010` feat(library), `0db0a91` docs(architecture), `90123f9` docs(odd); pushed `32e68cd..90123f9`. Checks: `bun run test` 901 + 14 + 41, typecheck, lint, format, `git diff --check`: pass. Review assessment: medium, `review_due` false, `under_budget` (13,995 lines).
+
+T17 device check (MacBook, one Claude child; no build: the T16 build stays installed, Metro on the Pi at `90123f9`):
+
+- iOS (iPhone 18 Pro; a 2-page test document) and Android (Pixel 10 Pro; a 1-page test document): "Storage", "Original photos", "<size>. The app uses them to change the crop and the filter of saved pages." and "Delete original photos" show; the size goes up after a save (iOS 25.5 → 25.7 MB, Android 5.7 → 5.9 MB). The delete dialog has the exact Q38 texts; "Keep original photos" changes nothing; "Delete original photos" gives "Original photos deleted. 25.7 MB is free now." (Android 5.9 MB), then "No original photos." with no button.
+- After the delete: the page images show; Crop and Filter are disabled (iOS grey). Android snapshot: `"Crop. Not available. The original photo of this page is deleted." [disabled]`, the same for Filter; a tap on Crop does nothing. iOS: the tool gives no accessibility hint, so the hint is not read on iOS (the code sets it: `document-toolbar.tsx:32`).
+- A new batch keeps its originals: Rotate, Crop and Filter are enabled in the review, and Settings stays "No original photos."; the library "Discard" texts are as before ("1 page is not saved.", "Discard 1 page?", "The app deletes this page from the phone. You cannot get it back.", "Keep page", "Discard page").
+- Document delete: the "More" menu has "Rename" and "Delete"; the dialog shows "Delete this document?" with "… its 2 pages … them back." (iOS) and "… its page … it back." (Android), "Keep document" (no change) and "Delete document"; the library opens with "Document deleted.", the document is not in the list, and the message is gone after a tab change. "Rename" closes the menu and does nothing (expected).
+- Data: the delete of originals acted on all saved test documents (iOS 22, Android 23, titles recorded by the child, all from earlier checks). Only the two test documents were deleted; no batch stays; the pushed Android photo was removed.
+- Not run: the screen-reader speech of the results (tool limit).
+- Observations: (a) on Android the child saw no grey on the disabled Crop and Filter icons, but the code sets the `muted` tint (`document-toolbar.android.tsx:50-62`) and the buttons are disabled; the parent did not see the screenshots. (b) After the check, some old Android documents (16 Dec 18:57, 14 Dec 10:34) show the empty-page image in place of a thumbnail; the state before was not recorded. The delete of originals removes only `original_file` names (`original-<id>`), which are never page (`page-<id>`) or thumbnail (`page-<id>.thumbnail`) names (`page-file-names.ts:16-33`), and the document delete removes only the files of its own pages; thus the code does not connect it to T17.
+- Parent review: T17 accepted. Metro stopped by the parent.
+
+T18 points from T17: the VoiceOver and TalkBack speech of the storage and delete results and of the hint on the disabled Crop and Filter; the contrast of the disabled (`muted`) Crop and Filter icons on the Android toolbar against the enabled icons; the cause of the empty-page thumbnails of old Android documents (read failure of a thumbnail file, or files missing from earlier runs); the delete of crash-gap files (not in M1).
 
 T16 plan (parent, 2026-12-17, from a read-only map; rules Q37):
 
