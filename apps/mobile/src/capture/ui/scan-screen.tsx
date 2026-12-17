@@ -507,18 +507,22 @@ function ScanLayout({
         <View className="flex-1 justify-center gap-4 px-6">
           <CameraMessage state={cameraState} access={access} />
           {/* The countdown is over the page in the preview, thus a dark scrim: white text on the
-              light `camera-control` is not readable over a white page. */}
-          {counting ? (
-            <View
+              light `camera-control` is not readable over a white page. It says "Cancel timer", thus a
+              tap on it cancels, as the shutter does. The screen reader has only the shutter. */}
+          {counting && shutter ? (
+            <PressableFeedback
+              accessible={false}
               accessibilityElementsHidden
               importantForAccessibility="no-hide-descendants"
+              isDisabled={!shutter.isEnabled}
               className="items-center self-center rounded-xl bg-camera-scrim px-4 py-2"
+              onPress={shutter.onPress}
             >
               <Typography weight="bold" className="text-6xl text-on-camera">
-                {shutter?.remaining}
+                {shutter.remaining}
               </Typography>
               <Typography className="text-center text-on-camera">Cancel timer</Typography>
-            </View>
+            </PressableFeedback>
           ) : null}
         </View>
 
