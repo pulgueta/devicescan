@@ -116,7 +116,7 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T12 Share and save (F09): share sheet, folder picker, last folder kept, temporary folder cleanup; the `exported` event only on success; a fixed `routes` row for the share sheet in a new migration. Depends on T11, Q16. Route: one writer. Test first: the event rule. Device check (a document provider).
 - [x] T13 Quality warning (F06): blur and glare measures, warning text. Depends on T4, T8. Route: one writer. Test first. Device check.
 - [x] T14 Shadow removal (F29) with a switch for each page. Depends on T10. Route: one writer. Test first: an evenness measure on the shadow photos. Device check. Done 2026-12-17: the round-4 step (paper pages only, Q33), the switch "Remove shadows" for each page, off by default for new pages (Q35); known gaps under Q34 and Q35.
-- [ ] T15 Capture controls (F34): volume key, lens list (main lens by default, kept), automatic torch, timer. Depends on T7. Route: one writer. Test first: the lens choice. Device check (a physical phone for the volume key).
+- [x] T15 Capture controls (F34): volume key, lens list (main lens by default, kept), automatic torch, timer. Depends on T7. Route: one writer. Test first: the lens choice. Device check (a physical phone for the volume key). Done 2026-12-17: T15.1 `f7a0fdc`, T15.2 `f21e58b`, T15.3 `c485b01`, fixes `a70cc22` and `a425e6a`. Native build on both systems; device check on the Android emulator (timer, volume keys) and iOS start; the physical-phone points are in the T18 points from T15.
 - [ ] T16 Import from the photo library, files and PDF (F07); a memory limit for the decoder's allocator (see T4, known limits). Depends on T3, Q15. Route: one writer. Test first. Device check.
 - [ ] T17 Settings: the space that originals use and a delete action (F35); confirm before unsaved pages are discarded. Depends on T10. Route: parent inline. Test first. Device check.
 - [ ] T18 M1 gate: accuracy figure, times on physical phones, `check:apk` on the release package, the flow with a screen reader. Route: parent.
@@ -1170,7 +1170,7 @@ Machine facts for later tasks:
 
 ## Next step
 
-T14 is done (2026-12-17). Next: T15 (capture controls, F34: volume key, lens list with the main lens by default and kept, automatic torch, timer). Open owner point for later: a delete action for a document (no M1 task has one; the toolbar shows Rename and Delete with no action).
+T15 is done (2026-12-17). Next: T16 (import from the photo library, files and PDF, F07; a memory limit for the decoder's allocator, see T4 known limits). Open owner point for later: a delete action for a document (no M1 task has one; the toolbar shows Rename and Delete with no action).
 
 T15.1 code (lens list and timer; route: delegated direct, one Codex writer, 16 files; parent review of the texts, the camera choice and the layout):
 
@@ -1211,6 +1211,10 @@ T15 device check (MacBook child, temporary clone at `5eb0f52`, deleted after; Me
 - Fix commits: `a70cc22` fix(capture), `c5878bd` docs(architecture), `c0ccee5` docs(odd); pushed `5eb0f52..c0ccee5`. Checks: `bun run test` 846 + 14 + 41, typecheck, lint, format, `git diff --check`: pass. Review assessment: medium, `review_due` false, `under_budget` (11,067 lines).
 - Re-check (MacBook child, Android, installed build plus Metro): the pill is dark over the white page. Contrast from the screenshot pixels (WCAG 2): "Cancel timer" `#ffffff` on `#51534e` 7.79:1 (criterion 4.5:1), the number 7.79:1 (criterion 3:1): pass. `#51534e` is the expected mix of `#0b0f0c` at 70 % over the page. Data: "Timer: Off" on its old pill over the dark camera area 7.36:1. Shutter "Cancel timer": the countdown stops, 0 → 0 pages: pass.
 - Finding (re-check): the pill says "Cancel timer" but a tap on it did nothing; the countdown went on and took a photo. A false action: a person who taps the words gets the photo. Fix (parent, inline, 1 file): the pill is a `PressableFeedback` with the shutter action (during a countdown it cancels); it stays hidden from the screen reader, which has the shutter as its one "Cancel timer" stop.
+- Tap fix commits: `a425e6a` fix(capture), `a3c45e6` docs(architecture), `49dcfbd` docs(odd); pushed `c0ccee5..49dcfbd`. Checks: `bun run test` 846 + 14 + 41, typecheck, lint, format, `git diff --check`: pass. Review assessment: medium, `review_due` false, `under_budget` (11,074 lines).
+- Re-check 2 (MacBook child, Android, Metro): (1) a tap on the number and (2) a tap on the words "Cancel timer" stop the countdown at once; the shutter shows "Take picture" again; 0 pages 12 s later: pass. (3) The shutter still cancels: pass. (5) With "Timer: Off", a tap where the pill was does nothing: pass. (4) The tool snapshot lists the pill as `[group] "10, Cancel timer"` and `[text] "10"`; the raw node is `clickable:true, focusable:false`; the shutter is `[button] "Cancel timer"`. Parent reading: as in the T14 re-check, the tool tree also lists views hidden from accessibility services, so this check neither proves nor disproves that TalkBack skips the pill: not proven → T18.
+
+T18 points from T15: the lens list, Light (On, Auto with the 0.2 limit under auto exposure) and the torch on a physical phone; the iOS volume keys (iOS 17.2 and later, with a running capture session); on an Android phone, a volume change outside the scan screen and the TalkBack volume shortcut; TalkBack does not stop on the countdown pill; the contrast of the top camera buttons (`camera-control`) over a white page that fills the preview.
 
 T15 plan (parent, 2026-12-17, from a read-only map; rules Q36):
 
