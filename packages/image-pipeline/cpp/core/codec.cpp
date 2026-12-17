@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <random>
 #include <sstream>
@@ -10,10 +12,71 @@
 
 #include "exif.hpp"
 
+namespace {
+
+// Keep the alignment of malloc for the data after the header.
+struct alignas(std::max_align_t) DecoderBlock {
+  size_t bytes;
+};
+
+struct DecodeBudget {
+  static thread_local DecodeBudget* current;
+  DecodeBudget* previous = current;
+  size_t limit;
+  size_t live = 0;
+  uint64_t refused = 0;
+
+  explicit DecodeBudget(size_t bytes) : limit(std::min<size_t>(bytes, pipeline::kDecodeMemoryLimit)) {
+    current = this;
+  }
+  ~DecodeBudget() { current = previous; }
+};
+
+thread_local DecodeBudget* DecodeBudget::current = nullptr;
+
+static void* resizeDecoderBlock(void* data, size_t size) {
+  DecodeBudget* budget = DecodeBudget::current;
+  if (size > SIZE_MAX - sizeof(DecoderBlock)) {
+    if (budget) budget->refused = size;
+    return nullptr;
+  }
+  size_t bytes = size + sizeof(DecoderBlock);
+  // If realloc moves the data, both blocks can be live until the copy is complete.
+  if (budget && bytes > budget->limit - budget->live) {
+    budget->refused = static_cast<uint64_t>(budget->live) + bytes;
+    return nullptr;
+  }
+  auto* old = data ? static_cast<DecoderBlock*>(data) - 1 : nullptr;
+  size_t oldBytes = old ? old->bytes : 0;
+  auto* block = static_cast<DecoderBlock*>(std::realloc(old, bytes));
+  if (!block) return nullptr;
+  block->bytes = bytes;
+  if (budget) budget->live = budget->live - oldBytes + bytes;
+  return block + 1;
+}
+
+// The image can outlive the decode or move to a different thread. Do not use a budget here.
+static void freeDecoderPixels(void* data) noexcept {
+  std::free(static_cast<DecoderBlock*>(data) - 1);
+}
+
+static void freeDecoderBlock(void* data) {
+  if (!data) return;
+  if (auto* budget = DecodeBudget::current) {
+    budget->live -= (static_cast<DecoderBlock*>(data) - 1)->bytes;
+  }
+  freeDecoderPixels(data);
+}
+
+}  // namespace
+
 // stb_image 2.34 and stb_image_write 1.19, public domain or MIT (refer to vendor/stb/LICENSE),
 // from https://github.com/nothings/stb at commit 6b5799b. Source only, so that F-Droid can build it.
 #define STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_WRITE_IMPLEMENTATION
+#define STBI_MALLOC(size) resizeDecoderBlock(nullptr, size)
+#define STBI_REALLOC(data, size) resizeDecoderBlock(data, size)
+#define STBI_FREE(data) freeDecoderBlock(data)
 // Only the JPEG and PNG decoders: less code that reads untrusted files.
 #define STBI_ONLY_JPEG
 #define STBI_ONLY_PNG
@@ -216,6 +279,13 @@ int64_t decodeMemoryBytes(const std::string& path) {
   return readHeader(file.get(), path, info);
 }
 
+[[noreturn]] static void refuseDecode(uint64_t bytes, size_t limit) {
+  std::ostringstream message;
+  message << "The photo is too large to open. The decode needs approximately " << bytes / 1'000'000
+          << " MB of memory. The maximum is " << limit / 1'000'000 << " MB.";
+  throw std::invalid_argument(message.str());
+}
+
 // Reads the orientation and the header of the open file to `info`, and does all checks that occur
 // before a decode. Gives the orientation. The file is at its start after this call.
 static int checkHeader(std::FILE* file, const std::string& path, stbi_info_res& info) {
@@ -225,12 +295,7 @@ static int checkHeader(std::FILE* file, const std::string& path, stbi_info_res& 
     std::fseek(file, 0, SEEK_SET);
   }
   int64_t bytes = readHeader(file, path, info);
-  if (bytes > kDecodeMemoryLimit) {
-    std::ostringstream message;
-    message << "The photo is too large to open. The decode needs approximately " << bytes / 1'000'000
-            << " MB of memory. The maximum is " << kDecodeMemoryLimit / 1'000'000 << " MB.";
-    throw std::invalid_argument(message.str());
-  }
+  if (bytes > kDecodeMemoryLimit) refuseDecode(bytes, kDecodeMemoryLimit);
   return orientation;
 }
 
@@ -242,7 +307,7 @@ ImageHeader readImageHeader(const std::string& path) {
   return {info.x, info.y, orientation};
 }
 
-Decoded decodeImage(const std::string& path) {
+Decoded decodeImage(const std::string& path, size_t allocationLimit) {
   File file(std::fopen(path.c_str(), "rb"), &std::fclose);
   if (file == nullptr) throw std::runtime_error("Cannot open the file " + path + ".");
   Decoded decoded;
@@ -255,7 +320,12 @@ Decoded decodeImage(const std::string& path) {
   int channels = outputChannels(info.comp);
   bool hasAlpha = channels == 4;
   int fileChannels = 0;
-  image.pixels.reset(stbi_load_from_file(file.get(), &image.width, &image.height, &fileChannels, channels));
+  {
+    DecodeBudget budget(allocationLimit);
+    auto* pixels = stbi_load_from_file(file.get(), &image.width, &image.height, &fileChannels, channels);
+    image.pixels = {pixels, &freeDecoderPixels};
+    if (budget.refused) refuseDecode(budget.refused, budget.limit);
+  }
   if (!image.pixels) {
     throw std::runtime_error("Cannot decode the file " + path + ": " + stbi_failure_reason() + ".");
   }

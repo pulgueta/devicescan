@@ -273,6 +273,34 @@ static std::string zlibStored(const std::string& raw) {
   return zlib + raw + be32(s << 16 | a);
 }
 
+// The header needs only three bytes: the filter and two grey pixels.
+// The IDAT block gives 33,816,577 zero bytes. This makes the decoder increase its buffer.
+static std::string pngWithExcessData() {
+  std::string zlib = "\x78\x01";
+  unsigned bits = 0, count = 0;
+  auto put = [&](unsigned value, unsigned length) {
+    bits |= value << count;
+    count += length;
+    while (count >= 8) {
+      zlib += static_cast<char>(bits & 255);
+      bits >>= 8;
+      count -= 8;
+    }
+  };
+  put(3, 3);     // Last block, fixed Huffman codes.
+  put(0x0c, 8);  // Literal zero (code 00110000, first bit first).
+  constexpr unsigned matches = 131072;
+  for (unsigned i = 0; i < matches; i++) {
+    put(0xa3, 8);  // Symbol 285 (code 11000101): copy 258 bytes.
+    put(0, 5);     // Distance 1.
+  }
+  put(0, 7);  // End of block.
+  if (count) zlib += static_cast<char>(bits);
+  // For zero bytes, the first Adler-32 sum stays at 1. The second counts the bytes.
+  zlib += be32(((1 + matches * 258) % 65521) << 16 | 1);
+  return pngHeader(2, 1, 8, 0) + pngChunk("IDAT", zlib) + pngChunk("IEND", "");
+}
+
 // A 16-bit RGB PNG with one colour, with stored (not compressed) zlib data.
 static std::string png16Of(int width, int height, uint16_t r, uint16_t g, uint16_t b) {
   std::string raw;
@@ -1562,6 +1590,42 @@ int main() {
       CHECK(error == expected);
     }
     std::remove("build/large-memory");
+  });
+
+  test("the decode limit stops PNG expansion that the header does not predict", [] {
+    const char* path = "build/excess-data.png";
+    writeFile(path, pngWithExcessData());
+    CHECK(readImageHeader(path).width == 2);
+    CHECK(decodeMemoryBytes(path) < 8'000'000);
+    CHECK(errorOf([&] { decodeImage(path, 8'000'000); }) ==
+          "The photo is too large to open. The decode needs approximately 9 MB of memory. The maximum is 8 MB.");
+    // The last two buffers (3 * 2^23 and 3 * 2^24 bytes) fit together with the IDAT data.
+    auto decoded = decodeImage(path, 76'000'000);
+    CHECK(decoded.image.width == 2 && decoded.image.height == 1);
+    CHECK(decoded.image.row(0)[0] == 0 && decoded.image.row(0)[5] == 0);
+    std::remove(path);
+  });
+
+  test("each JPEG and PNG decode has its own limit, including the output pixels", [] {
+    Image source = makeImage(256, 256);
+    fill(source, 0, 0, 256, 256, 90, 90, 90);
+    const char* path = "build/decode-limit";
+    auto check = [&](const std::string& data, size_t limit) {
+      writeFile(path, data);
+      auto first = decodeImage(path);
+      // Each buffer fits in 300 kB, but the input and output buffers together do not.
+      CHECK(errorOf([&] { decodeImage(path, 300'000); }).starts_with("The photo is too large to open."));
+      for (int i = 0; i < 32; i++) {
+        auto next = decodeImage(path, limit);
+        CHECK(next.image.width == 256 && next.image.height == 256);
+        CHECK(next.image.row(255)[767] == first.image.row(255)[767]);
+      }
+    };
+    // RGB pixels need 196,608 bytes. JPEG also needs three planes and decoder state.
+    check(jpegOf(source), 420'000);
+    // PNG also needs the expanded data and two filter rows.
+    check(pngOf(source.pixels.get(), 256, 256, 3), 396'000);
+    std::remove(path);
   });
 
   test("the decode memory estimate gives the peak of the decoder for each kind of file", [] {

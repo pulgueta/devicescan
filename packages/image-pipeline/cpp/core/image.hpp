@@ -11,7 +11,7 @@ namespace pipeline {
 struct Image {
   int width = 0;
   int height = 0;
-  // malloc memory, because the JPEG decoder gives its buffer in this form.
+  // makeImage uses malloc. The decoder sets its own release function for its pixel buffer.
   std::unique_ptr<uint8_t, decltype(&std::free)> pixels{nullptr, &std::free};
 
   uint8_t* row(int y) { return pixels.get() + static_cast<size_t>(y) * width * 3; }

@@ -34,7 +34,9 @@ int64_t decodeMemoryBytes(const std::string& path);
 // when its header does not read), and std::invalid_argument when checkImageSize refuses the size in
 // the file header or when decodeMemoryBytes is more than kDecodeMemoryLimit. These checks occur
 // before the decoder allocates memory for the pixels.
-Decoded decodeImage(const std::string& path);
+// A smaller allocation limit does not change the header checks. If the live decoder buffers
+// need more than this limit, decodeImage throws std::invalid_argument.
+Decoded decodeImage(const std::string& path, size_t allocationLimit = kDecodeMemoryLimit);
 
 // The size of an image file as the file stores it, and its EXIF orientation (as in Decoded).
 struct ImageHeader {
