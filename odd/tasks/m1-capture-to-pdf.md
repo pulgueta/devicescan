@@ -114,7 +114,7 @@ The parent asks one question at a time. The numbers continue from M0.
 - [x] T11 PDF writer and export (F08): sizes, quality, target size, JPEG and PNG. Depends on T4. Route: one writer. Test first. Device check (10 pages in 5 s).
 - [x] T12 Share and save (F09): share sheet, folder picker, last folder kept, temporary folder cleanup; the `exported` event only on success; a fixed `routes` row for the share sheet in a new migration. Depends on T11, Q16. Route: one writer. Test first: the event rule. Device check (a document provider).
 - [x] T13 Quality warning (F06): blur and glare measures, warning text. Depends on T4, T8. Route: one writer. Test first. Device check.
-- [ ] T14 Shadow removal (F29) with a switch for each page. Depends on T10. Route: one writer. Test first: an evenness measure on the shadow photos. Device check.
+- [x] T14 Shadow removal (F29) with a switch for each page. Depends on T10. Route: one writer. Test first: an evenness measure on the shadow photos. Device check. Done 2026-12-17: the round-4 step (paper pages only, Q33), the switch "Remove shadows" for each page, off by default for new pages (Q35); known gaps under Q34 and Q35.
 - [ ] T15 Capture controls (F34): volume key, lens list (main lens by default, kept), automatic torch, timer. Depends on T7. Route: one writer. Test first: the lens choice. Device check (a physical phone for the volume key).
 - [ ] T16 Import from the photo library, files and PDF (F07); a memory limit for the decoder's allocator (see T4, known limits). Depends on T3, Q15. Route: one writer. Test first. Device check.
 - [ ] T17 Settings: the space that originals use and a delete action (F35); confirm before unsaved pages are discarded. Depends on T10. Route: parent inline. Test first. Device check.
@@ -1106,6 +1106,26 @@ Decision under Q35: no more rounds; new pages start with the switch off for M1. 
 
 Known gap for a later milestone (with Q34): the colour-gradient false shadow (the 4 covers), the wavy line at soft edges, and the limits (a) to (d) on copies. Spec F29 asks for Auto to remove shadows; in M1 the person turns the switch on for a page.
 
+Commits: `c56bbd8` fix(capture) (one screen-reader stop), `5d7d614` fix(library) (default off; 12 tests changed, RED 12 fail, GREEN), `f41a976` docs(architecture), `1c24f05` docs(odd); pushed `31498e3..1c24f05`. Checks (writer): `test:native` 136 after the restore, `bun run test` 872, typecheck, lint, format, `git diff --check`, Android `expo export`: pass. Review assessment: medium, `review_due` false, `under_budget` (9,563 lines).
+
+### T14 device re-check (commit `1c24f05`, JavaScript only, 2026-12-17)
+
+MacBook child (Opus 5.5 high), Metro on the Pi; the installed build `31498e3` has the same native code. Letter photo, crop set by hand (the app did not find the page edges).
+
+| Check | iOS | Android |
+|---|---|---|
+| 1 New page: switch off, shadow in the preview | Pass (value 0) | Pass (checked false) |
+| 2 On removes the shadow, off brings it back; Apply keeps on | Pass | Pass |
+| 3 Screen reader | Pass: one element (Switch "Remove shadows", value 0/1); no inner element | One focusable element (Switch "Remove shadows", checked false/true). The tool tree also lists 3 children that are not focusable and not clickable: 2 texts and the inner switch "on"/"off" (before the fix the inner switch was focusable). TalkBack not run |
+| 4 Original hides the switch | Pass (no node) | Pass on screen and in the interactive snapshot; the raw tree keeps the nodes with `visibleToUser=false` (the Intensity nodes do the same) |
+| 5 Slip: "Shadows removed" only with the switch on | Pass | Pass |
+
+Parent reading of check 3 and 4 on Android: the raw tree of the tool also lists nodes that are hidden from accessibility services (check 4 shows hidden nodes, which have `importantForAccessibility="no-hide-descendants"`). The defect of the first check, a focusable inner switch, is gone. What TalkBack says and where it stops is a point for T18 (TalkBack on a phone).
+
+Other observation (both systems): with the switch on, the Auto line changes from "Auto uses Greyscale for this page." to "Auto uses Colour for this page." (the colour decision runs after the shadow step). Point for T18. Test documents stay: iOS "Scan 17 Dec 2026, 02:24" and "02:27"; Android "Scan 17 Dec 2026, 02:28" and "02:32". Clean-up done (pushed photo removed, relay and reverse stopped, clone deleted).
+
+T18 points from T14: TalkBack stops and speech for the switch; real hand and phone shadows on a physical phone; the Auto colour decision that changes with the switch; a crop-handle drag at the Android screen edge starts the back gesture; the full-page time with a hard shadow on a slow phone.
+
 ## Work location (since 2026-12-13)
 
 Owner order of 2026-12-13: the code lives on the Raspberry Pi (T3 environment "mcqueen"); the work thread there uses Opus 5.5 at high effort. The MacBook is only for the iOS Simulator and the Android Emulator. The branch `feat/m1-capture-to-pdf` is on `origin` (the owner selected GitHub as the transfer path between the two machines). `main` does not change, and no pull request is opened without an order. A native build for the simulators uses a temporary copy of the code on the MacBook, deleted after the build.
@@ -1149,7 +1169,9 @@ Machine facts for later tasks:
 
 ## Next step
 
-T13 is done (2026-12-16). Next: T14 (shadow removal, F29, with a switch for each page; input: the halo around glare spots seen in the T13 device check). Open owner point for later: a delete action for a document (no M1 task has one; the toolbar shows Rename and Delete with no action).
+T14 is done (2026-12-17). Next: T15 (capture controls, F34: volume key, lens list with the main lens by default and kept, automatic torch, timer). Open owner point for later: a delete action for a document (no M1 task has one; the toolbar shows Rename and Delete with no action).
+
+T13 is done (2026-12-16). T14 history: shadow removal (F29), rules Q32 to Q35.
 
 T14 plan (parent, 2026-12-16, from a read-only map; rules Q32):
 
