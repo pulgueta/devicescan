@@ -76,12 +76,17 @@ struct FrameDetection {
   Detection detection;
   int uprightWidth = 0;
   int uprightHeight = 0;
+  double lightLevel = 0;
 };
 
 // Throws std::invalid_argument when `pixels` is null or `byteCount` is 0, when the width or the height
 // is less than 1 or the frame has more than kMaxPixels pixels, when `rowStride` is less than the
 // width, when `byteCount` is too small for the rows, or when `rotation` is not 0, 90, 180 or 270.
 void checkGrayFrame(const GrayFrame& frame);
+
+// Mean luma from 0 to 1, before the detector changes the image size. No outline is necessary.
+// Throws std::invalid_argument as checkGrayFrame does.
+double frameLightLevel(const GrayFrame& frame);
 
 // Finds the outline of a page in a camera frame. It makes an upright gray copy of the frame (no
 // color image and no decode), then does the same steps as detectPage(const Image&): for the same gray

@@ -76,6 +76,7 @@ export function frameOutlineDetector({
         frameWidth: turned ? frame.height : frame.width,
         frameHeight: turned ? frame.width : frame.height,
         sharpness: 0,
+        lightLevel: null,
         timeMs,
         detectMs: 0,
       };
@@ -110,6 +111,7 @@ export function frameOutlineDetector({
       frameWidth: result.uprightWidth,
       frameHeight: result.uprightHeight,
       sharpness: result.sharpness,
+      lightLevel: result.lightLevel,
       timeMs,
       detectMs: result.detectMs,
     };

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  TORCH_AT_START,
-  nextTorch,
+  LIGHT_AT_START,
+  nextLight,
   scanCameraState,
   shouldAskForCamera,
   torchModeFor,
@@ -73,22 +73,55 @@ describe("shouldAskForCamera", () => {
   });
 });
 
-describe("torch", () => {
-  test("is off when the scan screen opens", () => {
-    expect(TORCH_AT_START).toBe(false);
+const dark = (timeMs: number) => ({ timeMs, lightLevel: 0.19 });
+
+describe("Light", () => {
+  const on = nextLight(LIGHT_AT_START, "cycle");
+  const auto = nextLight(on, "cycle");
+  const run = (...times: number[]) => times.map(dark).reduce(nextLight, auto);
+
+  test("starts off and cycles through On, Auto and Off", () => {
+    expect(LIGHT_AT_START).toEqual({ mode: "Off", isOn: false });
+    expect(on).toEqual({ mode: "On", isOn: true });
+    expect(auto).toEqual({ mode: "Auto", isOn: false });
+    expect(nextLight(auto, "cycle")).toEqual(LIGHT_AT_START);
+    expect(nextLight(on, { timeMs: 0, lightLevel: 1 })).toEqual(on);
+    expect(nextLight(LIGHT_AT_START, dark(5000))).toEqual(LIGHT_AT_START);
   });
 
-  test("the torch switch turns it on and off", () => {
-    expect(nextTorch(false, "toggle")).toBe(true);
-    expect(nextTorch(true, "toggle")).toBe(false);
+  test("Auto needs one second of dark frames, with at most 500 ms between frames", () => {
+    expect(run(10, 510, 1009).isOn).toBe(false);
+    expect(run(10, 510, 1010).isOn).toBe(true);
+    expect(run(10, 510, 1011).isOn).toBe(false);
+    expect(run(10, 510, 1011, 1511, 2011).isOn).toBe(true);
   });
 
-  test("goes off when the camera stops", () => {
-    expect(nextTorch(true, "camera-stopped")).toBe(false);
+  test("a frame at or above the limit starts the wait again", () => {
+    for (const lightLevel of [0.2, 1, null]) {
+      const reset = nextLight(run(0, 500), { timeMs: 750, lightLevel });
+      const later = nextLight(nextLight(reset, dark(800)), dark(1300));
+      expect(later.isOn).toBe(false);
+      expect(nextLight(later, dark(1800)).isOn).toBe(true);
+    }
   });
 
-  test("goes off when the scan screen loses the focus or the app goes to the background", () => {
-    expect(nextTorch(true, "screen-hidden")).toBe(false);
+  test("a camera clock that goes back starts the wait again", () => {
+    expect(run(0, 500, 250, 750, 1000).isOn).toBe(false);
+  });
+
+  test("Auto stays on after a bright frame or a gap, until a change or a stop", () => {
+    const lit = run(0, 500, 1000);
+    expect(nextLight(lit, { timeMs: 5000, lightLevel: 1 }).isOn).toBe(true);
+    expect(nextLight(lit, "cycle")).toEqual(LIGHT_AT_START);
+    expect(nextLight(lit, "camera-stopped")).toEqual(auto);
+    expect(nextLight(run(0, 500), "camera-stopped")).toEqual(auto);
+  });
+
+  test("a lens change keeps the choice but a hidden screen resets it", () => {
+    for (const light of [LIGHT_AT_START, on, auto, run(0, 500, 1000)]) {
+      expect(nextLight(light, "camera-stopped").mode).toBe(light.mode);
+      expect(nextLight(light, "screen-hidden")).toEqual(LIGHT_AT_START);
+    }
   });
 
   test("gives the camera no torch command when the device has no torch", () => {
@@ -96,13 +129,8 @@ describe("torch", () => {
     expect(torchModeFor({ hasTorch: false, isOn: true })).toBeUndefined();
   });
 
-  test("gives the camera the switch state when the device has a torch", () => {
+  test("gives the camera the light state when the device has a torch", () => {
     expect(torchModeFor({ hasTorch: true, isOn: false })).toBe("off");
     expect(torchModeFor({ hasTorch: true, isOn: true })).toBe("on");
-  });
-
-  test("stays off after the camera stops", () => {
-    expect(nextTorch(false, "camera-stopped")).toBe(false);
-    expect(nextTorch(false, "screen-hidden")).toBe(false);
   });
 });

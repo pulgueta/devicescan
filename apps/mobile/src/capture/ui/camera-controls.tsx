@@ -3,7 +3,25 @@ import { Dialog } from "heroui-native/dialog";
 import { ScrollView } from "react-native";
 
 import type { Lens } from "../application/lenses";
+import type { Light } from "../application/scan-camera";
 import type { TimerSeconds } from "../application/shutter";
+
+export function LightButton({ light, cycle }: { light: Light; cycle: () => void }) {
+  return (
+    <Button
+      variant="ghost"
+      className="h-auto min-h-12 rounded-full bg-camera-control py-2"
+      accessibilityRole="button"
+      accessibilityLabel="Light"
+      accessibilityValue={{ text: light.mode === "Auto" && light.isOn ? "Auto, on" : light.mode }}
+      onPress={cycle}
+    >
+      <Button.Label accessible={false} className="text-on-camera">
+        Light: {light.mode}
+      </Button.Label>
+    </Button>
+  );
+}
 
 export function TimerButton({
   seconds,

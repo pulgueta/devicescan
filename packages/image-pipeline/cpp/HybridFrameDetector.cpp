@@ -61,7 +61,7 @@ FrameOutline HybridFrameDetector::detectLuma(const std::shared_ptr<ArrayBuffer>&
     sharpness = pipeline::frameSharpness(
         frame, pipeline::Quad{{tl.x, tl.y}, {tr.x, tr.y}, {br.x, br.y}, {bl.x, bl.y}});
   }
-  return FrameOutline(corners, d.confidence, w, h, sharpness, millisecondsSince(start));
+  return FrameOutline(corners, d.confidence, w, h, sharpness, result.lightLevel, millisecondsSince(start));
 }
 
 FrameOutline HybridFrameDetector::detectPixelBuffer(uint64_t pixelBuffer, double rotation) {
@@ -69,25 +69,22 @@ FrameOutline HybridFrameDetector::detectPixelBuffer(uint64_t pixelBuffer, double
   Clock::time_point start = Clock::now();
   int turn = wholeNumber(rotation, "rotation");
   if (pixelBuffer == 0) throw std::invalid_argument("The pixel buffer is null.");
-  pipeline::apple::DocumentSegmentation result =
-      pipeline::apple::segmentDocument(reinterpret_cast<void*>(static_cast<uintptr_t>(pixelBuffer)), turn);
+  auto buffer = reinterpret_cast<void*>(static_cast<uintptr_t>(pixelBuffer));
+  pipeline::apple::DocumentSegmentation result = pipeline::apple::segmentDocument(buffer, turn);
   std::optional<Quad> corners;
-  // With no outline, the sharpness is not calculated (see FrameOutline in the spec).
-  double sharpness = 0;
+  std::optional<pipeline::Quad> page;
   // An outline below the confidence limit is not shown. The result keeps the confidence of Vision, as
   // the classic detector keeps the confidence of an outline that it refused.
   if (result.found && result.confidence >= pipeline::kMinSegmentationConfidence) {
     const pipeline::Quad& q = result.corners;
     corners = Quad(Point(q.topLeft.x, q.topLeft.y), Point(q.topRight.x, q.topRight.y),
                    Point(q.bottomRight.x, q.bottomRight.y), Point(q.bottomLeft.x, q.bottomLeft.y));
-    // The same C++ function as on Android, on the luma plane of the same pixel buffer. Vision can give a
-    // corner a little out of the frame: the figure gets a clamped copy, and JavaScript gets the corners
-    // of Vision. segmentDocument gives `found` only for finite corners, thus the copy has a value.
-    sharpness = pipeline::apple::lumaSharpness(reinterpret_cast<void*>(static_cast<uintptr_t>(pixelBuffer)), turn,
-                                               pipeline::cornersInFrame(result.corners).value());
+    // Clamp only the copy for the sharpness measurement. Keep the corners of Vision for the app.
+    page = pipeline::cornersInFrame(q);
   }
-  return FrameOutline(corners, result.confidence, result.uprightWidth, result.uprightHeight, sharpness,
-                      millisecondsSince(start));
+  auto measurements = pipeline::apple::measureFrame(buffer, turn, page);
+  return FrameOutline(corners, result.confidence, result.uprightWidth, result.uprightHeight,
+                      measurements.sharpness, measurements.lightLevel, millisecondsSince(start));
 #else
   (void)pixelBuffer;
   (void)rotation;

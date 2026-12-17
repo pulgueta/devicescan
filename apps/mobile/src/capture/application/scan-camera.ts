@@ -59,21 +59,44 @@ export function shouldAskForCamera(permission: CameraPermission, askedOnThisScre
   return permission === "not-determined" && !askedOnThisScreen;
 }
 
-/** The torch is off when the scan screen opens. */
-export const TORCH_AT_START = false;
+export type Light = {
+  mode: "Off" | "On" | "Auto";
+  isOn: boolean;
+  dark?: { startMs: number; lastMs: number };
+};
 
-/**
- * What changes the torch: `toggle` is the torch switch. `camera-stopped`: the camera stopped.
- * `screen-hidden`: the scan screen lost the focus or the app went to the background.
- */
-export type TorchEvent = "toggle" | "camera-stopped" | "screen-hidden";
+export const LIGHT_AT_START: Light = { mode: "Off", isOn: false };
 
-/**
- * Gives the next torch state. The torch goes off when the camera stops or the screen is hidden. Thus
- * the torch does not come on again by itself when the person comes back to the screen.
- */
-export function nextTorch(isOn: boolean, event: TorchEvent): boolean {
-  return event === "toggle" ? !isOn : false;
+type LightEvent =
+  | "cycle"
+  | "camera-stopped"
+  | "screen-hidden"
+  | { timeMs: number; lightLevel: number | null };
+
+// 0.2 is about 51 of 255. Automatic exposure makes a dim scene brighter.
+// Check this limit on a physical phone at T18.
+const DARK_LIMIT = 0.2;
+
+/** Keep the choice across a camera stop, but start Auto again on the new camera. */
+export function nextLight(light: Light, event: LightEvent): Light {
+  "worklet";
+  if (event === "screen-hidden") return LIGHT_AT_START;
+  if (event === "cycle") {
+    if (light.mode === "Off") return { mode: "On", isOn: true };
+    if (light.mode === "On") return { mode: "Auto", isOn: false };
+    return LIGHT_AT_START;
+  }
+  if (light.mode !== "Auto") return light;
+  if (event === "camera-stopped") return { mode: "Auto", isOn: false };
+  if (light.isOn) return light;
+
+  const { timeMs, lightLevel } = event;
+  if (lightLevel === null || !(lightLevel < DARK_LIMIT)) return { mode: "Auto", isOn: false };
+  const { dark } = light;
+  const startMs =
+    !dark || timeMs < dark.lastMs || timeMs - dark.lastMs > 500 ? timeMs : dark.startMs;
+  if (timeMs - startMs >= 1000) return { mode: "Auto", isOn: true };
+  return { mode: "Auto", isOn: false, dark: { startMs, lastMs: timeMs } };
 }
 
 /**

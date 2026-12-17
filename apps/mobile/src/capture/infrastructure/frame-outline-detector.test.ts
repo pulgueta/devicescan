@@ -17,6 +17,7 @@ const outline = {
   uprightWidth: 480,
   uprightHeight: 640,
   sharpness: 0.62,
+  lightLevel: 0.42,
   detectMs: 4.5,
 };
 
@@ -100,6 +101,7 @@ describe("frameOutlineDetector", () => {
       frameHeight: 640,
       timeMs: 2000,
       sharpness: 0.62,
+      lightLevel: 0.42,
       detectMs: 4.5,
     });
   });
@@ -112,6 +114,7 @@ describe("frameOutlineDetector", () => {
     expect(calls.map((c) => c.method)).toEqual(["detectPixelBuffer", "release"]);
     expect(calls[0]?.args).toEqual([123_456n, 90]);
     expect(result.timeMs).toBe(2000);
+    expect(result.lightLevel).toBe(0.42);
   });
 
   test("gives a turn of 270 degrees for a frame with the orientation right", () => {
@@ -141,6 +144,7 @@ describe("frameOutlineDetector", () => {
     expect(result.frameWidth).toBe(480);
     expect(result.frameHeight).toBe(640);
     expect(result.sharpness).toBe(0);
+    expect(result.lightLevel).toBeNull();
   });
 
   test("gives no outline when the detector found none", () => {
@@ -152,10 +156,12 @@ describe("frameOutlineDetector", () => {
         uprightWidth: 480,
         uprightHeight: 640,
         sharpness: 0,
+        lightLevel: 0.15,
         detectMs: 1,
       }),
     };
     const result = frameOutlineDetector({ detector, os: "android" })(fakeFrame(calls));
     expect(result.corners).toBeNull();
+    expect(result.lightLevel).toBe(0.15);
   });
 });

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include "../cpp/core/image.hpp"
 
 // Apple Vision document segmentation (VNDetectDocumentSegmentationRequest, iOS 15 and later). Only
@@ -33,7 +35,12 @@ DocumentSegmentation segmentDocument(void* pixelBuffer, int rotation);
 // Throws std::invalid_argument as checkImageSize does, and std::runtime_error when Vision fails.
 DocumentSegmentation segmentDocument(const Image& image);
 
-// The sharpness figure of the shared C++ core (frameSharpness in cpp/core/sharpness.hpp) on the luma
+struct FrameMeasurements {
+  double lightLevel;
+  double sharpness;
+};
+
+// Read the light level and, only with an outline, the sharpness from the same locked luma
 // (Y) plane of a `CVPixelBufferRef` (as `pixelBuffer`). The frame output of VisionCamera 5.2.5 with
 // the pixel format "yuv" gives `kCVPixelFormatType_420YpCbCr8BiPlanarFullRange`
 // (`AV+TargetVideoPixelFormat.swift`): plane 0 has one byte of luma for each pixel. `rotation` and
@@ -41,6 +48,6 @@ DocumentSegmentation segmentDocument(const Image& image);
 // corners of Vision through cornersInFrame). The caller keeps the buffer until the function returns.
 // Throws std::invalid_argument when the buffer is not 8-bit YUV 4:2:0 with two planes, or when
 // frameSharpness refuses the input, and std::runtime_error when the buffer does not lock.
-double lumaSharpness(void* pixelBuffer, int rotation, const Quad& corners);
+FrameMeasurements measureFrame(void* pixelBuffer, int rotation, const std::optional<Quad>& corners);
 
 }  // namespace pipeline::apple

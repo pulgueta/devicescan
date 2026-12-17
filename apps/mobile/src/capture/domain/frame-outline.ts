@@ -31,6 +31,8 @@ export type FrameOutline = {
    * outline.
    */
   sharpness: number;
+  /** Mean luma from 0 to 1. Null if the detector did not read the frame. */
+  lightLevel: number | null;
   /** The time of the frame in milliseconds, on the clock of the camera (not the clock of the app). */
   timeMs: number;
   /** The time of the detection in milliseconds. */

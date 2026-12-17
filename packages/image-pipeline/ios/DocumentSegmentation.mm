@@ -118,7 +118,7 @@ DocumentSegmentation segmentDocument(const Image& image) {
   return result;
 }
 
-double lumaSharpness(void* pixelBuffer, int rotation, const Quad& corners) {
+FrameMeasurements measureFrame(void* pixelBuffer, int rotation, const std::optional<Quad>& corners) {
   auto buffer = static_cast<CVPixelBufferRef>(pixelBuffer);
   OSType format = CVPixelBufferGetPixelFormatType(buffer);
   if ((format != kCVPixelFormatType_420YpCbCr8BiPlanarFullRange &&
@@ -129,7 +129,7 @@ double lumaSharpness(void* pixelBuffer, int rotation, const Quad& corners) {
   if (CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) {
     throw std::runtime_error("The pixel buffer did not lock.");
   }
-  // Unlocks the buffer also when frameSharpness throws.
+  // Unlocks the buffer also when a measurement fails.
   struct Unlock {
     CVPixelBufferRef buffer;
     ~Unlock() { CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly); }
@@ -141,7 +141,7 @@ double lumaSharpness(void* pixelBuffer, int rotation, const Quad& corners) {
   frame.rowStride = static_cast<int>(CVPixelBufferGetBytesPerRowOfPlane(buffer, 0));
   frame.byteCount = frame.pixels == nullptr ? 0 : static_cast<size_t>(frame.rowStride) * frame.height;
   frame.rotation = rotation;
-  return frameSharpness(frame, corners);
+  return {frameLightLevel(frame), corners ? frameSharpness(frame, *corners) : 0};
 }
 
 }  // namespace pipeline::apple

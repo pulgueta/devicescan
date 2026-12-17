@@ -23,6 +23,7 @@ const result = (corners: FrameQuad | null, timeMs: number): FrameOutline => ({
   frameHeight: 640,
   sharpness: corners ? 0.6 : 0,
   timeMs,
+  lightLevel: 0.5,
   detectMs: 4,
 });
 

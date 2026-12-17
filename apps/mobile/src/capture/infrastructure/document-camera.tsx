@@ -16,15 +16,15 @@ import type {
   CameraPhotoOutput,
   Frame,
 } from "react-native-vision-camera";
-import { scheduleOnRN } from "react-native-worklets";
+import { createSynchronizable, scheduleOnRN } from "react-native-worklets";
 import { withUniwind } from "uniwind";
 
 import { chooseLens, listLenses } from "../application/lenses";
 import type { Lens } from "../application/lenses";
 import type { OutlineCheckResult } from "../application/outline-rate";
 import type { FrameOutlineDetector } from "../application/ports";
-import { torchModeFor } from "../application/scan-camera";
-import type { CameraLookup, CameraPermission } from "../application/scan-camera";
+import { nextLight, torchModeFor } from "../application/scan-camera";
+import type { CameraLookup, CameraPermission, Light } from "../application/scan-camera";
 import { rotationOf } from "../domain/frame-outline";
 import type { FrameOutline } from "../domain/frame-outline";
 import { FRAME_OUTPUT_OPTIONS } from "./frame-outline-detector";
@@ -155,10 +155,12 @@ export function useLiveOutline({
   detect,
   isEnabled,
   onResult,
+  onAutoLight,
 }: {
   detect: FrameOutlineDetector<FrameLike>;
   isEnabled: boolean;
   onResult?: (result: OutlineCheckResult) => void;
+  onAutoLight?: ((next: Light) => void) | undefined;
 }): {
   frameOutput: CameraFrameOutput;
   outline: SharedValue<FrameOutline | null>;
@@ -166,6 +168,12 @@ export function useLiveOutline({
 } {
   const outline = useSharedValue<FrameOutline | null>(null);
   const isDetecting = useSharedValue(false);
+  // The frame thread checks every result. A UI update can show only the last of several frames.
+  // Each new Auto choice has its own wait. Only the command to turn on goes to the JS thread.
+  const light = useMemo(
+    () => (onAutoLight ? createSynchronizable<Light>({ mode: "Auto", isOn: false }) : undefined),
+    [onAutoLight],
+  );
   const onFrame = useMemo(() => {
     if (!isEnabled) return undefined;
     return (frame: Frame) => {
@@ -175,6 +183,14 @@ export function useLiveOutline({
         // A result that comes after the stop is not written (see above).
         if (!isDetecting.get()) return;
         outline.set(result);
+        if (light && onAutoLight) {
+          const current = light.getBlocking();
+          if (!current.isOn) {
+            const next = nextLight(current, result);
+            light.setBlocking(next);
+            if (next.isOn) scheduleOnRN(onAutoLight, next);
+          }
+        }
         if (onResult) {
           scheduleOnRN(onResult, {
             detectMs: result.detectMs,
@@ -195,7 +211,7 @@ export function useLiveOutline({
         frame.dispose();
       }
     };
-  }, [isEnabled, detect, outline, isDetecting, onResult]);
+  }, [isEnabled, detect, outline, isDetecting, onResult, light, onAutoLight]);
   const frameOutput = useFrameOutput({
     ...FRAME_OUTPUT_OPTIONS,
     // With no `onFrame`, the frame thread has no callback.

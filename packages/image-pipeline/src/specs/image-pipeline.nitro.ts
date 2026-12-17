@@ -213,6 +213,8 @@ export interface FrameOutline {
    * the luma of the frame. 0 when there is no outline: the figure is not calculated then.
    */
   sharpness: number;
+  /** The mean luma of the frame, from 0 to 1, also when there is no outline. */
+  lightLevel: number;
   /** The time of the detection in milliseconds, with the upright copy of the frame and the sharpness. */
   detectMs: number;
 }

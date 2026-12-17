@@ -31,6 +31,7 @@ const result = (corners: FrameQuad | null, timeMs: number, sharpness = 0.6): Fra
   frameHeight: 640,
   sharpness: corners ? sharpness : 0,
   timeMs,
+  lightLevel: 0.5,
   detectMs: 2,
 });
 

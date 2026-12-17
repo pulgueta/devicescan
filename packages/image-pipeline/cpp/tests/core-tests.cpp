@@ -2684,6 +2684,17 @@ int main() {
 
   // The camera frame entry (detectFrame in detect.hpp).
 
+  test("the frame detector gives the mean light level with no page and ignores row padding", [] {
+    std::vector<uint8_t> bytes(80 * 48, 255);
+    for (int y = 0; y < 48; y++) std::fill_n(bytes.data() + y * 80, 64, 51);
+    GrayFrame frame{bytes.data(), bytes.size(), 64, 48, 80, 90};
+    FrameDetection uniform = detectFrame(frame);
+    CHECK(!uniform.detection.found);
+    CHECK(std::abs(uniform.lightLevel - 0.2) < 1e-6);
+    for (int y = 0; y < 24; y++) std::fill_n(bytes.data() + y * 80, 64, 0);
+    CHECK(std::abs(detectFrame(frame).lightLevel - 0.1) < 1e-6);
+  });
+
   test("the frame detector gives the same result as the photo detector for the same gray pixels", [] {
     Quad page{{130, 70}, {500, 95}, {540, 420}, {100, 400}};
     // 640 x 480 is downscaled to the detector size; 320 x 240 is not.
@@ -2707,6 +2718,7 @@ int main() {
           FrameDetection d = detectFrame(t.frame);
           printDetection("frame", d.detection);
           CHECK(d.uprightWidth == upright.width && d.uprightHeight == upright.height);
+          CHECK(d.lightLevel > 0 && d.lightLevel < 1);
           CHECK(sameDetection(d.detection, expected));
         }
       }

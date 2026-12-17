@@ -697,8 +697,18 @@ void checkGrayFrame(const GrayFrame& frame) {
   }
 }
 
-FrameDetection detectFrame(const GrayFrame& frame) {
+double frameLightLevel(const GrayFrame& frame) {
   checkGrayFrame(frame);
+  uint64_t sum = 0;
+  for (int y = 0; y < frame.height; y++) {
+    const uint8_t* row = frame.pixels + static_cast<size_t>(y) * frame.rowStride;
+    for (int x = 0; x < frame.width; x++) sum += row[x];
+  }
+  return sum / (255.0 * frame.width * frame.height);
+}
+
+FrameDetection detectFrame(const GrayFrame& frame) {
+  double lightLevel = frameLightLevel(frame);
   int r = frame.rotation;
 
   // The upright gray copy. A clockwise turn of 90 degrees moves the memory pixel (x, y) to
@@ -724,7 +734,7 @@ FrameDetection detectFrame(const GrayFrame& frame) {
   if (size.width == width && size.height == height) gray.pixels = std::move(upright);
   else gray.pixels = downscaleGray(upright.data(), width, height, size);
 
-  return {scaleCorners(detectPage(gray), gray, width, height), width, height};
+  return {scaleCorners(detectPage(gray), gray, width, height), width, height, lightLevel};
 }
 
 }  // namespace pipeline

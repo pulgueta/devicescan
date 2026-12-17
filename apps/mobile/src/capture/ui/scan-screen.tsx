@@ -2,7 +2,7 @@ import { useIsFocused, useRouter } from "expo-router";
 import { Button } from "heroui-native/button";
 import { PressableFeedback } from "heroui-native/pressable-feedback";
 import { Typography } from "heroui-native/text";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { AppState, ScrollView, View } from "react-native";
 import type { LayoutChangeEvent } from "react-native";
@@ -16,12 +16,12 @@ import { shouldDetectOutline } from "@/capture/application/live-outline";
 import type { Size } from "@/capture/application/live-outline";
 import { opensCropAtOnce } from "@/capture/application/review-state";
 import {
-  TORCH_AT_START,
-  nextTorch,
+  LIGHT_AT_START,
+  nextLight,
   scanCameraState,
   shouldAskForCamera,
 } from "@/capture/application/scan-camera";
-import type { ScanCameraState } from "@/capture/application/scan-camera";
+import type { Light, ScanCameraState } from "@/capture/application/scan-camera";
 import {
   DocumentCameraView,
   getScanDestination,
@@ -34,7 +34,7 @@ import type { DestinationLine } from "@/export/application/destination-line";
 import { ThemedSymbol } from "@/shared/ui/themed-symbol";
 
 import { BatchStrip, useBatch } from "./batch-strip";
-import { LensButton, TimerButton } from "./camera-controls";
+import { LensButton, LightButton, TimerButton } from "./camera-controls";
 import { PageOutline } from "./page-outline";
 import { ImportStatus, usePhotoImport } from "./photo-import";
 import { useAutoCapture, useAutoCaptureSetting } from "./use-auto-capture";
@@ -197,7 +197,14 @@ function ScanWithCamera({
   const isFocused = useIsFocused();
   const [isStarted, setIsStarted] = useState(false);
   const [hasFailed, setHasFailed] = useState(false);
-  const [isTorchOn, setIsTorchOn] = useState(TORCH_AT_START);
+  const [light, setLight] = useState(LIGHT_AT_START);
+  // Ignore a late result from a previous camera or Light choice.
+  const onAutoLight = useCallback(
+    (next: Light) => {
+      setLight((current) => (current === light ? next : current));
+    },
+    [light],
+  );
   // `hasLeft` is true after the screen had the focus and lost it (the review was on it). The state
   // changes during the render, as `wasActive` below.
   const [focus, setFocus] = useState({ hasHadFocus: isFocused, hasLeft: false });
@@ -223,7 +230,7 @@ function ScanWithCamera({
   const changeLens = (id: string) => {
     if (id === lens?.id) return;
     selectLens(id);
-    setIsTorchOn(false);
+    setLight((current) => nextLight(current, "camera-stopped"));
     setLensSetting(id).catch((error: unknown) => {
       // The camera still uses this lens until the screen closes.
       if (__DEV__) console.warn(`LENS setting not kept: ${String(error)}`);
@@ -232,6 +239,7 @@ function ScanWithCamera({
   // The live outline: only while the camera shows its image, and not while a photo is in work. After
   // a failed photo, the detection starts again.
   const { frameOutput, outline, isDetecting } = useScanOutline({
+    onAutoLight: hasTorch && light.mode === "Auto" && !light.isOn ? onAutoLight : undefined,
     isEnabled: shouldDetectOutline({ isReady, isActive, isStarted, isBusy: job.isBusy }),
   });
   const autoCapture = useAutoCaptureSetting();
@@ -262,7 +270,7 @@ function ScanWithCamera({
   const [wasActive, setWasActive] = useState(isActive);
   if (wasActive !== isActive) {
     setWasActive(isActive);
-    if (!isActive) setIsTorchOn((isOn) => nextTorch(isOn, "screen-hidden"));
+    if (!isActive) setLight((current) => nextLight(current, "screen-hidden"));
   }
 
   return (
@@ -279,12 +287,12 @@ function ScanWithCamera({
               photoOutput={photoOutput}
               frameOutput={frameOutput}
               isActive={isActive}
-              isTorchOn={isTorchOn}
+              isTorchOn={isActive && isStarted && hasTorch && light.isOn}
               onStarted={() => setIsStarted(true)}
               onStopped={() => {
                 shutter.cancel();
                 setIsStarted(false);
-                setIsTorchOn((isOn) => nextTorch(isOn, "camera-stopped"));
+                setLight((current) => nextLight(current, "camera-stopped"));
               }}
               onError={(error) => {
                 shutter.cancel();
@@ -306,14 +314,15 @@ function ScanWithCamera({
       hint={
         isReady && !counting && !lensOpen && guidance !== null ? guidanceText[guidance] : undefined
       }
-      torch={
-        isReady && hasTorch
-          ? { isOn: isTorchOn, onToggle: () => setIsTorchOn((isOn) => nextTorch(isOn, "toggle")) }
-          : undefined
-      }
       cameraControls={
         isReady ? (
           <>
+            {hasTorch ? (
+              <LightButton
+                light={light}
+                cycle={() => setLight((current) => nextLight(current, "cycle"))}
+              />
+            ) : null}
             {lens && lenses.length > 1 ? (
               <LensButton
                 lenses={lenses}
@@ -352,7 +361,6 @@ function ScanLayout({
   cameraState,
   cameraView,
   cameraControls,
-  torch,
   autoCapture,
   hint,
   shutter,
@@ -367,8 +375,6 @@ function ScanLayout({
   autoCapture?: { isOn: boolean; onToggle: () => void } | undefined;
   /** The guidance for the person ("Hold still"), or absent for no hint. */
   hint?: string | undefined;
-  /** Absent when the device has no torch or the camera does not show. */
-  torch?: { isOn: boolean; onToggle: () => void } | undefined;
   /** Absent when the camera does not show. */
   shutter?: { remaining: number; isEnabled: boolean; onPress: () => void } | undefined;
 }) {
@@ -464,27 +470,6 @@ function ScanLayout({
                   }
                   size={22}
                   tintColorClassName={autoCapture.isOn ? "accent-camera" : "accent-on-camera"}
-                />
-              </Button>
-            ) : null}
-            {torch ? (
-              <Button
-                isIconOnly
-                variant="ghost"
-                accessibilityRole="switch"
-                accessibilityLabel="Torch"
-                accessibilityState={{ checked: torch.isOn }}
-                className={`rounded-full ${torch.isOn ? "bg-on-camera" : "bg-camera-control"}`}
-                onPress={torch.onToggle}
-              >
-                <ThemedSymbol
-                  name={
-                    torch.isOn
-                      ? { ios: "flashlight.on.fill", android: "flashlight_on" }
-                      : { ios: "flashlight.off.fill", android: "flashlight_off" }
-                  }
-                  size={22}
-                  tintColorClassName={torch.isOn ? "accent-camera" : "accent-on-camera"}
                 />
               </Button>
             ) : null}

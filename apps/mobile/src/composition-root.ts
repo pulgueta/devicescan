@@ -38,6 +38,7 @@ import { readLens, writeLens } from "@/capture/application/lenses";
 import type { OutlineCheckResult } from "@/capture/application/outline-rate";
 import type { PhotoCamera } from "@/capture/application/ports";
 import { rotateBatchPage } from "@/capture/application/rotate-page";
+import type { Light } from "@/capture/application/scan-camera";
 import { cameraTemporaryFiles } from "@/capture/infrastructure/camera-temporary-files";
 import { useDocumentCamera, useLiveOutline } from "@/capture/infrastructure/document-camera";
 import { nitroFrameOutlineDetector } from "@/capture/infrastructure/nitro-frame-detector";
@@ -547,6 +548,7 @@ export function useScanCamera() {
 export function useScanOutline(options: {
   isEnabled: boolean;
   onResult?: (result: OutlineCheckResult) => void;
+  onAutoLight?: ((next: Light) => void) | undefined;
 }) {
   return useLiveOutline({ detect: nitroFrameOutlineDetector(), ...options });
 }
