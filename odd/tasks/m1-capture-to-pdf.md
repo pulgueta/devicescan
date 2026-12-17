@@ -90,6 +90,7 @@ The parent asks one question at a time. The numbers continue from M0.
 | Q32 | What are the shadow removal rules of F29 (the spec says only that Auto processing removes the shadow of the hand and the phone and that a switch turns it off for a page)? | T14 | Accepted as proposed, 2026-12-16: (1) new pages (capture, import) start with the switch on; a retake keeps the setting of its page; pages saved before T14 keep off and look the same. (2) Off = the light correction of today, unchanged; on = that correction plus a new shadow step that follows the sharp edge of a hand or phone shadow and ignores glare spots (no dark halo). (3) All filters except Original; with Original the switch does not show (F03). (4) In the filter panel below the slider: a switch "Remove shadows" with the description "Changes only this page."; the preview changes at once; Apply saves the filter for all pages (as now) and the switch for this page only; batch and saved document. (5) The slip step "Cleaned on this phone" shows "Shadows removed" when the step ran on at least one page at save; edits after the save write no event. (6) Pass limits on the 5 shadow photos and on hard-shadow copies made by code (a hand-shaped area 30 to 60 % darker) of the plain pages: (a) with the switch on, the paper level across the page varies by 12 levels or less of 255, and by half or less of the variation with the switch off; (b) the text contrast is never more than 2 % lower than with the switch off; (c) on the T13 glare copies the paper around the spot stays white; if no settings meet them, the parent brings the figures to the owner. (7) The existing limits stay (preview 500 ms or less, full page 1,500 ms or less); the added time is measured on the Pi. |
 | Q33 | Two rounds show that no simple method meets the Q32 limits on pages with no paper background (a full-colour magazine page, a dark card, a photo): a shadow and darker print look the same there. What is the scope? | T14 | Accepted as proposed, 2026-12-16: shadow removal works on pages with a paper background; on other pages, on gives the same result as off (within 4 grey levels). The Q32 limits (a) to (d) keep their numbers and apply to pages with a paper background. The parent marks the real shadow photos by eye; for code-made copies a fixed rule on today's output of the page before the added shadow decides (not the method under test). The default stays on. The parent corrects how (a), (b) and (c) are computed so that they measure what the rule says (paper blocks only; the ink level at stroke pixels; paper pixels only for the halo), with no change to the numbers. |
 | Q34 | After 3 rounds and a review by Fable, the step is safe (no damage found) and removes hand shadows from text pages, but misses shadows over pictures, coloured areas and cards: limits (a) to (d) fail on the code-made copies. What next? | T14 | Owner choice, 2026-12-16: one short round only to remove the blocky steps at shadow edges, with a parent visual check; then accept the step for M1 with the switch on by default. The missed limits are a known gap for a later milestone, with a check on a physical phone at T18. |
+| Q35 | The device check and a full sheet review show damage that the parent missed: with the switch on (the default), the step makes the light-blue sky white and erases title text on 4 magazine-cover photos with no shadow, and leaves a wavy grey line along the soft shadow edge of the form page. What next? | T14 | Owner choice, 2026-12-17: one native round: a group counts as a shadow only when it darkens red, green and blue by the same ratio, and soft shadow edges get a smooth gain. It passes only if the 4 covers do not change and every sheet is clean. If it fails, new pages start with the switch off for M1, with no more rounds. |
 
 ## Tasks
 
@@ -1069,6 +1070,41 @@ Route: delegated direct (one Codex writer; 19 files). Parent: review of the stri
 - Filter panel: a HeroUI Native `ControlField` switch "Remove shadows" with the description "Changes only this page." (`capture/application/filter-panel.ts:26-27`), role switch, checked and disabled state; hidden for Original (its space stays; hidden from screen readers and not pressable). Apply: filter and intensity for all pages, the switch for the previewed page only; a switch-only change renders only that page; Apply stops before any write if the previewed page is gone.
 - Save: `shadowsRemoved` true when at least one non-Original page has the switch on.
 - RED: focused 150 pass / 16 fail. GREEN: 166 pass. `bun run test` 817 + 14 + 41; typecheck, lint, `format:check`, `git diff --check`, both `expo export`: pass (writer).
+
+Commits: `b243a00` feat(capture), `c01fda4` docs(architecture), `31498e3` docs(odd); pushed `dacd891..31498e3`. Review assessment: medium, `review_due` false, `under_budget` (9,530 lines).
+
+### T14 device check (build `31498e3`, 2026-12-16)
+
+MacBook child (Opus 5.5 high), Metro on the Pi. Android build 187 s, iOS 428 s, both exit 0. Photos: letter PXL_20251019_082254399, form PXL_20250802_180249681, magazine PXL_20251014_125938388, one plain page.
+
+| Check | iOS | Android |
+|---|---|---|
+| 1 Default on, exact texts, shadow removed | Texts exact, on. No effect with no crop (the app did not find the page edges; the cloth around the page is not paper, Q33). After a manual crop: shadow removed | Same |
+| 2 Preview off / on (Auto, cropped) | Pass; 24 / 24 ms | Pass; 66 / 85 ms |
+| 3 Hidden for Original | Pass (not in the tree; a tap has no effect) | Pass (not visible, disabled) |
+| 4 One page only | Pass | Pass |
+| 5 Magazine page, on vs off | Pass (difference 0.0) | Pass (difference 0.0) |
+| 6 Screen reader | Pass: role switch, label, value 1/0 (hint not visible to the tool) | **Fail: 3 stops** (group, description, inner switch "on"/"off") |
+| 7 Retake keeps the setting | Not run (no camera) | Pass |
+| 8 Slip "Cleaned on this phone. Shadows removed." | Pass | Pass |
+| 9 Saved-document editor | Pass | Pass |
+| 10 Switch off: no "Shadows removed" | Pass | Pass |
+
+Other findings: the form page keeps a wavy grey line along the old shadow edge (both systems; also in round-4 sheet 6). On iOS, Auto chose Greyscale with the switch off and Colour with it on (cropped letter). On Android, a crop-handle drag that starts at the screen edge starts the system back gesture (points for T18). Test documents stay: Android "Scan 16 Dec 2026, 18:57" and "19:10"; iOS "Scan 16 Dec 2026, 19:12" and "19:22"; the iOS Photos copies stay. Clean-up done.
+
+Parent correction: round 3 and round 4 were reported to the owner as "no damage found". That was wrong: the parent did not look at every sheet. The 4 failures of (e) are 4 photos of one magazine cover (IMG_20250717_201253, 201457, 201542, 201627; sheets 11 and 12). With the switch on, the light-blue sky counts as paper in a shadow: the sky becomes white and parts of the title "VELO25" and "NOUVEAU" are erased. Owner decision Q35. Rule from now on: the parent looks at every sheet before a visual acceptance.
+
+Android screen-reader fix (Codex writer, not committed): HeroUI Native puts the indicator props on a wrapper view, not on the default inner switch (`heroui-native/src/components/control-field/control-field.tsx:199-218`). `filter-panel.tsx` now gives an explicit `Switch` child (it gets the state from the field context) with `accessible={false}` and `aria-hidden`, and hides the label and description views. Expected: one element on Android. RED/GREEN exception: no component test renderer in the repository. `bun run test` 817 + 14 + 41, typecheck, lint, format, `git diff --check`, Android `expo export`: pass (writer). Device check pending.
+
+### T14.1 round 5 (Q35)
+
+Two changes only: a group counts as a shadow only when it darkens red, green and blue by the same ratio; a smooth gain across soft shadow edges. Pass: the 4 cover photos give the same output as off, the real shadow results of round 4 stay, and the parent finds no damage on any sheet. Else new pages start with the switch off for M1, with no more rounds.
+
+Result (Codex writer): **fail**. A group is rejected when the mean per-cell spread of its R, G, B ratios to the lit reference is more than 0.04 (covers 0.041 to 0.069; real shadows: letter 0.012, form 0.020, chart 0.038). The correction extends 24 cells past a group and decreases in the outer half. Pass: the 4 covers are byte-identical to off; (e) 95/95; no-paper 9/9; time (largest 136 ms preview, 1,210 ms full). Fail: real paper (b) 3/4 (form contrast 108.62 to 105.32, a loss of 3.04 %); paper copies both 24/70 (round 4: 30), (d) 20/70 (25). Parent check of every sheet with an off/on difference (sheets 05 to 09, `form-2x`, `edges-2x`; all others byte-identical): the wavy line on the form is gone, but on the hard-shadow text copies (sheet 05) white cuts go through the letters along the shadow edge. Native 138, UBSan, `quality`, `accuracy`, `bun run test`, typecheck, lint, format: pass (writer).
+
+Decision under Q35: no more rounds; new pages start with the switch off for M1. The parent keeps the round-4 step (committed in `dffe312`) and drops the round-5 change, because round 5 cuts letters, the main content of a scan, while the round-4 damage is on photos with a colour gradient, which the person sees in the preview after turning the switch on. The round-5 diff is kept outside the repository (`$HOME/.cache/devicescan-tmp/r5/round5.patch`) for a later milestone. Other finding: the switch also turns on the glare exclusion in the paper-level estimate (`cpp/core/enhance.cpp:22`), so a landscape glare copy changes with the switch on (sheet 06).
+
+Known gap for a later milestone (with Q34): the colour-gradient false shadow (the 4 covers), the wavy line at soft edges, and the limits (a) to (d) on copies. Spec F29 asks for Auto to remove shadows; in M1 the person turns the switch on for a page.
 
 ## Work location (since 2026-12-13)
 
