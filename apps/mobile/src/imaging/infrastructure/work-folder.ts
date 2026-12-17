@@ -20,6 +20,8 @@ export const workFolder: WorkFiles & {
    * the move fails, it removes the file.
    */
   moveIn(uri: string, name: string): Promise<void>;
+  /** Copy a file from a provider. Never move or delete the source. */
+  copyIn(uri: string, name: string): Promise<void>;
   /** As `moveIn`, for a file system path (for example a photo of the camera), not a file URI. */
   moveInPath(path: string, name: string): Promise<void>;
   /** Removes the work folder and all files in it. Call it at the app start, before a job starts. */
@@ -35,6 +37,17 @@ export const workFolder: WorkFiles & {
   remove: async (name) => {
     const target = file(name);
     if (target.exists) target.delete();
+  },
+  copyIn: async (uri, name) => {
+    directory().create({ intermediates: true, idempotent: true });
+    const target = file(name);
+    try {
+      await new File(uri).copy(target);
+    } catch (error) {
+      // A provider can stop before the last byte.
+      if (target.exists) target.delete();
+      throw error;
+    }
   },
   moveIn: async (uri, name) => moveInto(new File(uri), name),
   // expo-file-system makes the file URI from the path and encodes the special characters.

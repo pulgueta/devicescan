@@ -32,6 +32,12 @@ import {
   renderFilterPreview as renderPreview,
 } from "@/capture/application/filter-preview";
 import type { FilterPreview } from "@/capture/application/filter-preview";
+import { importImages } from "@/capture/application/import-images";
+import type {
+  ImageImportResult,
+  ImportControl,
+  ImportSource,
+} from "@/capture/application/import-images";
 import { importCameraPhoto, importPickedPhoto } from "@/capture/application/import-photo";
 import type { ImportPhotoDeps, ImportResult } from "@/capture/application/import-photo";
 import { readLens, writeLens } from "@/capture/application/lenses";
@@ -41,6 +47,7 @@ import { rotateBatchPage } from "@/capture/application/rotate-page";
 import type { Light } from "@/capture/application/scan-camera";
 import { cameraTemporaryFiles } from "@/capture/infrastructure/camera-temporary-files";
 import { useDocumentCamera, useLiveOutline } from "@/capture/infrastructure/document-camera";
+import { clearFilePicker, systemFilePicker } from "@/capture/infrastructure/file-picker";
 import { nitroFrameOutlineDetector } from "@/capture/infrastructure/nitro-frame-detector";
 import { systemPhotoPicker } from "@/capture/infrastructure/photo-picker";
 import {
@@ -128,7 +135,7 @@ let cleanUp: Promise<void> | undefined;
 
 /**
  * Removes the files that a crash can leave: the temporary page files, the plain files in the work
- * and export folders, the copies of the photo picker and the temporary photos of the camera.
+ * and export folders, the copies of the pickers and the temporary photos of the camera.
  * It runs one time, before the first write of the app.
  */
 function cleanUpOnce() {
@@ -137,6 +144,7 @@ function cleanUpOnce() {
     await workFolder.empty();
     await exportFolder.clear();
     await imagePickerFolder.empty();
+    await clearFilePicker();
     await cameraTemporaryFiles.empty(process.env.EXPO_OS);
   })();
   return cleanUp;
@@ -442,27 +450,30 @@ export function movePage(documentId: string, pageId: string, offset: number) {
   });
 }
 
-/**
- * Lets the person pick one photo from the photo library, and adds it to the open batch (the first
- * page makes the batch), or replaces the page `retakeOf` with it. `onPicked` runs after the pick,
- * before the page is made.
- */
-export function importPhotoFromLibrary(
-  onPicked?: () => void,
+/** Keep Save and Discard out of the queue until the last page or a stop. */
+export function importSelectedImages(
+  source: ImportSource,
+  control: ImportControl,
   retakeOf?: string,
-): Promise<ImportResult> {
+): Promise<ImageImportResult> {
   return inBatchOrder(async () => {
     const deps = await importDeps();
     if ("outcome" in deps) return deps;
-    return importPickedPhoto(
-      {
-        ...deps,
-        picker: systemPhotoPicker({
-          moveIn: (uri, name) => workFolder.moveIn(uri, name),
-          newId: randomUUID,
-        }),
-      },
-      onPicked,
+    const picker =
+      source === "photos"
+        ? systemPhotoPicker({
+            moveIn: (uri, name) => workFolder.moveIn(uri, name),
+            clear: imagePickerFolder.empty,
+            newId: randomUUID,
+          })
+        : systemFilePicker({
+            copyIn: (uri, name) => workFolder.copyIn(uri, name),
+            newId: randomUUID,
+          });
+    return importImages(
+      picker,
+      (photo, target) => importPickedPhoto({ ...deps, picker: photo }, undefined, target),
+      control,
       retakeOf,
     );
   });

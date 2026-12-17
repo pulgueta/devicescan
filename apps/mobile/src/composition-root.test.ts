@@ -120,8 +120,12 @@ class FakeFile {
   delete() {
     disk.delete(this.uri);
   }
+  async copy(target: FakeFile) {
+    disk.set(target.uri, bytesOf("partial"));
+    disk.set(target.uri, await this.bytes());
+  }
   moveSync(target: FakeFile) {
-    if (moves.fail) throw new Error("The move failed.");
+    if (moves.fail || !this.exists) throw new Error("The move failed.");
     disk.set(target.uri, disk.get(this.uri) ?? new Uint8Array());
     disk.delete(this.uri);
   }
@@ -253,6 +257,22 @@ void mock.module("image-pipeline", () => ({
     },
   }),
 }));
+const inbox = "app/tmp/com.pulgueta.devicescan-Inbox";
+let selection: string[] | Error = [];
+const fileOptions: unknown[] = [];
+void mock.module("expo", () => ({
+  requireNativeModule: (name: string) => {
+    if (name !== "FileSystem") throw new Error("No module");
+    return {
+      pickFileAsync: async (options: { multipleFiles: boolean }) => {
+        fileOptions.push(options);
+        if (selection instanceof Error) throw selection;
+        const files = selection.map((uri) => new FakeFile(uri));
+        return options.multipleFiles ? files : files[0];
+      },
+    };
+  },
+}));
 const picked = { canceled: false, assets: [{ uri: "cache/ImagePicker/photo.jpg" }] };
 const shares: { uri: string; mimeType: string; UTI: string }[] = [];
 void mock.module("expo-sharing", () => ({
@@ -308,6 +328,7 @@ void mock.module("./capture/infrastructure/document-camera", () => ({
 disk.set("document/pages/.page-x.0011223344556677.tmp", bytesOf("left"));
 disk.set("cache/export/left.pdf", bytesOf("left"));
 disk.set("cache/work/left-page.jpg", bytesOf("left"));
+disk.set(`${inbox}/left.jpg`, bytesOf("left"));
 disk.set("cache/ImagePicker/left-photo.jpg", bytesOf("left"));
 disk.set("app/tmp/0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9.jpeg", bytesOf("left"));
 
@@ -329,7 +350,7 @@ const {
   getPageImage,
   getScanDestination,
   getThumbnail,
-  importPhotoFromLibrary,
+  importSelectedImages,
   keepPage,
   listRows,
   movePage,
@@ -350,6 +371,8 @@ const {
   takePhotoWithCamera,
 } = await import("./composition-root");
 const { nitroImagePipeline } = await import("./imaging/infrastructure/nitro-image-pipeline");
+
+const importControl = { progress: () => undefined, stopped: () => false, added: () => undefined };
 
 const now = new Date("2026-12-09T13:02:00Z");
 setSystemTime(now);
@@ -383,7 +406,7 @@ describe("the app with the encrypted database", () => {
   });
 
   test("imports a photo into the batch, then saves it as a document with a thumbnail and a routing slip", async () => {
-    const result = await importPhotoFromLibrary();
+    const result = await importSelectedImages("photos", importControl);
     if (result.outcome !== "added") throw new Error(`The import failed: ${result.outcome}.`);
     const { documentId } = result.batch;
     // The open batch is not in the Library.
@@ -622,7 +645,7 @@ describe("the app with the encrypted database", () => {
 
   test("removes the copy of the picker when the move into the work folder fails", async () => {
     moves.fail = true;
-    const result = await importPhotoFromLibrary();
+    const result = await importSelectedImages("photos", importControl);
     moves.fail = false;
 
     expect(result).toMatchObject({ outcome: "failed", reason: "other" });
@@ -1283,4 +1306,116 @@ test("the capture buttons adapter starts and stops the native listener", () => {
   stop();
   expect(buttonStates).toEqual([true, false]);
   expect(buttonListeners.size).toBe(0);
+});
+
+describe("Files import", () => {
+  test("copies provider files in order and removes the work files after a copy error", async () => {
+    await startApp();
+    const provider = "content://provider/b.jpg";
+    const copy = `${inbox}/a.png`;
+    disk.set(provider, bytesOf("B"));
+    disk.set(copy, bytesOf("A"));
+    selection = [provider, "content://provider/missing", copy];
+    const start = nativeInputs.length;
+    try {
+      const result = await importSelectedImages("files", importControl);
+      expect(fileOptions.at(-1)).toEqual({
+        multipleFiles: true,
+        mimeTypes: ["image/jpeg", "image/png"],
+      });
+      expect(result).toMatchObject({
+        outcome: "summary",
+        text: "2 pages imported. The app could not open 1 file.",
+      });
+      expect(nativeInputs.slice(start)).toEqual([bytesOf("B"), bytesOf("A")]);
+      expect(disk.get(provider)).toEqual(bytesOf("B"));
+      expect(disk.has(copy)).toBe(false);
+      expect(new FakeDirectory("cache/work").exists).toBe(false);
+      const batch = await getBatch();
+      const first = batch?.pages[0]?.id;
+      if (!first) throw new Error("No first page");
+      expect(result).toMatchObject({
+        review: { pageId: first, imported: 2, skipped: 1, stopped: 0 },
+      });
+      selection = [provider];
+      expect(await importSelectedImages("files", importControl, first)).toMatchObject({
+        outcome: "added",
+      });
+      expect(fileOptions.at(-1)).toMatchObject({ multipleFiles: false });
+      expect((await getBatch())?.pages.map((page) => page.id)).toEqual(
+        batch.pages.map((page) => page.id),
+      );
+      expect(disk.get(provider)).toEqual(bytesOf("B"));
+    } finally {
+      disk.delete(provider);
+      const batch = await getBatch();
+      if (batch) await discardCurrentBatch(batch.documentId);
+    }
+  });
+
+  test("removes unused copies after a stop but keeps the other temporary files", async () => {
+    await startApp();
+    const other = "app/tmp/other.jpg";
+    disk.set(other, bytesOf("other"));
+    selection = [`${inbox}/a.jpg`, `${inbox}/b.jpg`];
+    for (const uri of selection) disk.set(uri, bytesOf(uri));
+    let stop = false;
+    try {
+      expect(
+        await importSelectedImages("files", {
+          ...importControl,
+          stopped: () => stop,
+          added: () => {
+            stop = true;
+          },
+        }),
+      ).toMatchObject({ text: "Import stopped. 1 page imported." });
+      expect(new FakeDirectory(inbox).exists).toBe(false);
+      expect(disk.has(other)).toBe(true);
+      expect(new FakeDirectory("cache/work").exists).toBe(false);
+    } finally {
+      disk.delete(other);
+      const batch = await getBatch();
+      if (batch) await discardCurrentBatch(batch.documentId);
+    }
+  });
+
+  test("only the two picker cancel codes give no error", async () => {
+    await startApp();
+    for (const code of ["ERR_PICKER_CANCELLED", "ERR_FILE_PICKING_CANCELLED", "ERR_NO_PICKER"]) {
+      selection = Object.assign(new Error("Picker"), { code });
+      disk.set(`${inbox}/left.png`, bytesOf("left"));
+      // oxlint-disable-next-line no-await-in-loop -- Each pick uses a different native error.
+      const result = await importSelectedImages("files", importControl);
+      expect(result.outcome).toBe(code === "ERR_NO_PICKER" ? "failed" : "cancelled");
+      expect(new FakeDirectory(inbox).exists).toBe(false);
+    }
+  });
+});
+
+test("skips a missing picker copy and removes the other copies after a stop", async () => {
+  await startApp();
+  const saved = picked.assets;
+  const left = "cache/ImagePicker/left.jpg";
+  picked.assets = [{ uri: "cache/ImagePicker/missing.jpg" }, ...saved, { uri: left }];
+  disk.set(left, bytesOf("left"));
+  let stop = false;
+  try {
+    const result = await importSelectedImages("photos", {
+      ...importControl,
+      stopped: () => stop,
+      added: () => {
+        stop = true;
+      },
+    });
+    expect(result).toMatchObject({
+      text: "Import stopped. 1 page imported. The app could not open 1 file.",
+    });
+    expect(new FakeDirectory("cache/ImagePicker").exists).toBe(false);
+    expect(new FakeDirectory("cache/work").exists).toBe(false);
+  } finally {
+    picked.assets = saved;
+    const batch = await getBatch();
+    if (batch) await discardCurrentBatch(batch.documentId);
+  }
 });

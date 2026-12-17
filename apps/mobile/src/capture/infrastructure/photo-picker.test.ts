@@ -22,6 +22,7 @@ function picker() {
   return {
     moved,
     picker: systemPhotoPicker({
+      clear: async () => undefined,
       moveIn: async (uri, name) => {
         moved.push([uri, name]);
       },
@@ -34,7 +35,7 @@ describe("systemPhotoPicker", () => {
   test("opens the system picker for one photo, with no editing, no EXIF and a compatible file", async () => {
     calls.length = 0;
 
-    await picker().picker.pickPhoto();
+    await picker().picker.pick(false);
 
     expect(calls).toEqual([
       {
@@ -53,15 +54,32 @@ describe("systemPhotoPicker", () => {
     result = { canceled: false, assets: [{ uri: "file:///cache/ImagePicker/photo.jpg" }] };
     const { picker: photos, moved } = picker();
 
-    expect(await photos.pickPhoto()).toBe("id1-photo");
+    const [item] = await photos.pick(false);
+    expect(await item?.pickPhoto()).toBe("id1-photo");
     expect(moved).toEqual([["file:///cache/ImagePicker/photo.jpg", "id1-photo"]]);
   });
 
-  test("gives null and moves nothing when the person cancels", async () => {
+  test("gives no photo and moves nothing when the person cancels", async () => {
     result = { canceled: true, assets: null };
     const { picker: photos, moved } = picker();
 
-    expect(await photos.pickPhoto()).toBeNull();
+    expect(await photos.pick(true)).toEqual([]);
     expect(moved).toEqual([]);
   });
+});
+
+test("asks for up to 50 photos and uses the order from the picker", async () => {
+  result = { canceled: false, assets: [{ uri: "b" }, { uri: "a" }] };
+  const { picker: photos, moved } = picker();
+  const [first, second] = await photos.pick(true);
+  expect(calls.at(-1)).toMatchObject({
+    mediaTypes: "images",
+    allowsMultipleSelection: true,
+    selectionLimit: 50,
+    orderedSelection: true,
+  });
+  expect(moved).toEqual([]);
+  await first?.pickPhoto();
+  await second?.pickPhoto();
+  expect(moved.map(([uri]) => uri)).toEqual(["b", "a"]);
 });

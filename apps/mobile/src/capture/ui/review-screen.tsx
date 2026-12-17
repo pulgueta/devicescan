@@ -1,4 +1,10 @@
-import { useFocusEffect, useNavigation, usePreventRemove, useRouter } from "expo-router";
+import {
+  useLocalSearchParams,
+  useFocusEffect,
+  useNavigation,
+  usePreventRemove,
+  useRouter,
+} from "expo-router";
 import { Alert } from "heroui-native/alert";
 import { Button } from "heroui-native/button";
 import { Spinner } from "heroui-native/spinner";
@@ -21,6 +27,7 @@ import { ThemedSymbol } from "@/shared/ui/themed-symbol";
 
 import type { Batch, BatchPage } from "../application/batch";
 import { QUEUED_ANNOUNCEMENT } from "../application/guidance-speech";
+import { importSummary } from "../application/import-images";
 import {
   dropPage,
   hidePage,
@@ -73,6 +80,39 @@ type PendingDelete = {
   pages: readonly BatchPage[];
   timer: ReturnType<typeof setTimeout> | undefined;
 };
+
+/** Show the result here when single mode opens the review without a stop on the camera. */
+function ImportMessage() {
+  const { imported, skipped, stopped } = useLocalSearchParams<{
+    imported?: string;
+    skipped?: string;
+    stopped?: string;
+  }>();
+  const [closed, setClosed] = useState(false);
+  const done = Number(imported);
+  const missed = Number(skipped);
+  if (
+    closed ||
+    !Number.isInteger(done) ||
+    done < 1 ||
+    !Number.isInteger(missed) ||
+    missed < 0 ||
+    done + missed > 100
+  )
+    return null;
+  return (
+    <View className="px-4">
+      <Alert className="items-center">
+        <Alert.Content>
+          <Alert.Title>{importSummary(done, missed, stopped === "1")}</Alert.Title>
+        </Alert.Content>
+        <Button variant="ghost" onPress={() => setClosed(true)}>
+          <Button.Label>Close</Button.Label>
+        </Button>
+      </Alert>
+    </View>
+  );
+}
 
 /** The selected page, large. The image is decrypted in memory, not on the disk. */
 function ReviewPage({ name, label }: { name: string; label: string }) {
@@ -463,6 +503,7 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
         ) : null}
       </View>
 
+      <ImportMessage />
       <View className="flex-1 justify-center px-4">{pageArea}</View>
 
       {!panel && warning ? (

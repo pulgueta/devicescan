@@ -1,16 +1,19 @@
 import { Alert } from "heroui-native/alert";
+import { Button } from "heroui-native/button";
 import { Spinner } from "heroui-native/spinner";
 import { useEffect, useState } from "react";
 import { AccessibilityInfo, View } from "react-native";
 
-import { importPhotoFromLibrary, takePhotoWithCamera } from "@/composition-root";
+import { importSelectedImages, takePhotoWithCamera } from "@/composition-root";
 import { LIBRARY_NOT_OPEN } from "@/library/ui/library-messages";
 
 import type { Batch } from "../application/batch";
 import { QUEUED_ANNOUNCEMENT } from "../application/guidance-speech";
-import type { ImportFailure, ImportResult } from "../application/import-photo";
+import type { ImageImportResult, ImportReview, ImportSource } from "../application/import-images";
+import type { ImportFailure } from "../application/import-photo";
 import { pageJobs } from "../application/page-jobs";
 import type { PhotoCamera } from "../application/ports";
+import { speakWithScreenReader } from "./use-auto-capture";
 
 type ImportState =
   | { step: "idle" }
@@ -19,6 +22,8 @@ type ImportState =
   /** The camera takes the photo. */
   | { step: "taking" }
   | { step: "working" }
+  | { step: "importing"; page: number; total: number; stop: () => void }
+  | { step: "summary"; text: string }
   | { step: "failed"; reason: ImportFailure };
 
 const WORKING = "Making your page…";
@@ -55,14 +60,14 @@ function addedText(batch: Batch, retakeOf: string | undefined) {
   return `Page ${index + 1} replaced.`;
 }
 
-/**
- * Adds a page to the open batch from one photo, from the photo library (`importPhoto`) or from the
- * camera (`takePicture`), then gives the batch to `onAdded`. With `retakeOf`, the photo replaces
- * that page. One job runs at a time: a second tap while a job runs does nothing. When the person
- * leaves the screen during a job, the job completes and the page is in the batch, but the screen
- * does not get the result.
- */
-export function usePhotoImport(onAdded: (batch: Batch) => void, retakeOf?: string) {
+/** A capture, a retake or a selection of images is one job. */
+export function usePhotoImport(
+  onAdded: (batch: Batch) => void,
+  showBatch: (batch: Batch) => void,
+  reviewImport: (review: ImportReview) => boolean,
+  retakeOf?: string,
+) {
+  const [choosing, setChoosing] = useState(false);
   const [state, setState] = useState<ImportState>({ step: "idle" });
   // The rules "one job at a time" and "open the document only while the screen is mounted".
   const [jobs] = useState(pageJobs);
@@ -74,7 +79,7 @@ export function usePhotoImport(onAdded: (batch: Batch) => void, retakeOf?: strin
 
   const start = (
     first: "picking" | "taking",
-    job: (onPhoto: () => void) => Promise<ImportResult>,
+    job: (onPhoto: () => void) => Promise<ImageImportResult>,
   ) =>
     jobs.start(
       () => {
@@ -87,7 +92,11 @@ export function usePhotoImport(onAdded: (batch: Batch) => void, retakeOf?: strin
         });
       },
       (result) => {
-        if (result.outcome === "added") {
+        if (result.outcome === "summary") {
+          const opened = result.review && reviewImport(result.review);
+          setState(opened ? { step: "idle" } : { step: "summary", text: result.text });
+          void speakWithScreenReader(result.text, QUEUED_ANNOUNCEMENT, jobs.isMounted);
+        } else if (result.outcome === "added") {
           setState({ step: "idle" });
           // The two systems get it: the status after a page is empty, thus Android has no live
           // region text to read.
@@ -107,11 +116,47 @@ export function usePhotoImport(onAdded: (batch: Batch) => void, retakeOf?: strin
       },
     );
 
+  const importPhotos = (source: ImportSource) => {
+    setChoosing(false);
+    return start("picking", (onPicked) => {
+      let stopped = false;
+      return importSelectedImages(
+        source,
+        {
+          progress: (page, total) => {
+            if (!jobs.isMounted()) return;
+            if (total === 1) onPicked();
+            else
+              setState({
+                step: "importing",
+                page,
+                total,
+                stop: () => {
+                  stopped = true;
+                },
+              });
+          },
+          stopped: () => stopped || !jobs.isMounted(),
+          added: (batch) => {
+            if (jobs.isMounted()) showBatch(batch);
+          },
+        },
+        retakeOf,
+      );
+    });
+  };
+
   return {
     state,
+    choosing,
+    setChoosing,
     isRunning: jobs.isRunning,
-    isBusy: state.step === "picking" || state.step === "taking" || state.step === "working",
-    importPhoto: () => start("picking", (onPicked) => importPhotoFromLibrary(onPicked, retakeOf)),
+    isBusy:
+      state.step === "picking" ||
+      state.step === "taking" ||
+      state.step === "working" ||
+      state.step === "importing",
+    importPhotos,
     takePicture: (camera: PhotoCamera) =>
       start("taking", (onTaken) => takePhotoWithCamera(camera, onTaken, retakeOf)),
   };
@@ -120,7 +165,24 @@ export function usePhotoImport(onAdded: (batch: Batch) => void, retakeOf?: strin
 /** The progress and the result of a job. */
 export function ImportStatus({ state }: { state: ImportState }) {
   return (
-    <View accessibilityLiveRegion="polite" className="px-4">
+    <View accessibilityLiveRegion={state.step === "summary" ? "none" : "polite"} className="px-4">
+      {state.step === "summary" ? (
+        <Alert>
+          <Alert.Content>
+            <Alert.Title>{state.text}</Alert.Title>
+          </Alert.Content>
+        </Alert>
+      ) : null}
+      {state.step === "importing" ? (
+        <Alert className="items-center">
+          <Alert.Content>
+            <Alert.Title>{`Importing page ${state.page} of ${state.total}`}</Alert.Title>
+          </Alert.Content>
+          <Button variant="secondary" onPress={state.stop}>
+            <Button.Label>Stop import</Button.Label>
+          </Button>
+        </Alert>
+      ) : null}
       {state.step === "working" ? (
         <Alert className="items-center">
           <Alert.Indicator className="pt-0">

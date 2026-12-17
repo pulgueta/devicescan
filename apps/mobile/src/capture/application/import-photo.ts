@@ -233,7 +233,8 @@ export function importErrorReason(error: unknown): ImportFailure {
   const message = error instanceof Error ? error.message : "";
   // "The photo is too large to open." and "The image size W x H is too large."
   if (message.includes("is too large")) return "too-large";
-  if (message.includes("Cannot decode the file")) return "unsupported";
+  if (message.includes("Cannot decode the file") || message.includes("Cannot open the file"))
+    return "unsupported";
   return "other";
 }
 

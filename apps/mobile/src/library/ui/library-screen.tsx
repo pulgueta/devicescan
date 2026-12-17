@@ -70,7 +70,7 @@ function EmptyList({
     return (
       <View className="gap-1 px-4">
         <Typography weight="medium">No documents yet</Typography>
-        <Typography color="muted">To add one, tap Scan, then Import a photo.</Typography>
+        <Typography color="muted">To add one, tap Scan, then Import.</Typography>
       </View>
     );
   }

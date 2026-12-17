@@ -6,6 +6,7 @@ import type { CaptureSource } from "@/library/domain/document-event";
 import type { Page } from "@/library/domain/page";
 
 import type { Batch } from "./batch";
+import { importImages } from "./import-images";
 import {
   addPageToBatch,
   importCameraPhoto,
@@ -798,5 +799,137 @@ describe("importCameraPhoto", () => {
     });
 
     expect(result).toEqual({ outcome: "failed", reason: "camera", message: "The camera failed." });
+  });
+});
+
+function selection(names: string[]) {
+  const { deps, work, failAt } = fakes();
+  work.clear();
+  const started: string[] = [];
+  const progress: string[] = [];
+  const batches: Batch[] = [];
+  const remaining = new Set(names);
+  let stop = false;
+  const process = deps.pipeline.process;
+  deps.pipeline.process = async (path, ...args) => {
+    if (path.includes("bad")) throw new Error("Cannot decode the file.");
+    if (path.includes("large")) throw new Error("The photo is too large to open.");
+    return process(path, ...args);
+  };
+  const picker = {
+    pick: async (multiple: boolean) =>
+      (multiple ? names : names.slice(0, 1)).map((name) => ({
+        pickPhoto: async () => {
+          expect(work.size).toBe(0);
+          started.push(name);
+          remaining.delete(name);
+          if (name === "stop") stop = true;
+          work.set(name, bytesOf(name));
+          return name;
+        },
+      })),
+    clear: async () => remaining.clear(),
+  };
+  const run = (retakeOf?: string) =>
+    importImages(
+      picker,
+      (photo, target) => importPickedPhoto({ ...deps, picker: photo }, undefined, target),
+      {
+        progress: (page, total) => progress.push(`${page}/${total}`),
+        stopped: () => stop,
+        added: (batch) => batches.push(batch),
+      },
+      retakeOf,
+    );
+  return { run, started, progress, batches, failAt, deps, picker, work, remaining };
+}
+
+describe("image import", () => {
+  test("adds each page in order and gives the first new page for review", async () => {
+    const job = selection(["c", "b", "a"]);
+    const result = await job.run();
+    expect(job.started).toEqual(["c", "b", "a"]);
+    expect(job.progress).toEqual(["1/3", "2/3", "3/3"]);
+    expect(job.batches.map((batch) => batch.pages.length)).toEqual([1, 2, 3]);
+    expect(result).toMatchObject({
+      outcome: "summary",
+      text: "3 pages imported.",
+      review: { pageId: firstBatch.pages[0]?.id, imported: 3, skipped: 0, stopped: 0 },
+    });
+    expect(job.work.size).toBe(0);
+  });
+
+  test("accepts 100 pages but refuses 140 before the first page", async () => {
+    const names = Array.from({ length: 140 }, (_, i) => String(i));
+    const job = selection(names);
+    expect(await job.run()).toMatchObject({
+      outcome: "summary",
+      text: "These files have 140 pages. Import up to 100 pages at a time.",
+    });
+    expect(job.started).toEqual([]);
+    expect(job.remaining.size).toBe(0);
+    expect(await selection(names.slice(0, 100)).run()).toMatchObject({
+      text: "100 pages imported.",
+    });
+  });
+
+  test("stops after the current page and removes all copies", async () => {
+    const job = selection(["a", "stop", "b"]);
+    expect(await job.run()).toMatchObject({ text: "Import stopped. 2 pages imported." });
+    expect(job.started).toEqual(["a", "stop"]);
+    expect((await job.deps.drafts.findDraft())?.pages).toHaveLength(2);
+    expect(job.remaining.size + job.work.size).toBe(0);
+  });
+
+  test("skips a damaged or large file and continues with the next file", async () => {
+    const job = selection(["bad", "large", "a"]);
+    expect(await job.run()).toMatchObject({
+      text: "1 page imported. The app could not open 2 files.",
+    });
+    expect(job.remaining.size + job.work.size).toBe(0);
+    expect(await selection(["a", "bad", "b"]).run()).toMatchObject({
+      text: "2 pages imported. The app could not open 1 file.",
+    });
+  });
+
+  test("keeps the single photo result and its specific error", async () => {
+    expect(await selection(["one"]).run()).toEqual({ outcome: "added", batch: firstBatch });
+    expect(await selection(["large"]).run()).toMatchObject({
+      outcome: "failed",
+      reason: "too-large",
+    });
+  });
+
+  test("selects only one image for a retake and replaces the page", async () => {
+    const job = selection(["a", "b"]);
+    await job.run();
+    const id = job.batches[0]?.pages[0]?.id;
+    expect(await job.run(id)).toMatchObject({ outcome: "added" });
+    expect(job.started).toEqual(["a", "b", "a"]);
+    expect((await job.deps.drafts.findDraft())?.pages.map((page) => page.id)).toEqual(
+      job.batches[1]?.pages.map((page) => page.id),
+    );
+  });
+
+  test("stops on a database error and deletes the copies but not the first page", async () => {
+    const job = selection(["a", "b", "c"]);
+    job.failAt.add("add page");
+    expect(await job.run()).toMatchObject({ outcome: "failed", reason: "other" });
+    expect(job.started).toEqual(["a", "b"]);
+    expect((await job.deps.drafts.findDraft())?.pages).toHaveLength(1);
+    expect(job.remaining.size + job.work.size).toBe(0);
+  });
+
+  test("clears the picker after a failure or a cancel and tells them apart", async () => {
+    const job = selection(["left"]);
+    job.picker.pick = async () => {
+      throw new Error("No picker");
+    };
+    expect(await job.run()).toMatchObject({ outcome: "failed", message: "No picker" });
+    expect(job.remaining.size).toBe(0);
+    job.remaining.add("left");
+    job.picker.pick = async () => [];
+    expect(await job.run()).toEqual({ outcome: "cancelled" });
+    expect(job.remaining.size).toBe(0);
   });
 });

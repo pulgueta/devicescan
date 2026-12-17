@@ -1,5 +1,6 @@
 import { useIsFocused, useRouter } from "expo-router";
 import { Button } from "heroui-native/button";
+import { Dialog } from "heroui-native/dialog";
 import { PressableFeedback } from "heroui-native/pressable-feedback";
 import { Typography } from "heroui-native/text";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -70,7 +71,7 @@ const cameraMessage: Record<Exclude<ScanCameraState, "ready" | "starting">, stri
   "no-camera": "This device has no back camera.",
   failed: "The camera stopped. Close this screen, then open it again.",
 };
-const IMPORT_HINT = "You can also import a photo.";
+const IMPORT_HINT = "You can also import photos or files.";
 
 function useDestination() {
   const [destination, setDestination] = useState<DestinationLine>();
@@ -107,7 +108,7 @@ function useIsForeground(cancel: () => void) {
 /**
  * The scan screen. It asks for the camera permission one time when it opens. The camera image and
  * the shutter show only when the person gave the permission and the device has a back camera. In
- * each state, "Import a photo" stays available.
+ * each state, "Import" stays available.
  *
  * Each page goes into the open batch (Q19), also the pages of an earlier, interrupted batch. In
  * batch mode the camera stays open and the strip shows the pages; "Done" opens the review screen.
@@ -116,7 +117,7 @@ function useIsForeground(cancel: () => void) {
  * a retake (Q20); in batch mode the camera continues and the strip marks the page.
  *
  * With `retakeOf` (the retake route, pushed on the review screen), the next page from the shutter,
- * auto-capture or "Import a photo" replaces that page, and the screen goes back to the review.
+ * auto-capture or "Import" replaces that page, and the screen goes back to the review.
  * Auto-capture starts armed. "Back to review" goes back with no change.
  */
 export function ScanScreen({ retakeOf }: { retakeOf?: string }) {
@@ -128,21 +129,30 @@ export function ScanScreen({ retakeOf }: { retakeOf?: string }) {
     router.push({ pathname: "/scan/review", params: { pageId } });
   // On the review: Cancel of the crop editor goes back to the review.
   const openCrop = (pageId: string) => router.push({ pathname: "/scan/crop", params: { pageId } });
-  const job = usePhotoImport((next) => {
-    // The review reads the batch again when it gets the focus.
-    if (retakeOf !== undefined) {
-      router.back();
-      const retaken = next.pages.find((page) => page.id === retakeOf);
-      if (opensCropAtOnce("retake", retaken)) openCrop(retakeOf);
-      return;
-    }
-    setBatch(next);
-    const added = next.pages[next.pages.length - 1];
-    const mode = captureMode.mode ?? CAPTURE_MODE_AT_START;
-    if (mode !== "single" || !added) return;
-    openReview(added.id);
-    if (opensCropAtOnce(mode, added)) openCrop(added.id);
-  }, retakeOf);
+  const job = usePhotoImport(
+    (next) => {
+      // The review reads the batch again when it gets the focus.
+      if (retakeOf !== undefined) {
+        router.back();
+        const retaken = next.pages.find((page) => page.id === retakeOf);
+        if (opensCropAtOnce("retake", retaken)) openCrop(retakeOf);
+        return;
+      }
+      setBatch(next);
+      const added = next.pages[next.pages.length - 1];
+      const mode = captureMode.mode ?? CAPTURE_MODE_AT_START;
+      if (mode !== "single" || !added) return;
+      openReview(added.id);
+      if (opensCropAtOnce(mode, added)) openCrop(added.id);
+    },
+    setBatch,
+    (review) => {
+      if (captureMode.mode !== "single") return false;
+      router.push({ pathname: "/scan/review", params: review });
+      return true;
+    },
+    retakeOf,
+  );
   const pages = batch?.pages ?? [];
   const retakeIndex = pages.findIndex((page) => page.id === retakeOf);
   const hasAsked = useRef(false);
@@ -196,6 +206,7 @@ function ScanWithCamera({
     useScanCamera();
   const [isChoosing, setIsChoosing] = useState(false);
   const lensOpen = isChoosing && lenses.length > 1;
+  const dialogOpen = lensOpen || job.choosing;
   const isFocused = useIsFocused();
   const [isStarted, setIsStarted] = useState(false);
   const [hasFailed, setHasFailed] = useState(false);
@@ -220,7 +231,7 @@ function ScanWithCamera({
   });
   const isReady = cameraState === "ready";
   const shutter = useShutter({
-    isReady: isReady && !lensOpen,
+    isReady: isReady && !dialogOpen,
     isFocused,
     isStarted,
     isRunning: job.isRunning,
@@ -234,10 +245,10 @@ function ScanWithCamera({
     () =>
       connectCaptureButtons(
         captureButtons,
-        { isFocused, isForeground, isReady, isStarted, lensOpen },
+        { isFocused, isForeground, isReady, isStarted, lensOpen: dialogOpen },
         request,
       ),
-    [isFocused, isForeground, isReady, isStarted, lensOpen, request],
+    [isFocused, isForeground, isReady, isStarted, dialogOpen, request],
   );
   const changeLens = (id: string) => {
     if (id === lens?.id) return;
@@ -268,7 +279,7 @@ function ScanWithCamera({
       pageCount: controls.batch === undefined ? undefined : (controls.batch?.pages.length ?? 0),
       hasReturned: focus.hasLeft,
     }),
-    isPaused: counting || lensOpen,
+    isPaused: counting || dialogOpen,
     canSpeak: shutter.canSpeak,
     onCapture: shutter.autoCapture,
   });
@@ -324,7 +335,9 @@ function ScanWithCamera({
           : undefined
       }
       hint={
-        isReady && !counting && !lensOpen && guidance !== null ? guidanceText[guidance] : undefined
+        isReady && !counting && !dialogOpen && guidance !== null
+          ? guidanceText[guidance]
+          : undefined
       }
       cameraControls={
         isReady ? (
@@ -544,23 +557,47 @@ function ScanLayout({
             The button can lie on the camera image (with the strip): the solid camera colour keeps
             its label clear on a white page, and the border shows its shape on the dark background. */}
         <View className="items-center px-4">
-          <Button
-            variant="ghost"
-            accessibilityLabel="Import a photo"
-            className="border border-camera-control bg-camera"
-            isDisabled={job.isBusy || counting}
-            onPress={() => void job.importPhoto()}
-          >
-            <ThemedSymbol
-              name={{ ios: "photo.on.rectangle", android: "photo_library" }}
-              size={20}
-              tintColorClassName="accent-on-camera"
-              accessible={false}
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-            />
-            <Button.Label className="text-on-camera">Import a photo</Button.Label>
-          </Button>
+          <Dialog isOpen={job.choosing} onOpenChange={job.setChoosing}>
+            <Dialog.Trigger asChild disabled={job.isBusy || counting}>
+              <Button
+                variant="ghost"
+                accessibilityLabel="Import"
+                className="border border-camera-control bg-camera"
+                isDisabled={job.isBusy || counting}
+                accessibilityHint="Choose photos or files to import."
+              >
+                <ThemedSymbol
+                  name={{ ios: "photo.on.rectangle", android: "photo_library" }}
+                  size={20}
+                  tintColorClassName="accent-on-camera"
+                  accessible={false}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no"
+                />
+                <Button.Label className="text-on-camera">Import</Button.Label>
+              </Button>
+            </Dialog.Trigger>
+            <Dialog.Portal>
+              <Dialog.Overlay />
+              <Dialog.Content className="gap-3">
+                <Dialog.Close accessibilityLabel="Close" />
+                <Dialog.Title>Import</Dialog.Title>
+                <Button
+                  accessibilityHint="Opens the photo library."
+                  onPress={() => void job.importPhotos("photos")}
+                >
+                  <Button.Label>Photos</Button.Label>
+                </Button>
+                <Button
+                  variant="secondary"
+                  accessibilityHint="Opens your files."
+                  onPress={() => void job.importPhotos("files")}
+                >
+                  <Button.Label>Files</Button.Label>
+                </Button>
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog>
         </View>
 
         {pages.length > 0 ? (
