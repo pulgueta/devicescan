@@ -2,7 +2,7 @@ import { useIsFocused, useRouter } from "expo-router";
 import { Button } from "heroui-native/button";
 import { PressableFeedback } from "heroui-native/pressable-feedback";
 import { Typography } from "heroui-native/text";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { AppState, ScrollView, View } from "react-native";
 import type { LayoutChangeEvent } from "react-native";
@@ -22,7 +22,9 @@ import {
   shouldAskForCamera,
 } from "@/capture/application/scan-camera";
 import type { Light, ScanCameraState } from "@/capture/application/scan-camera";
+import { connectCaptureButtons } from "@/capture/application/shutter";
 import {
+  captureButtons,
   DocumentCameraView,
   getScanDestination,
   setLensSetting,
@@ -227,6 +229,16 @@ function ScanWithCamera({
   const isForeground = useIsForeground(shutter.cancel);
   const isActive = isFocused && isForeground;
   const counting = shutter.remaining > 0;
+  const { request } = shutter;
+  useLayoutEffect(
+    () =>
+      connectCaptureButtons(
+        captureButtons,
+        { isFocused, isForeground, isReady, isStarted, lensOpen },
+        request,
+      ),
+    [isFocused, isForeground, isReady, isStarted, lensOpen, request],
+  );
   const changeLens = (id: string) => {
     if (id === lens?.id) return;
     selectLens(id);
@@ -345,7 +357,7 @@ function ScanWithCamera({
         isReady
           ? {
               isEnabled: isStarted && !job.isBusy,
-              onPress: shutter.request,
+              onPress: request,
               remaining: shutter.remaining,
             }
           : undefined

@@ -283,6 +283,19 @@ void mock.module("../modules/backup-exclusion", () => ({
   }),
 }));
 
+const buttonStates: boolean[] = [];
+const buttonListeners = new Set<() => void>();
+void mock.module("../modules/capture-buttons", () => ({
+  captureButtonsModule: () => ({
+    setActive: (active: boolean) => buttonStates.push(active),
+    addListener: (name: string, press: () => void) => {
+      expect(name).toBe("onCapturePress");
+      buttonListeners.add(press);
+      return { remove: () => buttonListeners.delete(press) };
+    },
+  }),
+}));
+
 // The camera view and its hooks are native. The composition root only passes them on.
 void mock.module("./capture/infrastructure/document-camera", () => ({
   DocumentCameraView: notInBun,
@@ -299,6 +312,7 @@ disk.set("cache/ImagePicker/left-photo.jpg", bytesOf("left"));
 disk.set("app/tmp/0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9.jpeg", bytesOf("left"));
 
 const {
+  captureButtons,
   closeFilterPreview,
   cropDocumentPage,
   cropPage,
@@ -1256,4 +1270,17 @@ test("keep the old file and remove only the file that the provider made", async 
     disk.delete(old);
     disk.delete(added);
   }
+});
+
+test("the capture buttons adapter starts and stops the native listener", () => {
+  let count = 0;
+  const stop = captureButtons.listen(() => {
+    count++;
+  });
+  expect(buttonStates).toEqual([true]);
+  for (const press of buttonListeners) press();
+  expect(count).toBe(1);
+  stop();
+  expect(buttonStates).toEqual([true, false]);
+  expect(buttonListeners.size).toBe(0);
 });

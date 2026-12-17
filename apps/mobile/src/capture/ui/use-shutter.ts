@@ -17,6 +17,7 @@ export function useShutter(camera: Camera) {
   const [remaining, display] = useState(0);
   const [control] = useState(() => {
     let latest = camera;
+    let timerSeconds = seconds;
     const controller = shutter({
       gate: () => ({ ...latest, isBusy: latest.isRunning(), appState: AppState.currentState }),
       now: () => performance.now(),
@@ -30,7 +31,10 @@ export function useShutter(camera: Camera) {
     });
     return {
       ...controller,
-      update: (next: Camera) => {
+      // The shutter and the volume keys use the same function, also after a timer change.
+      request: () => controller.request(timerSeconds),
+      update: (next: Camera, timer: TimerSeconds) => {
+        timerSeconds = timer;
         latest = next;
         controller.checkCamera();
       },
@@ -42,15 +46,15 @@ export function useShutter(camera: Camera) {
     };
   });
   useLayoutEffect(() => {
-    control.update(camera);
-  }, [camera, control]);
+    control.update(camera, seconds);
+  }, [camera, control, seconds]);
   useLayoutEffect(() => control.close, [control]);
 
   return {
     seconds,
     remaining,
     cycle: () => setSeconds(nextTimer),
-    request: () => control.request(seconds),
+    request: control.request,
     cancel: control.cancel,
     autoCapture: control.autoCapture,
     canSpeak: control.canSpeak,

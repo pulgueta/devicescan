@@ -1,5 +1,6 @@
 import { canTakeAutoPhoto } from "./auto-capture";
 import type { AutoPhotoGate } from "./auto-capture";
+import type { CaptureButtons } from "./ports";
 
 export type TimerSeconds = 0 | 3 | 10;
 
@@ -73,4 +74,28 @@ export function shutter({ gate, now, schedule, takePicture, display, announce }:
       if (!pending) request(0);
     },
   };
+}
+
+/** Keep the keys active during a page job. The shutter ignores the press while the job runs. */
+export function connectCaptureButtons(
+  buttons: CaptureButtons,
+  state: {
+    isFocused: boolean;
+    isForeground: boolean;
+    isReady: boolean;
+    isStarted: boolean;
+    lensOpen: boolean;
+  },
+  request: () => void,
+) {
+  if (
+    state.isFocused &&
+    state.isForeground &&
+    state.isReady &&
+    state.isStarted &&
+    !state.lensOpen
+  ) {
+    return buttons.listen(request);
+  }
+  return undefined;
 }

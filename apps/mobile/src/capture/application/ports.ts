@@ -28,3 +28,8 @@ export type PhotoCamera = {
  * library: the application code does not read it.
  */
 export type FrameOutlineDetector<Frame> = (frame: Frame) => FrameOutline;
+
+/** Use the volume keys for capture. Call the returned function to restore the volume controls. */
+export type CaptureButtons = {
+  listen(press: () => void): () => void;
+};

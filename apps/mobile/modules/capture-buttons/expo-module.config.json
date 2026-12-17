@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["CaptureButtonsModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.capturebuttons.CaptureButtonsModule"]
+  }
+}

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { nextTimer, shutter } from "./shutter";
+import { connectCaptureButtons, nextTimer, shutter } from "./shutter";
 
 function camera() {
   let now = 0;
@@ -158,4 +158,73 @@ test("checks the foreground again at the deadline", () => {
   advance(3000);
   expect(photos).toEqual([]);
   expect(spoken.at(-1)).toEqual([3000, "Timer cancelled."]);
+});
+
+const running = {
+  isFocused: true,
+  isForeground: true,
+  isReady: true,
+  isStarted: true,
+  lensOpen: false,
+};
+
+function volumeKeys() {
+  let press: (() => void) | undefined;
+  return {
+    listen(request: () => void) {
+      press = request;
+      return () => {
+        press = undefined;
+      };
+    },
+    press: () => press?.(),
+    active: () => press !== undefined,
+  };
+}
+
+test("the volume keys control only the running camera until the screen closes", () => {
+  const buttons = volumeKeys();
+  for (const change of [
+    { isFocused: false },
+    { isForeground: false },
+    { isReady: false },
+    { isStarted: false },
+    { lensOpen: true },
+  ]) {
+    connectCaptureButtons(buttons, { ...running, ...change }, () => {});
+    expect(buttons.active()).toBe(false);
+  }
+  const close = connectCaptureButtons(buttons, running, () => {});
+  expect(buttons.active()).toBe(true);
+  close?.();
+  expect(buttons.active()).toBe(false);
+});
+
+test("a volume key uses the current timer and a second press cancels it", () => {
+  const { control, photos, advance, shown } = camera();
+  const buttons = volumeKeys();
+  let seconds: 0 | 3 | 10 = 0;
+  connectCaptureButtons(buttons, running, () => control.request(seconds));
+  buttons.press();
+  seconds = 10;
+  buttons.press();
+  expect(shown).toEqual([10]);
+  buttons.press();
+  advance(10000);
+  expect(shown).toEqual([10, 0]);
+  expect(photos).toEqual([0]);
+});
+
+test("a volume key does not take a photo or start a timer during a page job", () => {
+  const { gate, control, photos, shown } = camera();
+  const buttons = volumeKeys();
+  gate.isBusy = true;
+  for (const seconds of [0, 3] as const) {
+    const close = connectCaptureButtons(buttons, running, () => control.request(seconds));
+    expect(buttons.active()).toBe(true);
+    buttons.press();
+    close?.();
+  }
+  expect(photos).toEqual([]);
+  expect(shown).toEqual([]);
 });

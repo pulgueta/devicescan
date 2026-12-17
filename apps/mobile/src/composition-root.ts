@@ -553,6 +553,7 @@ export function useScanOutline(options: {
   return useLiveOutline({ detect: nitroFrameOutlineDetector(), ...options });
 }
 
+export { systemCaptureButtons as captureButtons } from "@/capture/infrastructure/capture-buttons";
 export { DocumentCameraView, useCameraAccess } from "@/capture/infrastructure/document-camera";
 
 /**
