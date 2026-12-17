@@ -220,6 +220,35 @@ describe("addPageToBatch", () => {
     });
   }
 
+  test("the first photo after PDF pages starts with Auto and shadow removal off", async () => {
+    const { deps, draft, filters } = await batchOfTwo();
+    for (const item of draft()?.pages ?? []) {
+      item.isPdf = true;
+      item.filter = "original";
+    }
+    await addPageToBatch(deps, "photo-2.jpg", "import");
+    expect(filters.at(-1)).toEqual(["auto", 1, false]);
+  });
+
+  test("a new photo and a retake use the first photo settings when a PDF page is first", async () => {
+    const { deps, draft, filters, work } = await batchOfTwo();
+    work.set("photo-3.jpg", bytesOf("photo"));
+    const [first, second] = draft()?.pages ?? [];
+    if (!first || !second) throw new Error("The draft needs two pages.");
+    first.isPdf = true;
+    first.filter = "original";
+    second.filter = "colour";
+    second.filterIntensity = 0.6;
+    second.removeShadows = true;
+    await addPageToBatch(deps, "photo-2.jpg", "camera");
+    await retakeBatchPage(deps, "photo-3.jpg", "import", first.id);
+    expect(filters.slice(-2)).toEqual([
+      ["colour", 0.6, false],
+      ["colour", 0.6, false],
+    ]);
+    expect(draft()?.pages[0]?.isPdf).toBeUndefined();
+  });
+
   test("removes the new photo when the draft read fails", async () => {
     const { deps, work, filters } = fakes();
     deps.drafts.findDraft = async () => {

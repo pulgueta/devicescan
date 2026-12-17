@@ -63,6 +63,7 @@ export async function filterPages<P extends Page>(
     throw new Error(`The document has no page ${shadow.pageId}.`);
   }
   for (const page of pages) {
+    if (page.isPdf) continue;
     const removeShadows = page.id === shadow.pageId ? shadow.removeShadows : page.removeShadows;
     if (
       page.filter === filter &&

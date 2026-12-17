@@ -25,6 +25,8 @@ export type CropQuad = {
  */
 export type Page = {
   id: string;
+  /** Only a page from a PDF has this mark. A photo can also use Original. */
+  isPdf?: true;
   /** The name of the encrypted file of the processed page. */
   imageFile: string;
   /** The name of the encrypted file of the original photo. `null` after the user deletes originals. */
@@ -48,7 +50,15 @@ export type Page = {
   height: number;
 };
 
-/** New pages use Auto at full intensity with shadow removal on (F29). */
+/** Use these settings for a PDF page, also after a crop or a turn. */
+export const PDF_PAGE_SETTINGS = {
+  isPdf: true,
+  filter: "original",
+  filterIntensity: 1,
+  removeShadows: false,
+} as const satisfies Pick<Page, "isPdf" | "filter" | "filterIntensity" | "removeShadows">;
+
+/** New photos use Auto at full intensity with shadow removal off (Q35). */
 export const NEW_PAGE_SETTINGS = {
   filter: "auto",
   filterIntensity: 1,

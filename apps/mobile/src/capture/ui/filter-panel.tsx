@@ -21,6 +21,7 @@ import {
 } from "../application/filter-panel";
 import type { FilterSettings } from "../application/filter-panel";
 import { ROW_BUTTON } from "./crop-screen";
+import type { Panel } from "./use-filter-preview";
 
 export const FILTER_NOT_OPENED = {
   title: "The filters did not open",
@@ -36,20 +37,29 @@ export const FILTER_FAILED = {
 };
 
 export function FilterPanel({
-  settings,
-  picture,
+  panel,
   isApplying,
   onChange,
   onCancel,
   onApply,
 }: {
-  settings: FilterSettings;
-  picture: { autoChoice: string | undefined; ms: number } | null;
+  panel: Panel;
   isApplying: boolean;
   onChange: (settings: FilterSettings) => void;
   onCancel: () => void;
   onApply: () => void;
 }) {
+  if (panel.settings === null) {
+    return (
+      <View className="gap-3 px-4">
+        <Typography className="text-on-camera">{panel.message}</Typography>
+        <Button variant="ghost" className="bg-camera-control" onPress={onCancel}>
+          <Button.Label className="text-on-camera">Close</Button.Label>
+        </Button>
+      </View>
+    );
+  }
+  const { settings, picture } = panel;
   const { filter, intensity, removeShadows } = settings;
   const shadow = shadowSwitch(filter);
   const label = sliderLabel(filter);

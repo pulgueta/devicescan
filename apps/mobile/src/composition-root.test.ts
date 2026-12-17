@@ -894,6 +894,42 @@ describe("the review actions with the encrypted database (T8b)", () => {
 const workPaths = () => [...disk.keys()].filter((path) => path.startsWith("cache/work/"));
 const failure = (job: Promise<unknown>) => job.then(() => "no error", String);
 
+test("a batch filter skips the PDF page and changes the camera pages", async () => {
+  const { documentId, pageIds } = await batchOf(3);
+  const [first = "", pdf = ""] = pageIds;
+  try {
+    const store = sqliteDocumentRepository(db);
+    const item = (await store.findDraft())?.pages[1];
+    if (!item) throw new Error("The second page is missing.");
+    const { quality: _quality, noOutlineFound: _outline, ...page } = item;
+    await store.replaceDraftPage(
+      documentId,
+      { ...page, isPdf: true, filter: "original" },
+      "import",
+    );
+    const start = nativeFilters.length;
+    await filterBatch(documentId, "colour", 0.4, { pageId: first, removeShadows: true });
+    expect(nativeFilters.slice(start)).toEqual([
+      ["colour", 0.4, true],
+      ["colour", 0.4, false],
+    ]);
+    expect((await getBatch())?.pages[1]).toMatchObject({
+      id: pdf,
+      imageFile: page.imageFile,
+      filter: "original",
+      filterIntensity: 1,
+    });
+    expect(await openFilterPreview(documentId, pdf)).toEqual({
+      message: "PDF pages keep their look.",
+      settings: null,
+      picture: null,
+    });
+    expect(workPaths()).toEqual([]);
+  } finally {
+    await discardCurrentBatch(documentId);
+  }
+});
+
 test("Keep page applies only to this photo, also after a filter and a crop", async () => {
   const { documentId, pageIds } = await batchOf(2);
   const [first = ""] = pageIds;
@@ -936,6 +972,7 @@ test("queues saved edits after Save, crops one page and filters all pages withou
     filterDocument(documentId, "greyscale", 0.7, { pageId: second, removeShadows: true }),
     openDocumentFilterPreview(documentId, second),
   ]);
+  if ("message" in handle) throw new Error(handle.message);
   await closeFilterPreview(handle);
   expect(nativeFilters.slice(-3)).toEqual([
     ["auto", 1, false],
@@ -964,6 +1001,7 @@ describe("the filter preview and the batch filter", () => {
       await filterBatch(documentId, "auto", 1, { pageId: second, removeShadows: true });
       expect(nativeFilters.slice(start)).toEqual([["auto", 1, true]]);
       const handle = await openFilterPreview(documentId, second);
+      if ("message" in handle) throw new Error(handle.message);
       await closeFilterPreview(handle);
       expect(handle.removeShadows).toBe(true);
       await rotatePage(documentId, second);
@@ -994,6 +1032,7 @@ describe("the filter preview and the batch filter", () => {
         filterPage(documentId, pageId, "colour", 0.2),
         openFilterPreview(documentId, pageId),
       ]);
+      if ("message" in handle) throw new Error(handle.message);
       expect(handle).toMatchObject({ documentId, pageId, filter: "colour", filterIntensity: 0.2 });
       expect(previewEdges.at(-1)).toBe(1280);
       expect(nativeInputs.at(-1)).toEqual(bytesOf("photo"));
@@ -1047,6 +1086,7 @@ describe("the filter preview and the batch filter", () => {
       expect(workPaths()).toEqual([]);
       previewFailure = "filter";
       const handle = await openFilterPreview(documentId, pageId);
+      if ("message" in handle) throw new Error(handle.message);
       const start = previewOutputs.length;
       expect(await failure(renderFilterPreview(handle, "auto", NaN, true))).toContain("intensity");
       expect(previewOutputs).toHaveLength(start);

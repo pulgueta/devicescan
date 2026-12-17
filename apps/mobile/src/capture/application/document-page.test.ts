@@ -137,6 +137,31 @@ function fakes(pages = [page]) {
   return { deps, plain, pages, files, reads, corners, filters };
 }
 
+test("a document filter changes the photo but does not read or change the PDF page", async () => {
+  const pdf: Page = { ...page, id: "pdf", isPdf: true, originalFile: null, filter: "original" };
+  const { deps, pages, filters } = fakes([pdf, page]);
+  await filterDocument(deps, "doc", "greyscale", 0.7, shadow);
+  expect(filters).toEqual([["greyscale", 0.7]]);
+  expect(pages[0]).toEqual(pdf);
+});
+
+test("the PDF filter panel has a message but no settings or preview", async () => {
+  const { deps, reads } = fakes([{ ...page, isPdf: true }]);
+  expect(await openDocumentFilterPreview(deps, "doc", "p1")).toEqual({
+    message: "PDF pages keep their look.",
+    settings: null,
+    picture: null,
+  });
+  expect(reads).toEqual([]);
+});
+
+test("a new crop of a saved PDF page uses Original at full intensity", async () => {
+  const { deps, pages, filters } = fakes([{ ...page, isPdf: true, removeShadows: true }]);
+  await cropDocumentPage(deps, "doc", "p1", crop, size);
+  expect(filters).toEqual([["original", 1]]);
+  expect(pages[0]).toMatchObject({ isPdf: true, cropQuad: crop, removeShadows: false });
+});
+
 test("refuses a draft page, a missing page and a page with no original photo", async () => {
   const { deps, reads } = fakes([{ ...page, originalFile: null }]);
   expect(await failure(openDocumentCrop(deps, "draft", "p1"))).toContain(
@@ -186,6 +211,7 @@ test("refuses a bad crop before file work and removes new files if the write fai
 test("uses the turned crop for the preview and keeps only its base until close", async () => {
   const { deps, reads, plain, corners } = fakes();
   const handle = await openDocumentFilterPreview(deps, "doc", "p1");
+  if ("message" in handle) throw new Error(handle.message);
   expect(handle).toMatchObject({
     documentId: "doc",
     pageId: "p1",

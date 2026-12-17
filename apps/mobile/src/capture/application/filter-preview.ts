@@ -18,6 +18,8 @@ export type FilterPreview = {
   removeShadows: boolean;
 };
 
+export type PdfFilterPanel = { message: string; settings: null; picture: null };
+
 export type PreviewDeps = Pick<RenderPageDeps, "pageFiles" | "workFiles" | "newId"> & {
   pipeline: Pick<ImagePipeline, "preparePreview">;
 };
@@ -27,7 +29,7 @@ export async function openFilterPreview(
   deps: PreviewDeps & Pick<RenderPageDeps, "drafts">,
   documentId: string,
   pageId: string,
-): Promise<FilterPreview> {
+): Promise<FilterPreview | PdfFilterPanel> {
   const page = await pageWithOriginal(deps.drafts, documentId, pageId);
   return prepareFilterPreview(deps, documentId, page);
 }
@@ -36,7 +38,8 @@ export async function prepareFilterPreview(
   deps: PreviewDeps,
   documentId: string,
   page: PageWithOriginal,
-): Promise<FilterPreview> {
+): Promise<FilterPreview | PdfFilterPanel> {
+  if (page.isPdf) return { message: "PDF pages keep their look.", settings: null, picture: null };
   const { pageFiles, workFiles, pipeline, newId } = deps;
   const job = newId();
   const original = `${job}-original`;

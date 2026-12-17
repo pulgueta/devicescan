@@ -92,7 +92,7 @@ export function DocumentFilterScreen({
             resizeMode="contain"
             className="flex-1"
           />
-        ) : !failure ? (
+        ) : !failure && panel?.settings !== null ? (
           <Spinner />
         ) : null}
       </View>
@@ -109,8 +109,7 @@ export function DocumentFilterScreen({
       </View>
       {panel ? (
         <FilterPanel
-          settings={panel.settings}
-          picture={panel.picture}
+          panel={panel}
           isApplying={isApplying}
           onChange={change}
           onCancel={() => router.back()}

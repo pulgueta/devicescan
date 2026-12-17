@@ -615,8 +615,7 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
 
       {panel ? (
         <FilterPanel
-          settings={panel.settings}
-          picture={panel.picture}
+          panel={panel}
           isApplying={isBusy}
           onChange={preview.change}
           onCancel={preview.cancel}

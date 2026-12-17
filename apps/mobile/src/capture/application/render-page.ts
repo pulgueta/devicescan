@@ -1,6 +1,7 @@
 import type { ImagePipeline, PipelineRun, WorkFiles } from "@/imaging/application/ports";
 import { newPageFileNames } from "@/library/application/page-file-names";
 import type { DraftPage, DraftPageFiles, DraftStore, PageFiles } from "@/library/application/ports";
+import { PDF_PAGE_SETTINGS } from "@/library/domain/page";
 import type { Page } from "@/library/domain/page";
 
 import { rotatedQuad } from "../domain/page-rotation";
@@ -52,6 +53,7 @@ export function renderBatchPage(
   change: "crop" | "filter" | "rotate",
 ) {
   return renderPage(deps, page, (next, run) => {
+    if (page.isPdf) return deps.drafts.replaceDraftPage(documentId, next, source);
     // Only a new crop changes the area of the photo. Keep the decision for the same photo.
     const result =
       change === "crop" && quality !== "kept" ? photoQuality(run) : quality ? { quality } : {};
@@ -66,9 +68,10 @@ export function renderBatchPage(
  */
 export async function renderPage(
   deps: RenderDeps,
-  page: PageWithOriginal,
+  input: PageWithOriginal,
   write: (next: Page, run: PipelineRun) => Promise<DraftPageFiles>,
 ): Promise<void> {
+  const page = input.isPdf ? { ...input, ...PDF_PAGE_SETTINGS } : input;
   const { pipeline, workFiles, pageFiles, newId } = deps;
   const job = newId();
   const originalWork = `${job}-original`;

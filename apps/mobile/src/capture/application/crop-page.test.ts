@@ -279,6 +279,15 @@ describe("applyHasWork", () => {
 });
 
 describe("cropBatchPage", () => {
+  test("does not set a quality warning on a PDF page after a crop", async () => {
+    const { deps, draft } = fakes([page("p1", { isPdf: true })]);
+    const process = deps.pipeline.process;
+    deps.pipeline.process = async (...args) => ({ ...(await process(...args)), glare: true });
+    await cropBatchPage(deps, "draft", "p1", newCrop, source);
+    expect(draft()?.pages[0]?.quality).toBeUndefined();
+    expect(draft()?.pages[0]?.cropQuad).toEqual(newCrop);
+  });
+
   for (const [before, glare, after] of [
     ["blur", true, "glare"],
     ["both", false, undefined],

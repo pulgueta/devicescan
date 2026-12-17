@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 
-import { migrate } from "@/shared/infrastructure/migrations";
+import { MIGRATIONS, migrate } from "@/shared/infrastructure/migrations";
 import { inTransaction } from "@/shared/infrastructure/sql-transaction";
 import { bunSqlDatabase } from "@/shared/test-support/bun-sql-database";
 
@@ -81,6 +81,23 @@ beforeEach(async () => {
 const failure = (promise: Promise<unknown>) => promise.then(() => null).catch(String);
 
 describe("SQLite document repository", () => {
+  test("keeps a version 1 page without a PDF mark and stores the mark on a new page", async () => {
+    const old = bunSqlDatabase();
+    await migrate(old, MIGRATIONS.slice(0, 1));
+    await old.execAsync("INSERT INTO documents VALUES ('old', 'Scan', 'other', 0, NULL)");
+    await old.runAsync(
+      "INSERT INTO pages VALUES ('p1', 'old', 0, 'image', 'photo', 'auto', 1, 0, ?, 0, 100, 100)",
+      [JSON.stringify(page("p1").cropQuad)],
+    );
+    await migrate(old);
+    const store = sqliteDocumentRepository(old);
+    const legacy = await store.pagesOf("old");
+    expect(legacy.map((item) => [item.id, item.isPdf])).toEqual([["p1", undefined]]);
+    const pdf = page("pdf", { isPdf: true, filter: "original", removeShadows: false });
+    await store.create(bill, [pdf], [captured("bill", 1)]);
+    expect(await store.pagesOf("bill")).toEqual([pdf]);
+  });
+
   test("saves a document with its pages and reads them in order", async () => {
     const pages = [
       page("p2", { originalFile: null, filter: "whiteboard", filterIntensity: 0.4 }),
@@ -469,6 +486,26 @@ describe("SQLite draft store", () => {
     expect(await log.eventsFor("draft")).toEqual([]);
     expect((await documents.list()).map((document) => document.id)).toEqual(["bill"]);
     expect(await documents.findById("draft")).toBeNull();
+  });
+
+  test("keeps PDF pages separate from photos after a draft edit and Save", async () => {
+    const pdf = page("pdf", { isPdf: true, filter: "original", removeShadows: false });
+    const next = { ...pdf, id: "next" };
+    await documents.createDraft(scan, pdf, "import");
+    await documents.addDraftPage("draft", page("photo"), "import");
+    await documents.addDraftPage("draft", page("camera"), "camera");
+    await documents.addDraftPage("draft", next, "import");
+    const store = sqliteDocumentRepository(db);
+    expect((await store.findDraft())?.pages).toEqual([
+      { ...pdf, source: "import" },
+      { ...page("photo"), source: "import" },
+      { ...page("camera"), source: "camera" },
+      { ...next, source: "import" },
+    ]);
+    const turned = { ...pdf, rotation: 90 } as const;
+    await store.replaceDraftPage("draft", turned, "import");
+    await store.saveDraft("draft", () => saveEvents("draft", 4));
+    expect(await store.pagesOf("draft")).toEqual([turned, page("photo"), page("camera"), next]);
   });
 
   test("keeps the quality of each draft page outside the crop until Save", async () => {

@@ -7,6 +7,7 @@ import type {
   DocumentStore,
   Draft,
   DraftPage,
+  DraftPageData,
   DraftPageFiles,
   DraftStore,
   EventRecorder,
@@ -31,6 +32,7 @@ type DocumentRow = {
 };
 
 type PageRow = {
+  source: string | null;
   id: string;
   image_file: string;
   original_file: string | null;
@@ -43,7 +45,7 @@ type PageRow = {
   height: number;
 };
 
-type DraftPageRow = PageRow & { source: string | null; quality: string | null };
+type DraftPageRow = PageRow & { quality: string | null };
 
 type EventRow = {
   document_id: string;
@@ -61,7 +63,7 @@ const SELECT_DOCUMENTS = `
   FROM documents WHERE is_draft = 0`;
 
 const PAGE_COLUMNS = `id, image_file, original_file, filter, filter_intensity, remove_shadows,
-  crop_quad, rotation, width, height`;
+  crop_quad, rotation, width, height, source`;
 
 // The tables have no CHECK constraint for these names. Thus the read checks each value.
 const DOC_TYPES: Record<DocType, true> = { receipt: true, letter: true, id: true, other: true };
@@ -154,6 +156,7 @@ function toPage(row: PageRow): Page {
   if (!isNameIn(FILTERS, row.filter)) throw invalid("pages.filter", row.filter);
   return {
     id: row.id,
+    ...(row.source === "pdf" ? { isPdf: true } : {}),
     imageFile: row.image_file,
     originalFile: row.original_file,
     filter: row.filter,
@@ -180,6 +183,10 @@ function pageValues(page: Page) {
     page.width,
     page.height,
   ];
+}
+
+function draftPageValues(page: DraftPageData, source: CaptureSource) {
+  return [...pageValues(page), page.isPdf ? "pdf" : source, page.quality ?? null];
 }
 
 /** The data of an event without the fields that have their own column. */
@@ -264,7 +271,7 @@ async function readDraft(tx: SqlStatements, documentId?: string): Promise<Draft 
   );
   if (draft === null || (documentId !== undefined && draft.id !== documentId)) return null;
   const pages = await tx.getAllAsync<DraftPageRow>(
-    `SELECT ${PAGE_COLUMNS}, source, quality FROM pages WHERE document_id = ? ORDER BY position`,
+    `SELECT ${PAGE_COLUMNS}, quality FROM pages WHERE document_id = ? ORDER BY position`,
     [draft.id],
   );
   return {
@@ -272,13 +279,15 @@ async function readDraft(tx: SqlStatements, documentId?: string): Promise<Draft 
     createdAt: new Date(draft.created_at),
     pages: pages.map((row) => {
       // A page with no source is from the camera, as an event with no source.
-      if (row.source !== null && !isCaptureSource(row.source)) {
+      // A PDF is an import on the routing slip.
+      const source = row.source === "pdf" ? "import" : (row.source ?? "camera");
+      if (!isCaptureSource(source)) {
         throw invalid("pages.source", row.source);
       }
       if (row.quality !== null && !isNameIn(QUALITIES, row.quality)) {
         throw invalid("pages.quality", row.quality);
       }
-      const page: DraftPage = Object.assign(toPage(row), { source: row.source ?? "camera" });
+      const page: DraftPage = Object.assign(toPage(row), { source });
       if (row.quality !== null) page.quality = row.quality;
       return page;
     }),
@@ -383,13 +392,14 @@ export function sqliteDocumentRepository(
         if (pages.length > 0) {
           await tx.runAsync(
             `INSERT INTO pages (id, document_id, position, image_file, original_file, filter,
-              filter_intensity, remove_shadows, crop_quad, rotation, width, height)
-            VALUES ${pages.map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").join(", ")}`,
+              filter_intensity, remove_shadows, crop_quad, rotation, width, height, source)
+            VALUES ${pages.map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").join(", ")}`,
             pages.flatMap((page, position) => [
               page.id,
               document.id,
               position,
               ...pageValues(page),
+              page.isPdf ? "pdf" : null,
             ]),
           );
         }
@@ -440,7 +450,7 @@ export function sqliteDocumentRepository(
           `INSERT INTO pages (id, document_id, position, image_file, original_file, filter,
             filter_intensity, remove_shadows, crop_quad, rotation, width, height, source, quality)
           VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [page.id, document.id, ...pageValues(page), source, page.quality ?? null],
+          [page.id, document.id, ...draftPageValues(page, source)],
         );
       }),
 
@@ -452,7 +462,7 @@ export function sqliteDocumentRepository(
             filter_intensity, remove_shadows, crop_quad, rotation, width, height, source, quality)
           VALUES (?, ?, (SELECT coalesce(max(position), -1) + 1 FROM pages WHERE document_id = ?),
             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [page.id, documentId, documentId, ...pageValues(page), source, page.quality ?? null],
+          [page.id, documentId, documentId, ...draftPageValues(page, source)],
         );
       }),
 
@@ -496,7 +506,7 @@ export function sqliteDocumentRepository(
         replaced.push(files);
         await tx.runAsync(
           `${UPDATE_PAGE}, source = ?, quality = ? WHERE id = ? AND document_id = ?`,
-          [...pageValues(page), source, page.quality ?? null, page.id, documentId],
+          [...draftPageValues(page, source), page.id, documentId],
         );
       });
       const [files] = replaced;

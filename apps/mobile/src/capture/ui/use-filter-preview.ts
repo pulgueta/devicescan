@@ -6,10 +6,10 @@ import { closeFilterPreview, jpegDataUri, renderFilterPreview } from "@/composit
 import type { PageShadow } from "../application/filter-page";
 import { previewQueue } from "../application/filter-panel";
 import type { FilterSettings } from "../application/filter-panel";
-import type { FilterPreview } from "../application/filter-preview";
+import type { FilterPreview, PdfFilterPanel } from "../application/filter-preview";
 
 type Picture = { uri: string; autoChoice: string | undefined; ms: number };
-type Panel = { settings: FilterSettings; picture: Picture | null };
+export type Panel = PdfFilterPanel | { settings: FilterSettings; picture: Picture | null };
 type Session = {
   handle: FilterPreview;
   settings: FilterSettings;
@@ -27,7 +27,7 @@ async function removeBase(handle: FilterPreview) {
 }
 
 export function useFilterPreview(
-  openPreview: (documentId: string, pageId: string) => Promise<FilterPreview>,
+  openPreview: (documentId: string, pageId: string) => Promise<FilterPreview | PdfFilterPanel>,
   applyFilter: (
     documentId: string,
     filter: FilterSettings["filter"],
@@ -45,10 +45,10 @@ export function useFilterPreview(
 
   const close = useCallback(() => {
     generation.current += 1;
+    setPanel(null);
     if (!session.current) return;
     closing.current = session.current.close();
     session.current = null;
-    setPanel(null);
     clearFailure();
   }, [clearFailure]);
 
@@ -64,6 +64,10 @@ export function useFilterPreview(
       await closing.current;
       if (id !== generation.current) return;
       const handle = await openPreview(documentId, pageId);
+      if ("message" in handle) {
+        if (id === generation.current) setPanel(handle);
+        return;
+      }
       // The screen can lose focus before the base is ready.
       if (id !== generation.current) {
         await removeBase(handle);
@@ -83,7 +87,7 @@ export function useFilterPreview(
             autoChoice: session.current?.settings.filter === "auto" ? autoChoice : undefined,
             ms,
           };
-          setPanel((current) => current && { ...current, picture });
+          setPanel((current) => (current?.settings ? { ...current, picture } : current));
         },
         () => {
           if (!session.current?.applying) previewFailed();
@@ -113,7 +117,7 @@ export function useFilterPreview(
     if (!current || current.applying) return;
     current.settings = settings;
     clearFailure();
-    setPanel((before) => before && { ...before, settings });
+    setPanel((before) => (before?.settings ? { ...before, settings } : before));
     current.request(settings);
   };
 

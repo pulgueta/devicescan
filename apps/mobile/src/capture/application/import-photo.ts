@@ -35,6 +35,8 @@ export type ImportResult =
   /** `message` is the text of the error, for the development log. The person does not see it. */
   | { outcome: "failed"; reason: ImportFailure; message: string };
 
+type PhotoSettings = Pick<Page, "filter" | "filterIntensity" | "removeShadows">;
+
 // The long edge of a thumbnail in the Library, in pixels.
 const THUMBNAIL_EDGE = 400;
 
@@ -62,11 +64,7 @@ async function storeNewPage<Result>(
   deps: Pick<ImportPhotoDeps, "pipeline" | "workFiles" | "pageFiles" | "newId">,
   photoName: string,
   pageId: string,
-  {
-    filter,
-    filterIntensity,
-    removeShadows,
-  }: Pick<Page, "filter" | "filterIntensity" | "removeShadows">,
+  { filter, filterIntensity, removeShadows }: PhotoSettings,
   store: (page: DraftPageData) => Promise<Result>,
 ): Promise<Result> {
   const { pipeline, workFiles, pageFiles, newId } = deps;
@@ -132,6 +130,12 @@ async function batchAfterChange(deps: Pick<ImportPhotoDeps, "drafts">): Promise<
   return batch;
 }
 
+/** PDF pages do not set the filter for new photos. */
+function newPhotoSettings(draft: Draft | null) {
+  const { filter, filterIntensity } = draft?.pages.find((page) => !page.isPdf) ?? NEW_PAGE_SETTINGS;
+  return { filter, filterIntensity, removeShadows: NEW_PAGE_SETTINGS.removeShadows };
+}
+
 /**
  * Adds one page to the open batch from a photo in the work folder (from the camera or from an
  * import, as `source` tells), in the steps of `storeNewPage`, then one database row. The first page
@@ -156,8 +160,7 @@ export async function addPageToBatch(
     await removeEach([photoName], (name) => deps.workFiles.remove(name));
     throw error;
   }
-  const { filter, filterIntensity } = draft?.pages[0] ?? NEW_PAGE_SETTINGS;
-  const settings = { filter, filterIntensity, removeShadows: NEW_PAGE_SETTINGS.removeShadows };
+  const settings = newPhotoSettings(draft);
   await storeNewPage(deps, photoName, newId(), settings, async (page) => {
     if (draft === null) {
       await drafts.createDraft(
@@ -180,7 +183,8 @@ export async function addPageToBatch(
 /**
  * Replaces a page of the open batch with a new photo in the work folder (a retake), in the steps of
  * `storeNewPage`: new page files with new names, then one transaction changes the row. The page
- * keeps its id, place and filter settings. The crop is the new outline. The turn is 0.
+ * keeps its id and place. A photo keeps its settings. A photo that replaces a PDF page uses the
+ * batch settings. The crop is the new outline. The turn is 0.
  * Remove the old files only after the commit. If a step fails, the old page and its files stay.
  * No event is written. Gives the batch after the change.
  */
@@ -191,20 +195,23 @@ export async function retakeBatchPage(
   pageId: string,
 ): Promise<Batch> {
   const { drafts, pageFiles } = deps;
-  let target: { documentId: string; page: Page };
+  let target: {
+    documentId: string;
+    settings: PhotoSettings;
+  };
   try {
     const draft = await drafts.findDraft();
     if (draft === null) throw new Error("No batch is open.");
     const page = draft.pages.find((item) => item.id === pageId);
     if (!page) throw new Error(`The page ${pageId} is not in the open batch.`);
-    target = { documentId: draft.id, page };
+    target = { documentId: draft.id, settings: page.isPdf ? newPhotoSettings(draft) : page };
   } catch (error) {
     // The photo is already in the work folder. The job did not start.
     await removeEach([photoName], (name) => deps.workFiles.remove(name));
     throw error;
   }
 
-  const change = await storeNewPage(deps, photoName, pageId, target.page, async (page) => ({
+  const change = await storeNewPage(deps, photoName, pageId, target.settings, async (page) => ({
     old: await drafts.replaceDraftPage(target.documentId, page, source),
     page,
   }));

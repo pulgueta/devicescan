@@ -39,7 +39,7 @@ function page(id: string, overrides: Partial<Page> = {}): Page {
 /** Fakes of the ports, with a draft of the pages p1 and p2. `calls` has each step in its order. */
 function fakes(pages: Page[] = [page("p1"), page("p2")]) {
   const calls: string[] = [];
-  const filters: [string, number][] = [];
+  const filters: [string, number, boolean][] = [];
   const work = new Map<string, Uint8Array>();
   const stored = new Map<string, Uint8Array>(
     pages.flatMap((item) => [
@@ -61,8 +61,8 @@ function fakes(pages: Page[] = [page("p1"), page("p2")]) {
 
   const deps: RotatePageDeps = {
     pipeline: {
-      process: async (input, quad, output, filter, intensity) => {
-        filters.push([filter, intensity]);
+      process: async (input, quad, output, filter, intensity, removeShadows) => {
+        filters.push([filter, intensity, removeShadows]);
         calls.push(`process ${nameOf(input)} ${JSON.stringify(quad)} ${nameOf(output)}`);
         fail("process");
         work.set(nameOf(output), bytesOf("turned page"));
@@ -147,6 +147,15 @@ function fakes(pages: Page[] = [page("p1"), page("p2")]) {
 }
 
 describe("rotateBatchPage", () => {
+  test("turns a PDF page with no filter or shadow removal", async () => {
+    const { deps, draft, filters } = fakes([
+      page("p1", { isPdf: true, filterIntensity: 0.3, removeShadows: true }),
+    ]);
+    await rotateBatchPage(deps, "draft", "p1");
+    expect(filters).toEqual([["original", 1, false]]);
+    expect(draft()?.pages[0]).toMatchObject({ isPdf: true, rotation: 90 });
+  });
+
   test("gives the pipeline the stored filter and intensity", async () => {
     const { deps, filters } = fakes([
       page("p1", { filter: "black-and-white", filterIntensity: 0.3 }),
@@ -154,7 +163,7 @@ describe("rotateBatchPage", () => {
 
     await rotateBatchPage(deps, "draft", "p1");
 
-    expect(filters).toEqual([["black-and-white", 0.3]]);
+    expect(filters).toEqual([["black-and-white", 0.3, false]]);
   });
 
   test("makes the page again from the original photo with the corners turned, stores the new files, changes the row, then removes the old files", async () => {
