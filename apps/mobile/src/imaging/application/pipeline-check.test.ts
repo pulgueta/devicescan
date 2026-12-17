@@ -235,12 +235,12 @@ describe("runPipelineCheck", () => {
       "remove pipeline-check-crop-display.jpg",
       `write ${input} 1`,
       // The path of the import: one call that finds the outline and makes the page.
-      ...Array.from({ length: 5 }, () => `process ${input} ${output} null colour 1 true`),
+      ...Array.from({ length: 5 }, () => `process ${input} ${output} null colour 1 false`),
       ...Array.from({ length: 5 }, () => `resize ${input} ${thumbnail} 400`),
       ...Array.from({ length: 5 }, () => `crop ${input} ${display} 2048`),
       `write ${input} 6`,
       // The corners that the last run used, so that the two pages can have the same size.
-      `process ${input} ${turnedOutput} ${JSON.stringify(CORNERS)} colour 1 true`,
+      `process ${input} ${turnedOutput} ${JSON.stringify(CORNERS)} colour 1 false`,
       `crop ${input} ${display} 2048`,
       "remove pipeline-check-input.jpg",
       "remove pipeline-check-crop-display.jpg",
@@ -292,7 +292,7 @@ describe("runPipelineCheck", () => {
       bottomLeft: { x: 0, y: 3024 },
     };
     expect(calls).toContain(
-      `process /cache/pipeline-check-input.jpg /cache/pipeline-check-turned-output.jpg ${JSON.stringify(fullPhoto)} colour 1 true`,
+      `process /cache/pipeline-check-input.jpg /cache/pipeline-check-turned-output.jpg ${JSON.stringify(fullPhoto)} colour 1 false`,
     );
   });
 

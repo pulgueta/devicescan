@@ -211,10 +211,10 @@ describe("addPageToBatch", () => {
       if (!first) throw new Error("The first page is missing.");
       first.filter = "black-and-white";
       first.filterIntensity = 0.3;
-      first.removeShadows = false;
+      first.removeShadows = true;
       const batch = await addPageToBatch(deps, "photo-2.jpg", source);
-      expect(filters.at(-1)).toEqual(["black-and-white", 0.3, true]);
-      expect(draft()?.pages[2]?.removeShadows).toBe(true);
+      expect(filters.at(-1)).toEqual(["black-and-white", 0.3, false]);
+      expect(draft()?.pages[2]?.removeShadows).toBe(false);
       expect(batch.pages[2]).toMatchObject({ filter: "black-and-white", filterIntensity: 0.3 });
     });
   }
@@ -234,7 +234,7 @@ describe("addPageToBatch", () => {
 
     await addPageToBatch(deps, "photo-0.jpg", "import");
 
-    expect(filters).toEqual([["auto", 1, true]]);
+    expect(filters).toEqual([["auto", 1, false]]);
     // id1 is the page, id2 the work files, id3 and id4 the page files, id5 the draft. The photo is
     // decoded one time: the call with no corners finds the outline and makes the page.
     expect(calls).toEqual([
@@ -275,7 +275,7 @@ describe("addPageToBatch", () => {
           originalFile: "original-id4",
           filter: "auto",
           filterIntensity: 1,
-          removeShadows: true,
+          removeShadows: false,
           cropQuad: outline,
           rotation: 0,
           width: 2480,

@@ -52,6 +52,6 @@ export type Page = {
 export const NEW_PAGE_SETTINGS = {
   filter: "auto",
   filterIntensity: 1,
-  removeShadows: true,
+  removeShadows: false,
   rotation: 0,
 } as const satisfies Pick<Page, "filter" | "filterIntensity" | "removeShadows" | "rotation">;

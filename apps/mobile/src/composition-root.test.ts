@@ -1,6 +1,6 @@
 import { describe, expect, mock, setSystemTime, test } from "bun:test";
 
-import { formatDayMonth, formatScanTitle } from "./library/application/format";
+import { formatDayMonth, formatScanTitle, formatTime } from "./library/application/format";
 import {
   sqliteDocumentEventLog,
   sqliteDocumentRepository,
@@ -517,9 +517,9 @@ describe("the app with the encrypted database", () => {
     if (result.outcome !== "added") throw new Error(`The capture failed: ${result.outcome}.`);
     await saveCurrentBatch(result.batch.documentId);
 
-    expect(nativeFilters.at(-1)).toEqual(["auto", 1, true]);
+    expect(nativeFilters.at(-1)).toEqual(["auto", 1, false]);
     const detail = await getDocument(result.batch.documentId);
-    expect(detail?.steps[1]?.detail).toBe("Shadows removed");
+    expect(detail?.steps[1]?.detail).toBe(formatTime(now, localOffset));
     expect(detail?.steps.map((step) => step.title)).toEqual([
       "Captured",
       "Cleaned on this phone",
@@ -813,9 +813,9 @@ describe("the review actions with the encrypted database (T8b)", () => {
         bottomLeft: crop.topLeft,
       });
       expect(nativeFilters.slice(-10).map(([, , shadows]) => shadows)).toEqual(
-        Array(10).fill(true),
+        Array(10).fill(false),
       );
-      expect(nativeFilters.at(-1)).toEqual(["faded-text", 0.2, true]);
+      expect(nativeFilters.at(-1)).toEqual(["faded-text", 0.2, false]);
       expect((await getBatch())?.pages[0]).toMatchObject({
         filter: "faded-text",
         filterIntensity: 0.2,
@@ -888,16 +888,16 @@ test("queues saved edits after Save, crops one page and filters all pages withou
   const crop = { ...start.quad, topLeft: { x: 100, y: 100 } };
   const [, , handle] = await Promise.all([
     cropDocumentPage(documentId, second, crop, start.source),
-    filterDocument(documentId, "greyscale", 0.7, { pageId: second, removeShadows: false }),
+    filterDocument(documentId, "greyscale", 0.7, { pageId: second, removeShadows: true }),
     openDocumentFilterPreview(documentId, second),
   ]);
   await closeFilterPreview(handle);
   expect(nativeFilters.slice(-3)).toEqual([
-    ["auto", 1, true],
-    ["greyscale", 0.7, true],
+    ["auto", 1, false],
     ["greyscale", 0.7, false],
+    ["greyscale", 0.7, true],
   ]);
-  expect(handle).toMatchObject({ filter: "greyscale", filterIntensity: 0.7, removeShadows: false });
+  expect(handle).toMatchObject({ filter: "greyscale", filterIntensity: 0.7, removeShadows: true });
   expect(nativeCorners.at(-1)).toEqual(crop);
   const after = await getDocument(documentId);
   expect(after?.pages).toMatchObject([
@@ -916,21 +916,21 @@ describe("the filter preview and the batch filter", () => {
     const [first = "", second = ""] = pageIds;
     try {
       const start = nativeFilters.length;
-      await filterBatch(documentId, "auto", 1, { pageId: second, removeShadows: false });
-      expect(nativeFilters.slice(start)).toEqual([["auto", 1, false]]);
+      await filterBatch(documentId, "auto", 1, { pageId: second, removeShadows: true });
+      expect(nativeFilters.slice(start)).toEqual([["auto", 1, true]]);
       const handle = await openFilterPreview(documentId, second);
       await closeFilterPreview(handle);
-      expect(handle.removeShadows).toBe(false);
+      expect(handle.removeShadows).toBe(true);
       await rotatePage(documentId, second);
-      expect(nativeFilters.at(-1)).toEqual(["auto", 1, false]);
+      expect(nativeFilters.at(-1)).toEqual(["auto", 1, true]);
       await saveCurrentBatch(documentId);
     } finally {
       if (await getBatch()) await discardCurrentBatch(documentId);
     }
     const before = await getDocument(documentId);
     const start = nativeFilters.length;
-    await filterDocument(documentId, "auto", 1, { pageId: first, removeShadows: false });
-    expect(nativeFilters.slice(start)).toEqual([["auto", 1, false]]);
+    await filterDocument(documentId, "auto", 1, { pageId: first, removeShadows: true });
+    expect(nativeFilters.slice(start)).toEqual([["auto", 1, true]]);
     const after = await getDocument(documentId);
     expect(after?.pages[0]?.imageFile).not.toBe(before?.pages[0]?.imageFile);
     expect(after?.pages[1]?.imageFile).toBe(before?.pages[1]?.imageFile);
@@ -978,7 +978,7 @@ describe("the filter preview and the batch filter", () => {
         ["auto", 0.4, true],
         ["auto", 0.4, false],
       ]);
-      expect(handle.removeShadows).toBe(true);
+      expect(handle.removeShadows).toBe(false);
       expect(workPaths()).toEqual([]);
       held.release();
       await job;
@@ -1025,13 +1025,13 @@ describe("the filter preview and the batch filter", () => {
       const [, batch] = await Promise.all([
         filterBatch(documentId, "black-and-white", 0.3, {
           pageId: pageIds[0] ?? "",
-          removeShadows: false,
+          removeShadows: true,
         }),
         getBatch(),
       ]);
       expect(nativeFilters.slice(start)).toEqual([
-        ["black-and-white", 0.3, false],
         ["black-and-white", 0.3, true],
+        ["black-and-white", 0.3, false],
       ]);
       expect(batch?.pages.map((p) => [p.id, p.filter, p.filterIntensity])).toEqual(
         pageIds.map((id) => [id, "black-and-white", 0.3]),
