@@ -506,11 +506,13 @@ function ScanLayout({
 
         <View className="flex-1 justify-center gap-4 px-6">
           <CameraMessage state={cameraState} access={access} />
+          {/* The countdown is over the page in the preview, thus a dark scrim: white text on the
+              light `camera-control` is not readable over a white page. */}
           {counting ? (
             <View
               accessibilityElementsHidden
               importantForAccessibility="no-hide-descendants"
-              className="items-center self-center rounded-xl bg-camera-control px-4 py-2"
+              className="items-center self-center rounded-xl bg-camera-scrim px-4 py-2"
             >
               <Typography weight="bold" className="text-6xl text-on-camera">
                 {shutter?.remaining}
