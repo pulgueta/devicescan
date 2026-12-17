@@ -1,8 +1,8 @@
 import type { ImagePipeline, WorkFiles } from "@/imaging/application/ports";
 import type { PageFilter } from "@/library/domain/page";
+import { removeEach } from "@/shared/application/remove-each";
 
 import { rotatedQuad } from "../domain/page-rotation";
-import { removeEach } from "./batch";
 import { checkFilter } from "./filter-page";
 import { pageWithOriginal } from "./render-page";
 import type { PageWithOriginal, RenderPageDeps } from "./render-page";

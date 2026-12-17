@@ -50,3 +50,14 @@ test("A document with no pages has no page controls or edit actions.", () => {
     canFilter: false,
   });
 });
+
+test("Give the reason for each action that needs a deleted original.", () => {
+  const mixed = [...pages, { id: "d", hasOriginal: false }];
+  const hint = "Not available. The original photo of this page is deleted.";
+  expect(pageSelection(mixed, "a")).toMatchObject({ cropHint: undefined, filterHint: hint });
+  expect(pageSelection(mixed, "d")).toMatchObject({ cropHint: hint, filterHint: hint });
+  expect(pageSelection([], undefined)).toMatchObject({
+    cropHint: undefined,
+    filterHint: undefined,
+  });
+});

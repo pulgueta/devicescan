@@ -921,3 +921,50 @@ describe("SQLite store: changes of a page", () => {
     });
   });
 });
+
+test("Only saved pages give original file names. Clear only their original file column.", async () => {
+  const photo = page("one", { rotation: 90, filterIntensity: 0.4 });
+  const pdf = page("two", { isPdf: true, filter: "original", removeShadows: false });
+  const old = page("old", { originalFile: null });
+  await documents.create(bill, [photo, old], [captured("bill", 2)]);
+  await documents.create(letter, [pdf], [captured("letter", 1)]);
+  await documents.createDraft({ ...letter, id: "draft" }, page("three"), "camera");
+  const draft = await documents.findDraft();
+
+  expect((await documents.savedOriginals()).sort()).toEqual(["one.original", "two.original"]);
+  await documents.clearSavedOriginals();
+
+  expect(await documents.savedOriginals()).toEqual([]);
+  expect(await documents.pagesOf("bill")).toEqual([{ ...photo, originalFile: null }, old]);
+  expect(await documents.pagesOf("letter")).toEqual([{ ...pdf, originalFile: null }]);
+  expect(await documents.findDraft()).toEqual(draft);
+  expect(await log.eventsFor("bill")).toEqual([captured("bill", 2)]);
+});
+
+test("Delete a saved document with its pages and events and give its file names in order.", async () => {
+  await documents.create(
+    bill,
+    [page("b"), page("a", { originalFile: null })],
+    [captured("bill", 2), exported("bill", "nas", 1)],
+  );
+  await documents.create(letter, [page("other")], [captured("letter", 1)]);
+
+  expect(await documents.deleteDocument("bill")).toEqual([
+    { imageFile: "b.page", originalFile: "b.original" },
+    { imageFile: "a.page", originalFile: null },
+  ]);
+
+  expect(await documents.findById("bill")).toBeNull();
+  expect(await db.getAllAsync("SELECT id FROM pages WHERE document_id = ?", ["bill"])).toEqual([]);
+  expect(await log.eventsFor("bill")).toEqual([]);
+  expect(await documents.pagesOf("letter")).toEqual([page("other")]);
+  expect(await log.eventsFor("letter")).toEqual([captured("letter", 1)]);
+});
+
+test("Refuse a delete for the open batch or an unknown document.", async () => {
+  await documents.createDraft(bill, page("one"), "camera");
+  const draft = await documents.findDraft();
+  expect(await failure(documents.deleteDocument("bill"))).toContain("not a saved document");
+  expect(await failure(documents.deleteDocument("unknown"))).toContain("not a saved document");
+  expect(await documents.findDraft()).toEqual(draft);
+});

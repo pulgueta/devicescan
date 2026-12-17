@@ -31,6 +31,7 @@ function memoryFolder() {
       if (failWrites) throw new Error("The disk is full.");
       files.set(name, bytes);
     },
+    size: async (name) => files.get(name)?.byteLength ?? 0,
     exists: async (name) => {
       operations.push(`exists ${name}`);
       return files.has(name);
@@ -208,4 +209,12 @@ describe("createPageFiles", () => {
 
     expect(memory.files.has("3f2b8c1e-9d4a-4e7b-8f00-1a2b3c4d5e6f.jpg")).toBe(true);
   });
+});
+
+test("The size includes the encrypted file header. A missing file has size zero.", async () => {
+  const pages = pageFiles(memoryFolder());
+  await pages.write("photo", bytes);
+  expect(await pages.size("photo")).toBe(4);
+  expect(await pages.size("missing")).toBe(0);
+  expect(await failure(pages.size("../photo"))).toContain("not valid");
 });

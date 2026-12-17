@@ -3,9 +3,10 @@ import { newPageFileNames } from "@/library/application/page-file-names";
 import type { DraftPage, DraftPageFiles, DraftStore, PageFiles } from "@/library/application/ports";
 import { PDF_PAGE_SETTINGS } from "@/library/domain/page";
 import type { Page } from "@/library/domain/page";
+import { removeEach } from "@/shared/application/remove-each";
 
 import { rotatedQuad } from "../domain/page-rotation";
-import { filesNotIn, photoQuality, removeEach } from "./batch";
+import { filesNotIn, photoQuality } from "./batch";
 
 export type RenderDeps = {
   pipeline: Pick<ImagePipeline, "process" | "resize" | "preparePreview">;

@@ -17,6 +17,9 @@ export function createThumbnailCache({ pageFiles, toDataUri, capacity }: Deps) {
   const entries = new Map<string, Promise<string>>();
 
   return {
+    remove(name: string) {
+      entries.delete(name);
+    },
     get(name: string): Promise<string> {
       const cached = entries.get(name);
       if (cached !== undefined) {

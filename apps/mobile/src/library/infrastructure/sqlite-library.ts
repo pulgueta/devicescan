@@ -62,6 +62,9 @@ const SELECT_DOCUMENTS = `
       ORDER BY position LIMIT 1) AS first_page_file
   FROM documents WHERE is_draft = 0`;
 
+const SAVED_ORIGINALS = `original_file IS NOT NULL
+  AND document_id IN (SELECT id FROM documents WHERE is_draft = 0)`;
+
 const PAGE_COLUMNS = `id, image_file, original_file, filter, filter_intensity, remove_shadows,
   crop_quad, rotation, width, height, source`;
 
@@ -417,6 +420,39 @@ export function sqliteDocumentRepository(
           ),
         )
       ).map(toPage),
+
+    savedOriginals: async () => {
+      const rows = await inQueue(db, (connection) =>
+        connection.getAllAsync<{ original_file: string }>(
+          `SELECT DISTINCT original_file FROM pages WHERE ${SAVED_ORIGINALS}`,
+          [],
+        ),
+      );
+      return rows.map((row) => row.original_file);
+    },
+
+    clearSavedOriginals: () =>
+      inTransaction(db, async (tx) => {
+        await tx.runAsync(`UPDATE pages SET original_file = NULL WHERE ${SAVED_ORIGINALS}`, []);
+      }),
+
+    deleteDocument: async (documentId) => {
+      let files: DraftPageFiles[] = [];
+      await inTransaction(db, async (tx) => {
+        const saved = await tx.getFirstAsync(
+          "SELECT 1 FROM documents WHERE id = ? AND is_draft = 0",
+          [documentId],
+        );
+        if (saved === null) throw new Error(`${documentId} is not a saved document.`);
+        files = await tx.getAllAsync<DraftPageFiles>(
+          `SELECT image_file AS imageFile, original_file AS originalFile FROM pages
+          WHERE document_id = ? ORDER BY position`,
+          [documentId],
+        );
+        await tx.runAsync("DELETE FROM documents WHERE id = ? AND is_draft = 0", [documentId]);
+      });
+      return files;
+    },
 
     replaceDocumentPage: async (documentId, page) => {
       const replaced: DraftPageFiles[] = [];

@@ -1,6 +1,6 @@
 import { formatPageCount } from "@/library/application/format";
+import { removeEach } from "@/shared/application/remove-each";
 
-import { removeEach } from "./batch";
 import type { Batch } from "./batch";
 import { ImportFileError } from "./document-import";
 import type { DocumentImport } from "./document-import";

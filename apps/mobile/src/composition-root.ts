@@ -74,6 +74,11 @@ import { getDocumentDetail } from "@/library/application/document-detail";
 import { listLibraryRows } from "@/library/application/library-rows";
 import type { LibraryFilter } from "@/library/application/library-rows";
 import { openLibrary } from "@/library/application/open-library";
+import {
+  deleteDocument as removeDocument,
+  deleteOriginals as removeOriginals,
+  originalsSpace as measureOriginals,
+} from "@/library/application/storage";
 import { createThumbnailCache } from "@/library/application/thumbnails";
 import type { PageFilter } from "@/library/domain/page";
 import { jpegDataUri } from "@/library/infrastructure/jpeg-data-uri";
@@ -215,6 +220,35 @@ export function getPageImage(name: string) {
 // Save and Discard wait for an earlier job and thus include its page.
 // The same queue orders edits of saved documents.
 const inBatchOrder = batchQueue();
+
+/** Gives the size in bytes of the encrypted originals of saved pages. */
+export function originalsSpace() {
+  return inBatchOrder(async () => {
+    const { documents } = await libraryOnce();
+    return measureOriginals({ documents, pageFiles });
+  });
+}
+
+/** Keep edits and Save out of the interval between the size read and the file removal. */
+export function deleteOriginals() {
+  return inBatchOrder(async () => {
+    const { documents } = await libraryOnce();
+    return removeOriginals({ documents, pageFiles });
+  });
+}
+
+function removeDocumentFile(name: string) {
+  thumbnails.remove(name);
+  pageImages.remove(name);
+  return pageFiles.remove(name);
+}
+
+export function deleteDocument(id: string) {
+  return inBatchOrder(async () => {
+    const { documents } = await libraryOnce();
+    await removeDocument({ documents, pageFiles: { remove: removeDocumentFile } }, id);
+  });
+}
 
 /**
  * Gives the open batch of the scan screen (a draft document), or `null` when none is open. The read

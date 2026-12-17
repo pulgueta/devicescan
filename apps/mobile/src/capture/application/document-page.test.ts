@@ -177,6 +177,12 @@ test("refuses a draft page, a missing page and a page with no original photo", a
     "not in the document doc",
   );
   expect(await failure(openDocumentCrop(deps, "doc", "p1"))).toContain("has no original photo");
+  expect(await failure(openDocumentFilterPreview(deps, "doc", "p1"))).toContain(
+    "has no original photo",
+  );
+  expect(await failure(filterDocument(deps, "doc", "auto", 1, shadow))).toContain(
+    "has no original photo",
+  );
   expect(reads).toEqual([]);
 });
 

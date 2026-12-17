@@ -21,6 +21,7 @@ export function documentFolder(folderName: string): PageFolder {
       await file(name).write(bytes);
     },
     exists: async (name) => file(name).exists,
+    size: async (name) => file(name).size,
     // In expo-file-system 58, a move without `overwrite` does not refuse a target reliably. On
     // Android, it checks the target and then calls `File.renameTo`, which replaces a target that
     // came after the check (`fsops/CopyMoveStrategy.kt`). The async move runs on a background

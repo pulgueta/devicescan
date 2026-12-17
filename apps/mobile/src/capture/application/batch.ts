@@ -1,5 +1,5 @@
 import type { PipelineRun } from "@/imaging/application/ports";
-import { thumbnailFileOf } from "@/library/application/page-file-names";
+import { storedFiles, thumbnailFileOf } from "@/library/application/page-file-names";
 import type {
   DraftPageFiles,
   DraftStore,
@@ -7,6 +7,7 @@ import type {
   PageQuality,
 } from "@/library/application/ports";
 import type { PageFilter } from "@/library/domain/page";
+import { removeEach } from "@/shared/application/remove-each";
 
 import { batchSource } from "../domain/batch-source";
 import { moveItem } from "../domain/page-order";
@@ -40,17 +41,6 @@ export function photoQuality({ blurry, glare }: PipelineRun): Pick<BatchPage, "q
 
 /** The open batch: the draft document and its pages in their order. */
 export type Batch = { documentId: string; pages: BatchPage[] };
-
-/** Runs each clean-up step, also when a step fails. A clean-up failure must not hide the first error. */
-export async function removeEach(
-  names: readonly string[],
-  remove: (name: string) => Promise<void>,
-) {
-  for (const name of names) {
-    // oxlint-disable-next-line no-await-in-loop -- One step at a time, in the order of the writes.
-    await remove(name).catch(() => undefined);
-  }
-}
 
 /** Gives the open batch, or `null` when no batch is open. */
 export async function openBatch(deps: {
@@ -133,15 +123,6 @@ export async function discardBatch(
 ): Promise<void> {
   const removed = await deps.drafts.discardDraft(documentId);
   await removeEach(removed.flatMap(storedFiles), (name) => deps.pageFiles.remove(name));
-}
-
-/** The three encrypted files of a stored page: the page, the original photo and the thumbnail. */
-export function storedFiles(page: DraftPageFiles): string[] {
-  return (
-    [page.imageFile, page.originalFile, thumbnailFileOf(page.imageFile)]
-      // A page has no original after the person deletes the originals.
-      .filter((name) => name !== null)
-  );
 }
 
 /** The stored files of the old row of a page that the new row does not use. */

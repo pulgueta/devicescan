@@ -6,9 +6,10 @@ import type { Draft, DraftPageData, DraftStore, PageFiles } from "@/library/appl
 import type { CaptureSource } from "@/library/domain/document-event";
 import { NEW_PAGE_SETTINGS, PDF_PAGE_SETTINGS } from "@/library/domain/page";
 import type { Page } from "@/library/domain/page";
+import { removeEach } from "@/shared/application/remove-each";
 
 import { fullQuad } from "../domain/crop-quad";
-import { filesNotIn, openBatch, photoQuality, removeEach } from "./batch";
+import { filesNotIn, openBatch, photoQuality } from "./batch";
 import type { Batch } from "./batch";
 import type { ImageSize } from "./document-import";
 import type { PhotoCamera, PhotoPicker } from "./ports";

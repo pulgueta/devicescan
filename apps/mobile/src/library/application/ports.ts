@@ -27,6 +27,12 @@ export type DocumentStore = {
   ): Promise<void>;
   /** Gives the pages in order. A draft or an unknown document gives an empty list. */
   pagesOf(documentId: string): Promise<Page[]>;
+  /** Gives the original file names of saved pages only. */
+  savedOriginals(): Promise<string[]>;
+  /** Clears the original file names of saved pages in one transaction. */
+  clearSavedOriginals(): Promise<void>;
+  /** Deletes a saved document and gives its page file names. Refuses a draft or an unknown id. */
+  deleteDocument(documentId: string): Promise<DraftPageFiles[]>;
   /**
    * Changes one page of a saved document in one transaction. Keeps the source and position,
    * writes no event and gives the old file names after the commit. Fails for a draft or a
@@ -142,4 +148,9 @@ export type PageFiles = {
    * the app start, before a write starts: a write that is in progress then fails.
    */
   removeTemporaryFiles(): Promise<number>;
+};
+
+/** The size of an encrypted page file on the disk. A missing file has size zero. */
+export type PageFileSizes = {
+  size(name: string): Promise<number>;
 };

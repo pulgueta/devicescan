@@ -113,6 +113,9 @@ class FakeFile {
   get exists() {
     return disk.has(this.uri);
   }
+  get size() {
+    return disk.get(this.uri)?.byteLength ?? 0;
+  }
   async write(bytes: Uint8Array) {
     disk.set(this.uri, bytes);
   }
@@ -366,6 +369,8 @@ const {
   closeFilterPreview,
   cropDocumentPage,
   cropPage,
+  deleteDocument,
+  deleteOriginals,
   deletePage,
   discardCurrentBatch,
   filterBatch,
@@ -387,6 +392,7 @@ const {
   openDocumentFilterPreview,
   openFilterPreview,
   openPageCrop,
+  originalsSpace,
   recordSave,
   recordShare,
   renderFilterPreview,
@@ -1566,4 +1572,41 @@ test("do not move or delete a provider URI from the photo picker", async () => {
     const batch = await getBatch();
     if (batch) await discardCurrentBatch(batch.documentId);
   }
+});
+
+test("Delete originals after Save. Count encrypted bytes and keep files with no row.", async () => {
+  const before = await originalsSpace();
+  const { documentId, pageIds } = await batchOf(1);
+  const orphan = "document/pages/original-unused";
+  disk.set(orphan, bytesOf("unused"));
+  try {
+    expect(await originalsSpace()).toBe(before);
+    const original = `document/pages/${(await pageRows(documentId))[0]?.original_file}`;
+    const size = disk.get(original)?.byteLength;
+    if (!size) throw new Error("The original file is missing.");
+    const [, result] = await Promise.all([saveCurrentBatch(documentId), deleteOriginals()]);
+    expect(result).toEqual({ bytes: before + size });
+    expect(await originalsSpace()).toBe(0);
+    expect(disk.has(original)).toBe(false);
+    expect(disk.has(orphan)).toBe(true);
+    expect((await getDocument(documentId))?.pages[0]?.hasOriginal).toBe(false);
+    expect(await failure(openDocumentCrop(documentId, pageIds[0] ?? ""))).toContain(
+      "no original photo",
+    );
+  } finally {
+    disk.delete(orphan);
+  }
+});
+
+test("Delete the document after Save. Remove the files and the two cache entries.", async () => {
+  const { documentId } = await batchOf(1);
+  const rows = await pageRows(documentId);
+  const name = rows[0]?.image_file ?? "";
+  await getPageImage(name);
+  await getThumbnail(name + ".thumbnail");
+  await Promise.all([saveCurrentBatch(documentId), deleteDocument(documentId)]);
+  expect(await getDocument(documentId)).toBeNull();
+  expect(filesOf(rows).filter((path) => disk.has(path))).toEqual([]);
+  expect(await failure(getPageImage(name))).toContain("No file");
+  expect(await failure(getThumbnail(name + ".thumbnail"))).toContain("No file");
 });

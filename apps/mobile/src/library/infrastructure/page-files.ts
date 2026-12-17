@@ -1,9 +1,9 @@
 import type { PageCipher, RandomBytes } from "@/security/application/ports";
 
-import type { PageFiles } from "../application/ports";
+import type { PageFiles, PageFileSizes } from "../application/ports";
 
 /** The file operations of one folder. A name is a file name in the folder, with no path. */
-export type PageFolder = {
+export type PageFolder = PageFileSizes & {
   /** Writes a file. Makes the folder when it does not exist. Replaces a file with the name. */
   write(name: string, bytes: Uint8Array): Promise<void>;
   exists(name: string): Promise<boolean>;
@@ -44,7 +44,7 @@ export function createPageFiles(deps: {
   cipher: PageCipher;
   folder: PageFolder;
   randomBytes: RandomBytes;
-}): PageFiles {
+}): PageFiles & PageFileSizes {
   const { cipher, folder, randomBytes } = deps;
 
   return {
@@ -66,6 +66,10 @@ export function createPageFiles(deps: {
         await folder.remove(temporary).catch(() => undefined);
         throw error;
       }
+    },
+    size: async (name) => {
+      checkName(name);
+      return folder.size(name);
     },
     read: async (name) => {
       checkName(name);

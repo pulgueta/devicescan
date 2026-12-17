@@ -1,9 +1,9 @@
 import type { ImagePipeline, Quad, Segment } from "@/imaging/application/ports";
+import { removeEach } from "@/shared/application/remove-each";
 
 import { isValidQuad, minimumSide } from "../domain/crop-quad";
 import type { Size } from "../domain/crop-quad";
 import type { Rotation } from "../domain/page-rotation";
-import { removeEach } from "./batch";
 import { pageWithOriginal, renderBatchPage } from "./render-page";
 import type { PageWithOriginal, RenderPageDeps } from "./render-page";
 

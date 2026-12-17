@@ -11,7 +11,13 @@ import { View } from "react-native";
 
 import type { DocumentToolbarProps } from "./document-toolbar";
 
-export function DocumentToolbar({ onShare, onCrop, onFilter }: DocumentToolbarProps) {
+export function DocumentToolbar({
+  onShare,
+  onCrop,
+  onFilter,
+  cropHint,
+  filterHint,
+}: DocumentToolbarProps) {
   const [container, onContainer, primary, onPrimary, muted] = useThemeColor([
     "surface-secondary",
     "foreground",
@@ -39,13 +45,17 @@ export function DocumentToolbar({ onShare, onCrop, onFilter }: DocumentToolbarPr
             }}
           >
             <IconButton enabled={!!onCrop} onClick={() => onCrop?.()}>
-              <Icon source={Crop} tint={onCrop ? onContainer : muted} contentDescription="Crop" />
+              <Icon
+                source={Crop}
+                tint={onCrop ? onContainer : muted}
+                contentDescription={cropHint ? `Crop. ${cropHint}` : "Crop"}
+              />
             </IconButton>
             <IconButton enabled={!!onFilter} onClick={() => onFilter?.()}>
               <Icon
                 source={Filter}
                 tint={onFilter ? onContainer : muted}
-                contentDescription="Filter"
+                contentDescription={filterHint ? `Filter. ${filterHint}` : "Filter"}
               />
             </IconButton>
             <IconButton>
