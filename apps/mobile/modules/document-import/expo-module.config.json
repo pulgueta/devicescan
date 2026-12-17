@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["DocumentImportModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.documentimport.DocumentImportModule"]
+  }
+}

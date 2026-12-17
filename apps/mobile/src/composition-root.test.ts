@@ -38,6 +38,7 @@ const previewOutputs: string[] = [];
 const previewEdges: number[] = [];
 let previewFailure: "base" | "filter" | undefined;
 const bytesOf = (text: string) => new TextEncoder().encode(text);
+const jpeg = (text: string) => Uint8Array.of(255, 216, 255, ...bytesOf(text));
 // A part is a string or a fake folder or file with a `uri`.
 const pathOf = (parts: unknown[]) =>
   parts
@@ -103,6 +104,9 @@ class FakeFile {
   constructor(...parts: unknown[]) {
     this.uri = pathOf(parts);
   }
+  get parentDirectory() {
+    return new FakeDirectory(this.uri.slice(0, this.uri.lastIndexOf("/")));
+  }
   get name() {
     return this.uri.slice(this.uri.lastIndexOf("/") + 1);
   }
@@ -111,6 +115,12 @@ class FakeFile {
   }
   async write(bytes: Uint8Array) {
     disk.set(this.uri, bytes);
+  }
+  open() {
+    return {
+      readBytes: async (length: number) => (await this.bytes()).slice(0, length),
+      close: () => undefined,
+    };
   }
   async bytes() {
     const bytes = disk.get(this.uri);
@@ -262,6 +272,25 @@ let selection: string[] | Error = [];
 const fileOptions: unknown[] = [];
 void mock.module("expo", () => ({
   requireNativeModule: (name: string) => {
+    if (name === "DocumentImport")
+      return {
+        convertToJpeg: async (path: string, out: string) => {
+          disk.set(out, jpeg("partial"));
+          const code = new TextDecoder().decode(disk.get(path)).slice(16);
+          if (code) throw Object.assign(new Error("Conversion failed."), { code });
+          disk.set(out, jpeg("converted"));
+          return { width: 400, height: 300 };
+        },
+        renderPdfPage: async (_path: string, _index: number, out: string) => {
+          disk.set(out, jpeg("drawn"));
+          return { width: 1280, height: 960 };
+        },
+        pdfInfo: async (path: string) => {
+          if (new TextDecoder().decode(disk.get(path)) === "%PDF-1.7")
+            return { pageCount: 1, isLocked: false };
+          throw Object.assign(new Error("Locked."), { code: "locked" });
+        },
+      };
     if (name !== "FileSystem") throw new Error("No module");
     return {
       pickFileAsync: async (options: { multipleFiles: boolean }) => {
@@ -285,7 +314,7 @@ void mock.module("expo-sharing", () => ({
 void mock.module("expo-image-picker", () => ({
   UIImagePickerPreferredAssetRepresentationMode: { Compatible: "compatible" },
   launchImageLibraryAsync: async () => {
-    disk.set("cache/ImagePicker/photo.jpg", bytesOf("photo"));
+    disk.set("cache/ImagePicker/photo.jpg", jpeg("photo"));
     return picked;
   },
 }));
@@ -1353,22 +1382,22 @@ describe("Files import", () => {
     await startApp();
     const provider = "content://provider/b.jpg";
     const copy = `${inbox}/a.png`;
-    disk.set(provider, bytesOf("B"));
-    disk.set(copy, bytesOf("A"));
+    disk.set(provider, jpeg("B"));
+    disk.set(copy, jpeg("A"));
     selection = [provider, "content://provider/missing", copy];
     const start = nativeInputs.length;
     try {
       const result = await importSelectedImages("files", importControl);
       expect(fileOptions.at(-1)).toEqual({
         multipleFiles: true,
-        mimeTypes: ["image/jpeg", "image/png"],
+        mimeTypes: ["image/jpeg", "image/png", "image/heic", "image/heif", "application/pdf"],
       });
       expect(result).toMatchObject({
         outcome: "summary",
         text: "2 pages imported. The app could not open 1 file.",
       });
-      expect(nativeInputs.slice(start)).toEqual([bytesOf("B"), bytesOf("A")]);
-      expect(disk.get(provider)).toEqual(bytesOf("B"));
+      expect(nativeInputs.slice(start)).toEqual([jpeg("B"), jpeg("A")]);
+      expect(disk.get(provider)).toEqual(jpeg("B"));
       expect(disk.has(copy)).toBe(false);
       expect(new FakeDirectory("cache/work").exists).toBe(false);
       const batch = await getBatch();
@@ -1381,11 +1410,14 @@ describe("Files import", () => {
       expect(await importSelectedImages("files", importControl, first)).toMatchObject({
         outcome: "added",
       });
-      expect(fileOptions.at(-1)).toMatchObject({ multipleFiles: false });
+      expect(fileOptions.at(-1)).toMatchObject({
+        multipleFiles: false,
+        mimeTypes: ["image/jpeg", "image/png", "image/heic", "image/heif"],
+      });
       expect((await getBatch())?.pages.map((page) => page.id)).toEqual(
         batch.pages.map((page) => page.id),
       );
-      expect(disk.get(provider)).toEqual(bytesOf("B"));
+      expect(disk.get(provider)).toEqual(jpeg("B"));
     } finally {
       disk.delete(provider);
       const batch = await getBatch();
@@ -1398,7 +1430,7 @@ describe("Files import", () => {
     const other = "app/tmp/other.jpg";
     disk.set(other, bytesOf("other"));
     selection = [`${inbox}/a.jpg`, `${inbox}/b.jpg`];
-    for (const uri of selection) disk.set(uri, bytesOf(uri));
+    for (const uri of selection) disk.set(uri, jpeg(uri));
     let stop = false;
     try {
       expect(
@@ -1438,7 +1470,7 @@ test("skips a missing picker copy and removes the other copies after a stop", as
   const saved = picked.assets;
   const left = "cache/ImagePicker/left.jpg";
   picked.assets = [{ uri: "cache/ImagePicker/missing.jpg" }, ...saved, { uri: left }];
-  disk.set(left, bytesOf("left"));
+  disk.set(left, jpeg("left"));
   let stop = false;
   try {
     const result = await importSelectedImages("photos", {
@@ -1455,6 +1487,82 @@ test("skips a missing picker copy and removes the other copies after a stop", as
     expect(new FakeDirectory("cache/work").exists).toBe(false);
   } finally {
     picked.assets = saved;
+    const batch = await getBatch();
+    if (batch) await discardCurrentBatch(batch.documentId);
+  }
+});
+
+test("convert a HEIF photo and map native error codes without a work file leak", async () => {
+  const saved = picked.assets;
+  const uri = "cache/ImagePicker/image.jpg";
+  picked.assets = [{ uri }];
+  try {
+    for (const code of ["unsupported", "too-large", ""]) {
+      disk.set(uri, bytesOf("\0\0\0\x10ftypheic0000" + code));
+      // oxlint-disable-next-line no-await-in-loop -- Each import uses the same work folder.
+      const result = await importSelectedImages("photos", importControl);
+      expect(result).toMatchObject(
+        code ? { outcome: "failed", reason: code } : { outcome: "added" },
+      );
+      expect(new FakeDirectory("cache/work").exists).toBe(false);
+    }
+    expect(nativeInputs.at(-1)).toEqual(jpeg("converted"));
+    const pdf = "content://provider/file.png";
+    selection = [pdf];
+    disk.set(pdf, bytesOf("%PDF-"));
+    try {
+      expect(await importSelectedImages("files", importControl)).toMatchObject({
+        text: "This PDF has a password. The app cannot open it.",
+      });
+      expect(disk.get(pdf)).toEqual(bytesOf("%PDF-"));
+      expect(new FakeDirectory("cache/work").exists).toBe(false);
+    } finally {
+      disk.delete(pdf);
+    }
+  } finally {
+    picked.assets = saved;
+    const batch = await getBatch();
+    if (batch) await discardCurrentBatch(batch.documentId);
+  }
+});
+
+test("keep the drawn PDF page as the original for a later turn", async () => {
+  const uri = "content://provider/report.jpg";
+  selection = [uri];
+  disk.set(uri, bytesOf("%PDF-1.7"));
+  try {
+    const start = nativeInputs.length;
+    const result = await importSelectedImages("files", importControl);
+    expect(result).toMatchObject({ outcome: "summary", text: "1 page imported." });
+    const batch = await getBatch();
+    const page = batch?.pages[0];
+    if (!batch || !page) throw new Error("No PDF page.");
+    expect(page).toMatchObject({ filter: "original", noOutlineFound: false });
+    expect(result).toMatchObject({ review: { pageId: page.id } });
+    await rotatePage(batch.documentId, page.id);
+    expect(nativeInputs.slice(start)).toEqual([jpeg("drawn"), jpeg("drawn")]);
+    expect(previewEdges.slice(-2)).toEqual([16_000_000, 16_000_000]);
+    expect(disk.get(uri)).toEqual(bytesOf("%PDF-1.7"));
+    expect(new FakeDirectory("cache/work").exists).toBe(false);
+  } finally {
+    disk.delete(uri);
+    const batch = await getBatch();
+    if (batch) await discardCurrentBatch(batch.documentId);
+  }
+});
+
+test("do not move or delete a provider URI from the photo picker", async () => {
+  const saved = picked.assets;
+  const uri = "content://provider/photo";
+  picked.assets = [{ uri }];
+  disk.set(uri, jpeg("provider"));
+  try {
+    expect(await importSelectedImages("photos", importControl)).toMatchObject({ outcome: "added" });
+    expect(disk.get(uri)).toEqual(jpeg("provider"));
+    expect(new FakeDirectory("cache/work").exists).toBe(false);
+  } finally {
+    picked.assets = saved;
+    disk.delete(uri);
     const batch = await getBatch();
     if (batch) await discardCurrentBatch(batch.documentId);
   }

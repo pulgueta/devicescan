@@ -61,6 +61,11 @@ function fakes(pages: Page[] = [page("p1"), page("p2")]) {
 
   const deps: RotatePageDeps = {
     pipeline: {
+      preparePreview: async (_input, quad, output) => {
+        calls.push(`crop ${JSON.stringify(quad)}`);
+        work.set(nameOf(output), bytesOf("page"));
+        return { width: 3508, height: 2480, decodeMs: 1, perspectiveMs: 1, encodeMs: 1 };
+      },
       process: async (input, quad, output, filter, intensity, removeShadows) => {
         filters.push([filter, intensity, removeShadows]);
         calls.push(`process ${nameOf(input)} ${JSON.stringify(quad)} ${nameOf(output)}`);
@@ -152,8 +157,14 @@ describe("rotateBatchPage", () => {
       page("p1", { isPdf: true, filterIntensity: 0.3, removeShadows: true }),
     ]);
     await rotateBatchPage(deps, "draft", "p1");
-    expect(filters).toEqual([["original", 1, false]]);
-    expect(draft()?.pages[0]).toMatchObject({ isPdf: true, rotation: 90 });
+    expect(filters).toEqual([]);
+    expect(draft()?.pages[0]).toMatchObject({
+      isPdf: true,
+      rotation: 90,
+      filter: "original",
+      filterIntensity: 1,
+      removeShadows: false,
+    });
   });
 
   test("gives the pipeline the stored filter and intensity", async () => {

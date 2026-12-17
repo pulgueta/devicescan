@@ -38,7 +38,7 @@ import type {
   ImportControl,
   ImportSource,
 } from "@/capture/application/import-images";
-import { importCameraPhoto, importPickedPhoto } from "@/capture/application/import-photo";
+import { importCameraPhoto } from "@/capture/application/import-photo";
 import type { ImportPhotoDeps, ImportResult } from "@/capture/application/import-photo";
 import { readLens, writeLens } from "@/capture/application/lenses";
 import type { OutlineCheckResult } from "@/capture/application/outline-rate";
@@ -47,6 +47,7 @@ import { rotateBatchPage } from "@/capture/application/rotate-page";
 import type { Light } from "@/capture/application/scan-camera";
 import { cameraTemporaryFiles } from "@/capture/infrastructure/camera-temporary-files";
 import { useDocumentCamera, useLiveOutline } from "@/capture/infrastructure/document-camera";
+import { documentImport } from "@/capture/infrastructure/document-import";
 import { clearFilePicker, systemFilePicker } from "@/capture/infrastructure/file-picker";
 import { nitroFrameOutlineDetector } from "@/capture/infrastructure/nitro-frame-detector";
 import { systemPhotoPicker } from "@/capture/infrastructure/photo-picker";
@@ -472,7 +473,7 @@ export function importSelectedImages(
           });
     return importImages(
       picker,
-      (photo, target) => importPickedPhoto({ ...deps, picker: photo }, undefined, target),
+      { ...deps, header: (name) => workFolder.header(name), documents: documentImport },
       control,
       retakeOf,
     );

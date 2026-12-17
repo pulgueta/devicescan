@@ -1,4 +1,4 @@
-import type { ImagePipeline, PipelineRun, WorkFiles } from "@/imaging/application/ports";
+import type { ImagePipeline, PipelineRun, Quad, WorkFiles } from "@/imaging/application/ports";
 import { newPageFileNames } from "@/library/application/page-file-names";
 import type { DraftPage, DraftPageFiles, DraftStore, PageFiles } from "@/library/application/ports";
 import { PDF_PAGE_SETTINGS } from "@/library/domain/page";
@@ -8,13 +8,41 @@ import { rotatedQuad } from "../domain/page-rotation";
 import { filesNotIn, photoQuality, removeEach } from "./batch";
 
 export type RenderDeps = {
-  pipeline: Pick<ImagePipeline, "process" | "resize">;
+  pipeline: Pick<ImagePipeline, "process" | "resize" | "preparePreview">;
   /** The work folder, with a write for the plain copy of the original photo. */
   workFiles: WorkFiles & { write(name: string, bytes: Uint8Array): Promise<void> };
   pageFiles: Pick<PageFiles, "read" | "write" | "remove">;
   /** Gives a new unique id. */
   newId: () => string;
 };
+
+type PageRun = { width: number; height: number; photo: PipelineRun | null };
+
+/** Use the same pixels for a new PDF page and for each later crop or turn. */
+export async function renderPixels(
+  pipeline: RenderDeps["pipeline"],
+  input: string,
+  corners: Quad | null,
+  output: string,
+  settings: Pick<Page, "isPdf" | "filter" | "filterIntensity" | "removeShadows">,
+): Promise<PageRun> {
+  if (settings.isPdf) {
+    if (!corners) throw new Error("A PDF page must have four corners.");
+    // preparePreview makes a JPEG without a filter or a quality check. The edge
+    // limit cannot reduce a page of 16 million pixels or less.
+    const { width, height } = await pipeline.preparePreview(input, corners, output, 16_000_000);
+    return { width, height, photo: null };
+  }
+  const photo = await pipeline.process(
+    input,
+    corners,
+    output,
+    settings.filter,
+    settings.filterIntensity,
+    settings.removeShadows,
+  );
+  return { width: photo.width, height: photo.height, photo };
+}
 
 export type RenderPageDeps = RenderDeps & {
   drafts: Pick<DraftStore, "findDraft" | "replaceDraftPage">;
@@ -53,10 +81,14 @@ export function renderBatchPage(
   change: "crop" | "filter" | "rotate",
 ) {
   return renderPage(deps, page, (next, run) => {
-    if (page.isPdf) return deps.drafts.replaceDraftPage(documentId, next, source);
+    if (!run.photo) return deps.drafts.replaceDraftPage(documentId, next, source);
     // Only a new crop changes the area of the photo. Keep the decision for the same photo.
     const result =
-      change === "crop" && quality !== "kept" ? photoQuality(run) : quality ? { quality } : {};
+      change === "crop" && quality !== "kept"
+        ? photoQuality(run.photo)
+        : quality
+          ? { quality }
+          : {};
     return deps.drafts.replaceDraftPage(documentId, { ...next, ...result }, source);
   });
 }
@@ -69,7 +101,7 @@ export function renderBatchPage(
 export async function renderPage(
   deps: RenderDeps,
   input: PageWithOriginal,
-  write: (next: Page, run: PipelineRun) => Promise<DraftPageFiles>,
+  write: (next: Page, run: PageRun) => Promise<DraftPageFiles>,
 ): Promise<void> {
   const page = input.isPdf ? { ...input, ...PDF_PAGE_SETTINGS } : input;
   const { pipeline, workFiles, pageFiles, newId } = deps;
@@ -82,13 +114,12 @@ export async function renderPage(
 
   try {
     await workFiles.write(originalWork, await pageFiles.read(page.originalFile));
-    const run = await pipeline.process(
+    const run = await renderPixels(
+      pipeline,
       workFiles.path(originalWork),
       rotatedQuad(page.cropQuad, page.rotation),
       workFiles.path(pageWork),
-      page.filter,
-      page.filterIntensity,
-      page.removeShadows,
+      page,
     );
     await pipeline.resize(workFiles.path(pageWork), workFiles.path(thumbnailWork), THUMBNAIL_EDGE);
 

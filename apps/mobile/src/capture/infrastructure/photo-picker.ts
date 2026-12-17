@@ -6,7 +6,7 @@ import {
 import type { ImagePicker } from "../application/import-images";
 
 type Deps = {
-  /** Moves the copy of the picker into the work folder with the name. */
+  /** Put a local copy in the work folder. Keep the provider file. */
   moveIn: (uri: string, name: string) => Promise<void>;
   clear: () => Promise<void>;
   newId: () => string;
@@ -29,7 +29,7 @@ export function systemPhotoPicker({ moveIn, newId, clear }: Deps): ImagePicker {
         quality: 1,
         exif: false,
         base64: false,
-        // iOS: a HEIC photo comes as a JPEG file. The pipeline reads only JPEG and PNG files.
+        // Ask for JPEG on iOS. The import checks the bytes on both systems.
         preferredAssetRepresentationMode: UIImagePickerPreferredAssetRepresentationMode.Compatible,
       });
       if (result.canceled) return [];

@@ -158,8 +158,14 @@ test("the PDF filter panel has a message but no settings or preview", async () =
 test("a new crop of a saved PDF page uses Original at full intensity", async () => {
   const { deps, pages, filters } = fakes([{ ...page, isPdf: true, removeShadows: true }]);
   await cropDocumentPage(deps, "doc", "p1", crop, size);
-  expect(filters).toEqual([["original", 1]]);
-  expect(pages[0]).toMatchObject({ isPdf: true, cropQuad: crop, removeShadows: false });
+  expect(filters).toEqual([]);
+  expect(pages[0]).toMatchObject({
+    isPdf: true,
+    cropQuad: crop,
+    filter: "original",
+    filterIntensity: 1,
+    removeShadows: false,
+  });
 });
 
 test("refuses a draft page, a missing page and a page with no original photo", async () => {

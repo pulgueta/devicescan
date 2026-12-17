@@ -123,9 +123,9 @@ export function usePhotoImport(
       return importSelectedImages(
         source,
         {
-          progress: (page, total) => {
+          progress: (page, total, singlePhoto) => {
             if (!jobs.isMounted()) return;
-            if (total === 1) onPicked();
+            if (singlePhoto) onPicked();
             else
               setState({
                 step: "importing",

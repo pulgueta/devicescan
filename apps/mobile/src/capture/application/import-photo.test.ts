@@ -3,9 +3,11 @@ import { describe, expect, test } from "bun:test";
 import type { Quad } from "@/imaging/application/ports";
 import type { Draft, NewDocument } from "@/library/application/ports";
 import type { CaptureSource } from "@/library/domain/document-event";
+import { PDF_PAGE_SETTINGS } from "@/library/domain/page";
 import type { Page } from "@/library/domain/page";
 
 import type { Batch } from "./batch";
+import { ImportFileError } from "./document-import";
 import { importImages } from "./import-images";
 import {
   addPageToBatch,
@@ -53,6 +55,11 @@ function fakes(detected: Quad | null = outline) {
 
   const deps: ImportPhotoDeps = {
     pipeline: {
+      preparePreview: async (input, quad, output, edge) => {
+        calls.push(`crop ${nameOf(input)} ${JSON.stringify(quad)} ${edge}`);
+        work.set(nameOf(output), bytesOf("page"));
+        return { width: 4032, height: 3024, decodeMs: 1, perspectiveMs: 1, encodeMs: 1 };
+      },
       process: async (input, corners, output, filter, intensity, removeShadows) => {
         filters.push([filter, intensity, removeShadows]);
         calls.push(`process ${nameOf(input)} ${JSON.stringify(corners)} ${nameOf(output)}`);
@@ -832,8 +839,34 @@ describe("importCameraPhoto", () => {
 });
 
 function selection(names: string[]) {
-  const { deps, work, failAt } = fakes();
+  const { deps, work, failAt, calls, stored, draft } = fakes();
   work.clear();
+  const draws: string[] = [];
+  const documents = {
+    pdfInfo: async (path: string) => ({
+      pageCount: Number(nameOf(path).split("-")[1]),
+      isLocked: path.includes("locked"),
+    }),
+    renderPdfPage: async (path: string, index: number, out: string) => {
+      const label = nameOf(path) + ":" + index;
+      draws.push(label);
+      work.set(nameOf(out), bytesOf(label));
+      if (path.includes("broken") && index === 1) throw new ImportFileError("unsupported");
+      if (path.includes("stop")) stop = true;
+      return { width: 4032, height: 3024 };
+    },
+    convertToJpeg: async (path: string, out: string) => {
+      work.set(nameOf(out), bytesOf("converted " + nameOf(path)));
+      return { width: 4032, height: 3024 };
+    },
+  };
+  const header = async (name: string) => {
+    if (!work.has(name)) throw new Error("No copy.");
+    if (name.startsWith("pdf")) return bytesOf("%PDF-");
+    if (name === "heif") return bytesOf("\0\0\0\x10ftypheic0000");
+    if (name === "unknown") return bytesOf("data");
+    return Uint8Array.of(255, 216, 255);
+  };
   const started: string[] = [];
   const progress: string[] = [];
   const batches: Batch[] = [];
@@ -841,18 +874,17 @@ function selection(names: string[]) {
   let stop = false;
   const process = deps.pipeline.process;
   deps.pipeline.process = async (path, ...args) => {
+    started.push(nameOf(path));
+    if (nameOf(path) === "stop") stop = true;
     if (path.includes("bad")) throw new Error("Cannot decode the file.");
     if (path.includes("large")) throw new Error("The photo is too large to open.");
-    return process(path, ...args);
+    return { ...(await process(path, ...args)), glare: nameOf(path).endsWith(".jpg") };
   };
   const picker = {
     pick: async (multiple: boolean) =>
       (multiple ? names : names.slice(0, 1)).map((name) => ({
         pickPhoto: async () => {
-          expect(work.size).toBe(0);
-          started.push(name);
           remaining.delete(name);
-          if (name === "stop") stop = true;
           work.set(name, bytesOf(name));
           return name;
         },
@@ -862,7 +894,7 @@ function selection(names: string[]) {
   const run = (retakeOf?: string) =>
     importImages(
       picker,
-      (photo, target) => importPickedPhoto({ ...deps, picker: photo }, undefined, target),
+      { ...deps, documents, header },
       {
         progress: (page, total) => progress.push(`${page}/${total}`),
         stopped: () => stop,
@@ -870,7 +902,21 @@ function selection(names: string[]) {
       },
       retakeOf,
     );
-  return { run, started, progress, batches, failAt, deps, picker, work, remaining };
+  return {
+    run,
+    draws,
+    calls,
+    stored,
+    draft,
+    started,
+    progress,
+    batches,
+    failAt,
+    deps,
+    picker,
+    work,
+    remaining,
+  };
 }
 
 describe("image import", () => {
@@ -960,5 +1006,91 @@ describe("image import", () => {
     job.picker.pick = async () => [];
     expect(await job.run()).toEqual({ outcome: "cancelled" });
     expect(job.remaining.size).toBe(0);
+  });
+});
+
+describe("document import", () => {
+  test("count all pages before the first write and delete all copies above the limit", async () => {
+    const job = selection(["pdf-90", "a", "pdf-20", "pdf-5-locked"]);
+    expect(await job.run()).toEqual({
+      outcome: "summary",
+      text: "These files have 111 pages. Import up to 100 pages at a time.",
+    });
+    expect(job.calls).toEqual([]);
+    expect(job.draws).toEqual([]);
+    expect(job.work.size).toBe(0);
+  });
+
+  test("keep the file and page order and convert HEIF before the photo check", async () => {
+    const job = selection(["a", "pdf-2", "heif", "pdf-1"]);
+    expect(await job.run()).toMatchObject({ text: "5 pages imported." });
+    expect(job.progress).toEqual(["1/5", "2/5", "3/5", "4/5", "5/5"]);
+    const pages = job.draft()?.pages;
+    expect(pages?.map((p) => textOf(job.stored.get(p.originalFile ?? "")))).toEqual([
+      "a",
+      "pdf-2:0",
+      "pdf-2:1",
+      "converted heif",
+      "pdf-1:0",
+    ]);
+    expect(pages?.[3]).toMatchObject({ filter: "auto", quality: "glare", cropQuad: outline });
+    expect(job.work.size).toBe(0);
+  });
+
+  test("use the full PDF page without detection or a quality check and start the review there", async () => {
+    const job = selection(["pdf-1"]);
+    const result = await job.run();
+    const page = job.draft()?.pages[0];
+    expect(result).toMatchObject({
+      outcome: "summary",
+      text: "1 page imported.",
+      review: { pageId: page?.id },
+    });
+    expect(page).toMatchObject({ ...PDF_PAGE_SETTINGS, source: "import", cropQuad: fullFrame });
+    expect(page?.quality).toBeUndefined();
+    expect(page?.noOutlineFound).toBeUndefined();
+    expect(job.started).toEqual([]);
+    expect(job.calls[0]).toContain(JSON.stringify(fullFrame));
+    expect(job.stored.size).toBe(3);
+    expect(job.work.size).toBe(0);
+  });
+
+  test("give the password message only for a single PDF", async () => {
+    const one = selection(["pdf-2-locked"]);
+    expect(await one.run()).toEqual({
+      outcome: "summary",
+      text: "This PDF has a password. The app cannot open it.",
+    });
+    expect(one.work.size).toBe(0);
+    const many = selection(["pdf-2-locked", "a", "unknown"]);
+    expect(await many.run()).toMatchObject({
+      text: "1 page imported. The app could not open 2 files.",
+    });
+    expect(many.progress).toEqual(["1/1"]);
+    expect(many.work.size).toBe(0);
+  });
+
+  test("keep earlier pages and skip the rest of a damaged PDF", async () => {
+    const job = selection(["pdf-4-broken", "a"]);
+    expect(await job.run()).toMatchObject({
+      text: "2 pages imported. The app could not open 1 file.",
+    });
+    expect(job.draws).toEqual(["pdf-4-broken:0", "pdf-4-broken:1"]);
+    expect(job.progress).toEqual(["1/5", "2/5", "5/5"]);
+    expect(job.work.size).toBe(0);
+  });
+
+  test("stop after a page inside a PDF", async () => {
+    const job = selection(["pdf-3-stop", "heif"]);
+    expect(await job.run()).toMatchObject({ text: "Import stopped. 1 page imported." });
+    expect(job.draws).toEqual(["pdf-3-stop:0"]);
+    expect(job.work.size).toBe(0);
+  });
+
+  test("refuse a PDF for a retake", async () => {
+    const job = selection(["pdf-1"]);
+    expect(await job.run("id")).toMatchObject({ outcome: "failed", reason: "unsupported" });
+    expect(job.draws).toEqual([]);
+    expect(job.work.size).toBe(0);
   });
 });

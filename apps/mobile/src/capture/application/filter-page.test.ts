@@ -31,7 +31,7 @@ function fakes(originalFile: string | null = "photo") {
       findDraft: async () => ({ id: "draft", createdAt: new Date(0), pages: [page] }),
       replaceDraftPage: unexpected,
     },
-    pipeline: { process: unexpected, resize: unexpected },
+    pipeline: { process: unexpected, preparePreview: unexpected, resize: unexpected },
     workFiles: { path: unexpected, read: unexpected, write: unexpected, remove: unexpected },
     pageFiles: { read: unexpected, write: unexpected, remove: unexpected },
     newId: unexpected,

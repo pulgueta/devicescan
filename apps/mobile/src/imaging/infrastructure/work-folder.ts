@@ -1,4 +1,4 @@
-import { Directory, File, Paths } from "expo-file-system";
+import { Directory, File, FileMode, Paths } from "expo-file-system";
 
 import type { WorkFiles } from "../application/ports";
 
@@ -10,14 +10,14 @@ const file = (name: string) => new File(directory(), name);
  * while a job runs. Refer to `WorkFiles`.
  */
 export const workFolder: WorkFiles & {
+  header(name: string): Promise<Uint8Array>;
   /**
    * Writes a plain file (for example the decrypted original photo of a page, because the pipeline
    * reads a file). The clean-up at the app start also removes it.
    */
   write(name: string, bytes: Uint8Array): Promise<void>;
   /**
-   * Moves a file of the app (for example the copy of the photo picker) into the work folder. When
-   * the move fails, it removes the file.
+   * Move only a copy in the cache of the photo picker. Copy all other files.
    */
   moveIn(uri: string, name: string): Promise<void>;
   /** Copy a file from a provider. Never move or delete the source. */
@@ -29,6 +29,14 @@ export const workFolder: WorkFiles & {
 } = {
   // Native code opens a plain path, not a file URI.
   path: (name) => decodeURI(file(name).uri.replace(/^file:\/\//, "")),
+  header: async (name) => {
+    const handle = file(name).open(FileMode.ReadOnly);
+    try {
+      return await handle.readBytes(1024);
+    } finally {
+      handle.close();
+    }
+  },
   read: (name) => file(name).bytes(),
   write: async (name, bytes) => {
     directory().create({ intermediates: true, idempotent: true });
@@ -49,7 +57,12 @@ export const workFolder: WorkFiles & {
       throw error;
     }
   },
-  moveIn: async (uri, name) => moveInto(new File(uri), name),
+  moveIn: async (uri, name) => {
+    const source = new File(uri);
+    const picker = new Directory(Paths.cache, "ImagePicker");
+    if (source.parentDirectory.uri === picker.uri) await moveInto(source, name);
+    else await workFolder.copyIn(uri, name);
+  },
   // expo-file-system makes the file URI from the path and encodes the special characters.
   moveInPath: async (path, name) => moveInto(new File("file:///", path), name),
   empty: async () => {

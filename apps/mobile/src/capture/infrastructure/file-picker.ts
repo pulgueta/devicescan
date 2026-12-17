@@ -18,7 +18,13 @@ async function pickFiles(multipleFiles: boolean) {
   try {
     const files = await requireNativeModule<FileSystem>("FileSystem").pickFileAsync({
       multipleFiles,
-      mimeTypes: ["image/jpeg", "image/png"],
+      mimeTypes: [
+        "image/jpeg",
+        "image/png",
+        "image/heic",
+        "image/heif",
+        ...(multipleFiles ? ["application/pdf"] : []),
+      ],
     });
     return Array.isArray(files) ? files : [files];
   } catch (error) {

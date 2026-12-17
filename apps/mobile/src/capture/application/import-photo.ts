@@ -1,18 +1,21 @@
-import type { ImagePipeline, Quad, WorkFiles } from "@/imaging/application/ports";
+import type { ImagePipeline, WorkFiles } from "@/imaging/application/ports";
 import { formatScanTitle } from "@/library/application/format";
 import type { UtcOffsetAt } from "@/library/application/format";
 import { newPageFileNames } from "@/library/application/page-file-names";
 import type { Draft, DraftPageData, DraftStore, PageFiles } from "@/library/application/ports";
 import type { CaptureSource } from "@/library/domain/document-event";
-import { NEW_PAGE_SETTINGS } from "@/library/domain/page";
+import { NEW_PAGE_SETTINGS, PDF_PAGE_SETTINGS } from "@/library/domain/page";
 import type { Page } from "@/library/domain/page";
 
+import { fullQuad } from "../domain/crop-quad";
 import { filesNotIn, openBatch, photoQuality, removeEach } from "./batch";
 import type { Batch } from "./batch";
+import type { ImageSize } from "./document-import";
 import type { PhotoCamera, PhotoPicker } from "./ports";
+import { renderPixels } from "./render-page";
 
 export type ImportPhotoDeps = {
-  pipeline: Pick<ImagePipeline, "process" | "resize">;
+  pipeline: Pick<ImagePipeline, "process" | "resize" | "preparePreview">;
   workFiles: WorkFiles;
   pageFiles: PageFiles;
   drafts: DraftStore;
@@ -40,16 +43,6 @@ type PhotoSettings = Pick<Page, "filter" | "filterIntensity" | "removeShadows">;
 // The long edge of a thumbnail in the Library, in pixels.
 const THUMBNAIL_EDGE = 400;
 
-/** The four corners of the full photo, for a photo with no outline that the detector found. */
-function fullFrame(width: number, height: number): Quad {
-  return {
-    topLeft: { x: 0, y: 0 },
-    topRight: { x: width, y: 0 },
-    bottomRight: { x: width, y: height },
-    bottomLeft: { x: 0, y: height },
-  };
-}
-
 /**
  * Makes a page from a photo in the work folder: the page in the outline that the detector found (or
  * the full photo, with the record that no outline was found), a thumbnail, and three encrypted page
@@ -66,6 +59,7 @@ async function storeNewPage<Result>(
   pageId: string,
   { filter, filterIntensity, removeShadows }: PhotoSettings,
   store: (page: DraftPageData) => Promise<Result>,
+  pdfSize?: ImageSize,
 ): Promise<Result> {
   const { pipeline, workFiles, pageFiles, newId } = deps;
   const job = newId();
@@ -74,18 +68,22 @@ async function storeNewPage<Result>(
   const written: string[] = [];
 
   try {
-    // One call decodes the photo one time: it finds the outline and makes the page in it, or in the
-    // full photo when it found no outline.
-    const page = await pipeline.process(
+    const settings = pdfSize ? PDF_PAGE_SETTINGS : { filter, filterIntensity, removeShadows };
+    const frame = pdfSize ? fullQuad(pdfSize) : null;
+    const page = await renderPixels(
+      pipeline,
       workFiles.path(photoName),
-      null,
+      frame,
       workFiles.path(pageWork),
-      filter,
-      filterIntensity,
-      removeShadows,
+      settings,
     );
-    const corners = page.detect?.corners ?? null;
-    const cropQuad = corners ?? fullFrame(page.sourceWidth, page.sourceHeight);
+    const corners = frame ?? page.photo?.detect?.corners;
+    const cropQuad =
+      corners ??
+      fullQuad({
+        width: page.photo?.sourceWidth ?? page.width,
+        height: page.photo?.sourceHeight ?? page.height,
+      });
     await pipeline.resize(workFiles.path(pageWork), workFiles.path(thumbnailWork), THUMBNAIL_EDGE);
 
     const names = newPageFileNames(newId);
@@ -105,12 +103,10 @@ async function storeNewPage<Result>(
       imageFile: names.imageFile,
       originalFile: names.originalFile,
       ...NEW_PAGE_SETTINGS,
-      filter,
-      filterIntensity,
-      removeShadows,
+      ...settings,
       cropQuad,
-      ...photoQuality(page),
-      ...(corners === null ? { noOutlineFound: true as const } : {}),
+      ...(page.photo ? photoQuality(page.photo) : {}),
+      ...(!corners ? { noOutlineFound: true as const } : {}),
       width: page.width,
       height: page.height,
     });
@@ -147,6 +143,7 @@ export async function addPageToBatch(
   deps: ImportPhotoDeps,
   photoName: string,
   source: CaptureSource,
+  pdfSize?: ImageSize,
 ): Promise<Batch> {
   const { drafts, newId, now, utcOffsetAt } = deps;
   // The time of a new draft: the start of its first page.
@@ -161,22 +158,29 @@ export async function addPageToBatch(
     throw error;
   }
   const settings = newPhotoSettings(draft);
-  await storeNewPage(deps, photoName, newId(), settings, async (page) => {
-    if (draft === null) {
-      await drafts.createDraft(
-        {
-          id: newId(),
-          title: formatScanTitle(capturedAt, utcOffsetAt),
-          docType: "other",
-          createdAt: capturedAt,
-        },
-        page,
-        source,
-      );
-    } else {
-      await drafts.addDraftPage(draft.id, page, source);
-    }
-  });
+  await storeNewPage(
+    deps,
+    photoName,
+    newId(),
+    settings,
+    async (page) => {
+      if (draft === null) {
+        await drafts.createDraft(
+          {
+            id: newId(),
+            title: formatScanTitle(capturedAt, utcOffsetAt),
+            docType: "other",
+            createdAt: capturedAt,
+          },
+          page,
+          source,
+        );
+      } else {
+        await drafts.addDraftPage(draft.id, page, source);
+      }
+    },
+    pdfSize,
+  );
   return batchAfterChange(deps);
 }
 
@@ -221,7 +225,7 @@ export async function retakeBatchPage(
 }
 
 /** Adds the photo as a new page, or replaces the page `retakeOf` with it. */
-function addOrRetake(
+export function addOrRetake(
   deps: ImportPhotoDeps,
   photoName: string,
   source: CaptureSource,

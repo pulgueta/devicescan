@@ -82,6 +82,11 @@ function fakes(pages: Page[] = [page("p1"), page("p2")]) {
 
   const deps: CropPageDeps = {
     pipeline: {
+      preparePreview: async (_input, quad, output) => {
+        calls.push(`crop ${JSON.stringify(quad)}`);
+        work.set(nameOf(output), bytesOf("page"));
+        return { width: 3508, height: 2480, decodeMs: 1, perspectiveMs: 1, encodeMs: 1 };
+      },
       process: async (input, quad, output, filter, intensity) => {
         filters.push([filter, intensity]);
         calls.push(`process ${nameOf(input)} ${JSON.stringify(quad)} ${nameOf(output)}`);
