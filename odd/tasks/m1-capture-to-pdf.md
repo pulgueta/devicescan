@@ -1186,6 +1186,14 @@ T17.1 code (original photos space and delete, document delete; route: delegated 
 - Hint "Not available. The original photo of this page is deleted." added to `page-selection.ts:4`, `document-screen.tsx:197` and both toolbars (the review already had it).
 - Writer evidence: RED (missing size and SQL methods, wrong byte totals, no transaction failure, no document clean-up, no hints, no exports; a synchronous removal error also stopped the clean-up before its fix); GREEN 150 focused tests; `bun run test` 894 + 14 + 41, typecheck, lint, format, `git diff --check`, both `expo export`: pass.
 - Parent review: accepted. The rows change before the files; a failed transaction removes no file; the batch queue keeps a Save out of the delete.
+- T17.1 commits: `0ee5adb` feat(library), `5cf9401` docs(architecture), `32e68cd` docs(odd); pushed `bd45770..32e68cd`. Checks: `bun run test` 894 + 14 + 41, typecheck, lint, format, `git diff --check`: pass. Review assessment: medium, `review_due` false, `under_budget` (13,642 lines).
+
+T17.2 code (Storage section and document delete screens; route: delegated direct, one Codex writer, 8 changed and 5 new files; parent review of the texts and the flow):
+
+- New: `library/ui/storage-screen.tsx` (thin Settings route), `library/ui/delete-dialog.tsx` (HeroUI Dialog for both deletes; controls disabled and a press guard during the delete), `library/application/storage-text.ts` (all texts), `shared/application/size-text.ts` (moved `sizeText`; export texts unchanged). Changed: both document toolbars ("Delete" in "More"), `document-screen.tsx:193-220` (`router.dismissTo` the library with `deleted=<id>`; on failure the dialog stays), the library route (the id is the key of `LibraryScreen`) and `library-screen.tsx:98,162-164` ("Document deleted." until blur).
+- Texts: all Q38 texts, exact. Parent-added state texts (in the brief): "Reading the space of original photos." (loading label), "The app could not read the space of original photos." with "Try again", "The document was not deleted. Try again.". Writer-added loading labels: "Deleting original photos.", "Deleting document.".
+- Writer evidence: RED (empty and loading states, failure text, singular document text), GREEN 16 focused tests (7 new); `bun run test` 901 + 14 + 41, typecheck, lint, format (300 files), `git diff --check`, both `expo export`: pass.
+- Parent review: accepted. The list already loads again at each focus; the key only makes the result show again, and as a side effect the search text and the type filter start again after a delete (accepted, recorded in `ARCHITECTURE.md`).
 
 T16 plan (parent, 2026-12-17, from a read-only map; rules Q37):
 
