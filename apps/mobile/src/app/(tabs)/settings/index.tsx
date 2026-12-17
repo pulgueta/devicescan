@@ -1,5 +1,5 @@
-import { EmptyState } from "@/shared/ui/empty-state";
+import { StorageScreen } from "@/library/ui/storage-screen";
 
 export default function SettingsRoute() {
-  return <EmptyState message="No settings yet." />;
+  return <StorageScreen />;
 }

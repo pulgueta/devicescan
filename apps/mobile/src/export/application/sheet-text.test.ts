@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 
+import { sizeText } from "@/shared/application/size-text";
+
 import type { ExportChoices } from "./document-files";
 import {
   choicesFrom,
@@ -9,7 +11,6 @@ import {
   resultLines,
   shareHint,
   savedMessage,
-  sizeText,
 } from "./sheet-text";
 
 const saved: ExportChoices = {

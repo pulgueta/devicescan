@@ -1,3 +1,5 @@
+import { BYTES_PER_TENTH_MB, sizeText } from "@/shared/application/size-text";
+
 import { isTargetSize } from "../domain/options";
 import type {
   ExportChoices,
@@ -61,13 +63,6 @@ export function choicesFrom({ format, pageSize, size, target }: SheetFields): Ex
 /** Keep the PDF page size in the settings. Use Fit only for the image files. */
 export function choicesForFiles(choices: ExportChoices): ExportChoices {
   return choices.format === "pdf" ? choices : { ...choices, pageSize: "fit" };
-}
-
-const BYTES_PER_TENTH_MB = 100_000;
-
-export function sizeText(bytes: number) {
-  if (bytes < BYTES_PER_TENTH_MB) return "Less than 0.1 MB";
-  return (Math.round(bytes / BYTES_PER_TENTH_MB) / 10).toFixed(1) + " MB";
 }
 
 export function resultLines(result: ExportResult, target: string) {

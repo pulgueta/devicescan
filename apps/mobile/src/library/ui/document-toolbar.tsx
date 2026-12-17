@@ -3,6 +3,7 @@ import { Stack } from "expo-router";
 export type DocumentToolbarProps = {
   cropHint: string | undefined;
   filterHint: string | undefined;
+  onDelete: () => void;
   onShare: () => void;
   onCrop: (() => void) | undefined;
   onFilter: (() => void) | undefined;
@@ -10,6 +11,7 @@ export type DocumentToolbarProps = {
 
 // The Android file has the Material Design 3 bars.
 export function DocumentToolbar({
+  onDelete,
   onShare,
   onCrop,
   onFilter,
@@ -44,7 +46,7 @@ export function DocumentToolbar({
         <Stack.Toolbar.Button icon="textformat" accessibilityLabel="Text" />
         <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More">
           <Stack.Toolbar.MenuAction icon="pencil">Rename</Stack.Toolbar.MenuAction>
-          <Stack.Toolbar.MenuAction icon="trash" destructive>
+          <Stack.Toolbar.MenuAction icon="trash" destructive onPress={onDelete}>
             Delete
           </Stack.Toolbar.MenuAction>
         </Stack.Toolbar.Menu>

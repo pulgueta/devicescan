@@ -12,6 +12,7 @@ import { View } from "react-native";
 import type { DocumentToolbarProps } from "./document-toolbar";
 
 export function DocumentToolbar({
+  onDelete,
   onShare,
   onCrop,
   onFilter,
@@ -31,7 +32,9 @@ export function DocumentToolbar({
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Menu icon={MoreVert} accessibilityLabel="More">
           <Stack.Toolbar.MenuAction>Rename</Stack.Toolbar.MenuAction>
-          <Stack.Toolbar.MenuAction destructive>Delete</Stack.Toolbar.MenuAction>
+          <Stack.Toolbar.MenuAction destructive onPress={onDelete}>
+            Delete
+          </Stack.Toolbar.MenuAction>
         </Stack.Toolbar.Menu>
       </Stack.Toolbar>
       <View className="absolute inset-x-0 bottom-0 items-center pb-safe-offset-4">

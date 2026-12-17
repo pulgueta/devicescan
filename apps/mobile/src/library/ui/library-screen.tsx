@@ -10,6 +10,7 @@ import { listRows } from "@/composition-root";
 import { ThemedSymbol } from "@/shared/ui/themed-symbol";
 
 import type { LibraryFilter, LibraryRow } from "../application/library-rows";
+import { DeleteResult } from "./delete-dialog";
 import { DocumentRow } from "./document-row";
 import { LIBRARY_NOT_OPEN } from "./library-messages";
 import { UnsavedBatch } from "./unsaved-batch";
@@ -78,15 +79,23 @@ function EmptyList({
 }
 
 type HeaderProps = {
+  documentDeleted: boolean;
   docType: DocTypeFilter;
   onDocTypeChange: (docType: DocTypeFilter) => void;
   query: string;
   onQueryChange: (query: string) => void;
 };
 
-function LibraryHeader({ docType, onDocTypeChange, query, onQueryChange }: HeaderProps) {
+function LibraryHeader({
+  documentDeleted,
+  docType,
+  onDocTypeChange,
+  query,
+  onQueryChange,
+}: HeaderProps) {
   return (
     <View className="gap-4 px-4 pb-4 android:pt-2">
+      {documentDeleted ? <DeleteResult text="Document deleted." /> : null}
       <UnsavedBatch />
       {isAndroid ? (
         <SearchField value={query} onChange={onQueryChange}>
@@ -150,7 +159,10 @@ function LibraryHeader({ docType, onDocTypeChange, query, onQueryChange }: Heade
   );
 }
 
-export function LibraryScreen() {
+export function LibraryScreen({ documentDeleted }: { documentDeleted: boolean }) {
+  const [showResult, setShowResult] = useState(documentDeleted);
+  useFocusEffect(useCallback(() => () => setShowResult(false), []));
+
   const [docType, setDocType] = useState<DocTypeFilter>("all");
   const [query, setQuery] = useState("");
   const rows = useLibraryRows(docType, query);
@@ -168,6 +180,7 @@ export function LibraryScreen() {
         )}
         ListHeaderComponent={
           <LibraryHeader
+            documentDeleted={showResult}
             docType={docType}
             onDocTypeChange={setDocType}
             query={query}

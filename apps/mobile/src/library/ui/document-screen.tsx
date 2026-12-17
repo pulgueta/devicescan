@@ -4,12 +4,14 @@ import { Typography } from "heroui-native/text";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FlatList, Image, ScrollView, View } from "react-native";
 
-import { getDocument, getPageImage } from "@/composition-root";
+import { deleteDocument, getDocument, getPageImage } from "@/composition-root";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { ThemedSymbol } from "@/shared/ui/themed-symbol";
 
 import type { DocumentDetail, DocumentPage } from "../application/document-detail";
 import { pageLabel, pageSelection } from "../application/page-selection";
+import { deleteDocumentText } from "../application/storage-text";
+import { DeleteDialog } from "./delete-dialog";
 import { DocumentToolbar } from "./document-toolbar";
 import { LIBRARY_NOT_OPEN } from "./library-messages";
 import { RoutingSlip } from "./routing-slip";
@@ -176,6 +178,21 @@ export function DocumentScreen({ id }: { id: string }) {
   const router = useRouter();
   const { document, selectedId, select } = useDocument(id);
 
+  const [isAsking, setIsAsking] = useState(false);
+  const [hasFailed, setHasFailed] = useState(false);
+
+  async function remove() {
+    setHasFailed(false);
+    try {
+      await deleteDocument(id);
+    } catch {
+      setHasFailed(true);
+      return;
+    }
+    setIsAsking(false);
+    router.dismissTo({ pathname: "/", params: { deleted: id } });
+  }
+
   if (document === undefined) return null;
   if (document === null) return <EmptyState message="This document is not on this phone." />;
   if (document === "failed") return <EmptyState message={LIBRARY_NOT_OPEN} />;
@@ -193,7 +210,22 @@ export function DocumentScreen({ id }: { id: string }) {
         {pageId ? <PagePager pages={document.pages} selection={selection} select={select} /> : null}
         <RoutingSlip steps={document.steps} closingLine={document.closingLine} />
       </ScrollView>
+      <DeleteDialog
+        isOpen={isAsking}
+        title="Delete this document?"
+        description={deleteDocumentText(document.pages.length)}
+        keepLabel="Keep document"
+        deleteLabel="Delete document"
+        busyLabel="Deleting document."
+        error={hasFailed ? "The document was not deleted. Try again." : undefined}
+        onClose={() => setIsAsking(false)}
+        onDelete={remove}
+      />
       <DocumentToolbar
+        onDelete={() => {
+          setHasFailed(false);
+          setIsAsking(true);
+        }}
         cropHint={selection.cropHint}
         filterHint={selection.filterHint}
         onShare={() => router.push({ pathname: "./export", params: { id } })}
