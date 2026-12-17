@@ -4,6 +4,7 @@ import { Description } from "heroui-native/description";
 import { Label } from "heroui-native/label";
 import { Slider } from "heroui-native/slider";
 import { Spinner } from "heroui-native/spinner";
+import { Switch } from "heroui-native/switch";
 import { TagGroup } from "heroui-native/tag-group";
 import { Typography } from "heroui-native/text";
 import { ScrollView, View } from "react-native";
@@ -146,6 +147,7 @@ export function FilterPanel({
       <ControlField
         className={shadow.visible ? "" : "opacity-0"}
         accessible={shadow.visible}
+        focusable={shadow.visible}
         accessibilityElementsHidden={!shadow.visible}
         importantForAccessibility={shadow.visible ? "auto" : "no-hide-descendants"}
         pointerEvents={shadow.visible ? "auto" : "none"}
@@ -157,23 +159,20 @@ export function FilterPanel({
         isDisabled={isApplying || !shadow.visible}
         onSelectedChange={(next) => onChange({ ...settings, removeShadows: next })}
       >
-        <View
-          className="flex-1"
-          pointerEvents="none"
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-        >
-          <Label>
-            <Label.Text className="text-on-camera">{shadow.label}</Label.Text>
+        {/* Only the field can get focus. The indicator puts its props on a view, not on the switch. */}
+        <View className="flex-1" pointerEvents="none" aria-hidden>
+          <Label accessible={false} focusable={false} aria-hidden>
+            <Label.Text className="text-on-camera" accessible={false} aria-hidden>
+              {shadow.label}
+            </Label.Text>
           </Label>
-          <Description className="text-on-camera">{shadow.description}</Description>
+          <Description className="text-on-camera" accessible={false} aria-hidden>
+            {shadow.description}
+          </Description>
         </View>
-        <ControlField.Indicator
-          variant="switch"
-          pointerEvents="none"
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-        />
+        <ControlField.Indicator pointerEvents="none" aria-hidden>
+          <Switch accessible={false} focusable={false} aria-hidden />
+        </ControlField.Indicator>
       </ControlField>
       {__DEV__ && picture ? (
         <Typography className="text-xs text-on-camera">{`Preview: ${Math.round(picture.ms)} ms`}</Typography>
