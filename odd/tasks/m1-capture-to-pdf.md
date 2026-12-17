@@ -1179,6 +1179,7 @@ T16 plan (parent, 2026-12-17, from a read-only map; rules Q37):
 - T16.1, C++: an allocator with a hard limit for the stb decoder (all live bytes, `realloc` too, the output buffer released with `std::free` counted until its release), 400 MB, refused with the existing too-large error. Test first: a crafted PNG whose data needs more than its header says.
 - T16.2, app: the "Import" dialog (Photos, Files), many photos (50, selection order), files through `expo-file-system` (copy in, never move a provider original), the 100-page check, progress with "Stop import", the skip and summary messages, single mode and retake rules. Test first: the import queue with fakes.
 - T16.3, native: a local Expo module (PDFKit, `PdfRenderer`): page count, password check, page drawing at 300 dpi (at most 16 MP, white under transparent areas), HEIC/HEIF to JPEG; PDF pages keep their look (rule 5); native build and device check.
+- Split (parent, after T16.2, for smaller reviews): T16.3 is now the app part of rule 5 only: a durable "PDF page" mark on a page (existing pages: not PDF), a batch or document filter change skips PDF pages, the filter panel of a PDF page says "PDF pages keep their look." with no filter, intensity or shadow controls; crop and rotate stay. T16.4 is the native module, the HEIC/HEIF conversion, the PDF import path (page count, password, drawing, no edge detection, no filter, no quality check), the native build and the T16 device check.
 
 T16.1 code (decoder memory limit; route: delegated direct, one Codex writer, 4 files; parent review of the allocator):
 
@@ -1194,6 +1195,15 @@ T16.2 code (many photos and image files; route: delegated direct, one Codex writ
 - Texts: "Import" (hint "Choose photos or files to import."), "Photos" ("Opens the photo library."), "Files" ("Opens your files."), "You can also import photos or files.", "Importing page 3 of 12", "Stop import", "These files have 140 pages. Import up to 100 pages at a time.", "12 pages imported.", "1 page imported.", "Import stopped. 3 pages imported.", "11 pages imported. The app could not open 1 file.". Parent fix (inline): the library empty state "To add one, tap Scan, then Import a photo." becomes "… then Import.".
 - Writer evidence: RED 49 pass / 7 fail (single-item code), adapter tests fail; GREEN 13 new tests; `bun run test` 859 + 14 + 41, typecheck, lint, format, `git diff --check`, both `expo export`: pass.
 - Parent review: accepted. Points for the device check: the iOS inbox folder name (`tmp/<bundle id>-Inbox`), the photo order on Android, a real picker error, the progress and the speech.
+- T16.2 commits: `df0bc00` feat(capture), `053325b` docs(architecture), `c6e076d` docs(odd); pushed `1034afe..c6e076d`. Checks: `bun run test` 859 + 14 + 41, typecheck, lint, format, `git diff --check`: pass. Review assessment: medium, `review_due` false, `under_budget` (12,072 lines).
+
+T16.3 code (PDF pages keep their look; route: delegated direct, one Codex writer, 16 files; parent review of the storage of the mark):
+
+- Model: `isPdf?: true` on `Page` (`library/domain/page.ts:29`) and `PDF_PAGE_SETTINGS` (`:54`: Original, intensity 1, shadows off). Storage: `pages.source = 'pdf'` (migration 2 column, no constraint, no new migration); written by `draftPageValues` (`sqlite-library.ts:189`) and by `create` (`:402`), read by `toPage` (`:159`); the batch source and the slip read it as `import` (`:283`).
+- Rule 5: `filter-page.ts:66` (batch and document filter changes skip PDF pages), `render-page.ts:56` and `:74` (no quality warning; crop and turn use the PDF settings), `filter-preview.ts:42` and `filter-panel.tsx:52` (the text "PDF pages keep their look." and "Close" only, in both editors), `import-photo.ts:135` (a new photo takes the settings of the first page that is not a PDF page).
+- For T16.4: spread `PDF_PAGE_SETTINGS` into each drawn page and pass the source `"import"` to the draft store.
+- Writer evidence: focused RED 207 pass / 10 fail, GREEN 217 pass; `bun run test` 869 + 14 + 41, typecheck, lint, format, `git diff --check`, both `expo export`: pass.
+- Parent review: accepted; the three write paths keep the mark; a retake of a PDF page with a photo removes it (correct: the new page is a photo).
 
 Open owner point for later: a delete action for a document (no M1 task has one; the toolbar shows Rename and Delete with no action).
 
