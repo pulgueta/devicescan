@@ -21,17 +21,17 @@ The app runs on iOS 17 or later and on Android 10 (API 29) or later.
 
 Run these commands from the repository root.
 
-| Command                                        | Function                                               |
-| ---------------------------------------------- | ------------------------------------------------------ |
-| `bun install`                                  | Installs the dependencies of all workspaces.           |
-| `bun run lint`                                 | Examines the code with Oxlint.                         |
-| `bun run format`                               | Formats the files with Oxfmt.                          |
-| `bun run format:check`                         | Makes sure that the files have the correct format.     |
-| `bun run typecheck`                            | Examines the types with TypeScript.                    |
-| `bun run test`                                 | Runs the domain tests with `bun test`.                 |
-| `bun run accuracy`                             | Measures the edge accuracy on the test set.            |
-| `bun run check:apk <file.apk>`                 | Fails when the APK has a proprietary class or library. |
-| `bun run compare:apk <first.apk> <second.apk>` | Compares two APK files entry by entry.                 |
+| Command                                        | Function                                           |
+| ---------------------------------------------- | -------------------------------------------------- |
+| `bun install`                                  | Installs the dependencies of all workspaces.       |
+| `bun run lint`                                 | Examines the code with Oxlint.                     |
+| `bun run format`                               | Formats the files with Oxfmt.                      |
+| `bun run format:check`                         | Makes sure that the files have the correct format. |
+| `bun run typecheck`                            | Examines the types with TypeScript.                |
+| `bun run test`                                 | Runs the domain tests with `bun test`.             |
+| `bun run accuracy`                             | Measures the edge accuracy on the test set.        |
+| `bun run check:apk <file.apk>`                 | Fails on an extra permission or proprietary code.  |
+| `bun run compare:apk <first.apk> <second.apk>` | Compares two APK files entry by entry.             |
 
 Run these commands from `apps/mobile`.
 
@@ -65,7 +65,7 @@ bun run check:apk apps/mobile/android/app/build/outputs/apk/release/app-release.
 bun run compare:apk <first.apk> <second.apk>
 ```
 
-`check:apk` gives exit code 1 when it finds Google Play Services, Firebase, ML Kit, Play Core, Install Referrer or Data Transport classes, or ML Kit libraries and models. `compare:apk` gives exit code 1 when the content of two builds is different. `fdroid/README.md` tells how to do the reproducible build proof.
+`check:apk` gives exit code 1 when it finds a permission other than CAMERA and the app's own `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, Google Play Services, Firebase, ML Kit, Play Core, Install Referrer or Data Transport classes, or ML Kit libraries and models. It reads the permissions with `aapt2` from the Android SDK (set `ANDROID_HOME`), and gives exit code 2 when it cannot do this check. `compare:apk` gives exit code 1 when the content of two builds is different. `fdroid/README.md` tells how to do the reproducible build proof.
 
 ## Repository layout
 

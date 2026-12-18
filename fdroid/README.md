@@ -32,7 +32,19 @@ Proved on 2026-12-11 in a Debian 13 container (linux/amd64), for the `arm64-v8a`
 - The scanner gives one warning for `react-native-worklets/plugin-oxc/worklets-oxc-plugin.linux-x64.node` (a build tool that is not in the package). A reviewer can ask about it.
 - The F-Droid policy names Node.js, not Bun. If F-Droid refuses Bun, the recipe needs an npm lock file.
 - `commit: v0.1.0` is a placeholder. No release tag exists.
-- The four ABIs give a large package. The decision for one APK for each ABI comes with the first release.
+
+## One release APK for each ABI
+
+In `apps/mobile/android`, run `./gradlew assembleRelease -PreactNativeArchitectures=<abi>` once for each ABI. Replace `<abi>` with one name from the list below. Copy `app/build/outputs/apk/release/app-release.apk` to a different file for each ABI before you start the next build.
+
+The release `versionCode` is the base code from the Expo app config (default 1) times 10, plus the number for the ABI:
+
+- `armeabi-v7a`: 1
+- `x86`: 2
+- `arm64-v8a`: 3
+- `x86_64`: 4
+
+For more than one ABI, the release `versionCode` is the base code times 10.
 
 ## Do the checks again
 
@@ -58,4 +70,8 @@ bun run check:apk /tmp/release-1.apk
 bun run compare:apk /tmp/release-1.apk /tmp/release-2.apk
 ```
 
-`check:apk` gives exit code 0 when it finds nothing and 1 when it finds a proprietary class or library. `compare:apk` compares the entry names and a SHA-256 of each uncompressed entry. It shows the JAR signature files (`META-INF/*.SF`, `*.RSA`, `MANIFEST.MF`) separately and gives exit code 1 when the content is different.
+Set `ANDROID_HOME` or `ANDROID_SDK_ROOT` to the Android SDK folder. `check:apk` uses `aapt2 dump permissions` from the newest installed SDK Build Tools with `aapt2`. It permits only `android.permission.CAMERA` and the declaration and use of `<package>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` for the package in the APK.
+
+`check:apk` gives exit code 0 for no findings and 1 for an unexpected permission or a proprietary class, library or model file. It gives exit code 2 if you omit the APK argument or if the permission check cannot run, for example if `aapt2` is missing.
+
+`compare:apk` compares the entry names and a SHA-256 of each uncompressed entry. It shows the JAR signature files (`META-INF/*.SF`, `*.RSA`, `MANIFEST.MF`) separately and gives exit code 1 when the content is different.
