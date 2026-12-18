@@ -24,6 +24,12 @@ Proved on 2026-12-11 in a Debian 13 container (linux/amd64), for the `arm64-v8a`
 - `bun run check:apk` finds 0 proprietary classes in the Linux package and in the F-Droid package. `fdroid lint` gives no error and `fdroid rewritemeta` makes no change.
 - The scanner deletes a `build.gradle` file that names a local Maven repository when `scandelete: node_modules` is set. The four `scanignore` entries for `build.gradle` files prevent this.
 
+Proved on 2026-12-18 on macOS on Apple silicon, for the `arm64-v8a` ABI, at commit `f34d385` (the M1 source, with compressed native libraries):
+
+- Two clean release builds in different folders give the same APK file, byte for byte: 1,275 entries, 37,013,670 bytes, `versionCode` 13. `compare:apk` finds no difference.
+- `bun run check:apk` finds 0 findings, with the permission check (`aapt2` from Build Tools 37.0.0). The APK has only `android.permission.CAMERA` and the `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` of the app. The debug manifest keeps INTERNET and ACCESS_NETWORK_STATE for the development launcher.
+- The one-ABI APKs are 34.2 MB (`armeabi-v7a`, `versionCode` 11), 36.9 MB (`x86`, 12) and 37.0 MB (`x86_64`, 14). The APK with four ABIs is 83.0 MB (`versionCode` 10).
+
 ## What is not proved
 
 - A pair of Linux builds with the four ABIs. A real F-Droid build makes the four ABIs.
@@ -56,6 +62,7 @@ From the repository root:
 # 1. Clean state.
 rm -rf apps/mobile/android
 find node_modules packages -maxdepth 6 \( -name .cxx -o -name build \) -type d -path '*/android/*' -prune -exec rm -rf {} +
+rm -rf node_modules/@react-native/gradle-plugin/*/build
 
 # 2. Release build.
 cd apps/mobile
