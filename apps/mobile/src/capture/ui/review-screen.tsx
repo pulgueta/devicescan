@@ -1,15 +1,9 @@
-import {
-  useLocalSearchParams,
-  useFocusEffect,
-  useNavigation,
-  usePreventRemove,
-  useRouter,
-} from "expo-router";
+import { useLocalSearchParams, useFocusEffect, usePreventRemove, useRouter } from "expo-router";
 import { Alert } from "heroui-native/alert";
 import { Button } from "heroui-native/button";
 import { Spinner } from "heroui-native/spinner";
 import { Typography } from "heroui-native/text";
-import { useCallback, useRef, useState } from "react";
+import { Activity, useCallback, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import { AccessibilityInfo, Image, View } from "react-native";
 
@@ -37,7 +31,7 @@ import {
   undoHide,
 } from "../application/review-state";
 import type { ReviewState } from "../application/review-state";
-import { BatchStrip, useBatch } from "./batch-strip";
+import { BatchStrip, useBatch, useLastPageImage } from "./batch-strip";
 import { ROW_BUTTON } from "./crop-screen";
 import { FILTER_FAILED, FILTER_NOT_OPENED, PREVIEW_FAILED, FilterPanel } from "./filter-panel";
 import { useFilterPreview } from "./use-filter-preview";
@@ -115,8 +109,17 @@ function ImportMessage() {
 }
 
 /** The selected page, large. The image is decrypted in memory, not on the disk. */
-function ReviewPage({ name, label }: { name: string; label: string }) {
-  const uri = usePageImage(name);
+function ReviewPage({
+  name,
+  label,
+  preview,
+}: {
+  name: string;
+  label: string;
+  preview: string | undefined;
+}) {
+  const image = usePageImage(name);
+  const uri = useLastPageImage(preview ?? image);
 
   if (uri === null) {
     return (
@@ -233,11 +236,11 @@ function announce(text: string) {
  * deleted page is hidden at once, with the message "Page deleted." and "Undo" in a row of the
  * screen, below the page (a message on top of the screen would cover the controls). The delete is
  * committed when the message goes, before the next change, or when the screen closes. When the app
- * stops before that, the page is in the batch at the next start.
+ * stops before that, the page is in the batch at the next start. After the last delete, the
+ * review stays open with the message "There are no pages to review." and "Back to camera".
  */
 export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
   const router = useRouter();
-  const navigation = useNavigation();
   const [batch, , reload] = useBatch();
   const [state, setState] = useState<ReviewState>({ selectedId: pageId, hiddenId: null });
   const [isBusy, setIsBusy] = useState(false);
@@ -353,13 +356,10 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
     if (label !== undefined) announce(`${label}.`);
   };
 
-  // The time of the message ended with no Undo.
+  // The time for Undo ended. commitDelete reads the batch again. Stay here even if it is empty.
   const onUndoTimeEnded = async () => {
     if (pending.current === null) return;
-    const next = await runChange(async () => "reload", NOT_DELETED);
-    // The last page went with the batch: there is nothing to review. When the person already left
-    // the screen (a system back during the delete), a back here would close the scan screens.
-    if (next === null && navigation.isFocused()) router.back();
+    await runChange(async () => "none", NOT_DELETED);
   };
 
   const onDelete = (documentId: string, deletedId: string) =>
@@ -454,19 +454,20 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
     }, NOT_OPENED);
 
   let pageArea: ReactNode = null;
-  if (panel?.picture) {
+  if (page) {
     pageArea = (
-      <Image
-        source={{ uri: panel.picture.uri }}
-        accessible
-        role="img"
-        accessibilityLabel={`Preview of page ${view.index + 1} of ${view.visible.length}`}
-        resizeMode="contain"
-        className="flex-1"
+      <ReviewPage
+        key={page.id}
+        name={page.imageFile}
+        label={
+          panel?.picture
+            ? `Preview of page ${view.index + 1} of ${view.visible.length}`
+            : view.label
+        }
+        preview={panel?.picture?.uri}
       />
     );
-  } else if (page) pageArea = <ReviewPage name={page.imageFile} label={view.label} />;
-  else if (batch !== undefined) {
+  } else if (batch !== undefined) {
     pageArea = (
       <Typography className="text-center text-on-camera">There are no pages to review.</Typography>
     );
@@ -485,22 +486,6 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
         <Typography weight="bold" accessibilityRole="header" className="flex-1 text-on-camera">
           {page ? view.label : ""}
         </Typography>
-        {!panel && batch && page ? (
-          <>
-            <IconButton
-              label="Move left"
-              icon={{ ios: "arrow.left", android: "arrow_back" }}
-              isDisabled={isBusy || !view.canMoveLeft}
-              onPress={() => void onMove(batch.documentId, page.id, -1)}
-            />
-            <IconButton
-              label="Move right"
-              icon={{ ios: "arrow.right", android: "arrow_forward" }}
-              isDisabled={isBusy || !view.canMoveRight}
-              onPress={() => void onMove(batch.documentId, page.id, 1)}
-            />
-          </>
-        ) : null}
       </View>
 
       <ImportMessage />
@@ -521,7 +506,7 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
         <View className="mx-4 flex-row items-center gap-2 rounded-md bg-page py-1 ps-4 pe-1">
           <Typography className="flex-1 text-camera">{DELETED}</Typography>
           <Button variant="ghost" onPress={() => onUndo(undoId)}>
-            <Button.Label className="text-camera">Undo</Button.Label>
+            <Button.Label className="font-semibold text-page-action">Undo</Button.Label>
           </Button>
         </View>
       )}
@@ -586,19 +571,36 @@ export function ReviewScreen({ pageId }: { pageId: string | undefined }) {
             isDisabled={isBusy}
             onPress={() => void onDelete(batch.documentId, page.id)}
           />
+          <ActionButton
+            label="Move left"
+            hint="Moves this page one place to the left."
+            icon={{ ios: "arrow.left", android: "arrow_back" }}
+            isDisabled={isBusy || !view.canMoveLeft}
+            onPress={() => void onMove(batch.documentId, page.id, -1)}
+          />
+          <ActionButton
+            label="Move right"
+            hint="Moves this page one place to the right."
+            icon={{ ios: "arrow.right", android: "arrow_forward" }}
+            isDisabled={isBusy || !view.canMoveRight}
+            onPress={() => void onMove(batch.documentId, page.id, 1)}
+          />
         </View>
       ) : null}
 
-      {!panel && batch && view.visible.length > 0 ? (
-        <BatchStrip
-          pages={view.visible}
-          selectedId={page?.id}
-          hint="Shows this page."
-          isDisabled={isBusy}
-          onSelect={(selectedId) => setState((current) => ({ ...current, selectedId }))}
-          onMove={(movedId, offset) => void onMove(batch.documentId, movedId, offset)}
-          onDrop={(droppedId, offset) => onDrop(batch.documentId, droppedId, offset)}
-        />
+      {/* Keep each tile and its image while the filter panel hides the strip. */}
+      {batch && view.visible.length > 0 ? (
+        <Activity mode={panel ? "hidden" : "visible"}>
+          <BatchStrip
+            pages={view.visible}
+            selectedId={page?.id}
+            hint="Shows this page."
+            isDisabled={isBusy}
+            onSelect={(selectedId) => setState((current) => ({ ...current, selectedId }))}
+            onMove={(movedId, offset) => void onMove(batch.documentId, movedId, offset)}
+            onDrop={(droppedId, offset) => onDrop(batch.documentId, droppedId, offset)}
+          />
+        </Activity>
       ) : null}
 
       <View accessibilityLiveRegion="polite" className="px-4">
