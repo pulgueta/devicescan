@@ -42,10 +42,7 @@ export function DocumentToolbar({
           disabled={!onFilter}
           onPress={() => onFilter?.()}
         />
-        <Stack.Toolbar.Button icon="signature" accessibilityLabel="Sign" />
-        <Stack.Toolbar.Button icon="textformat" accessibilityLabel="Text" />
         <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More">
-          <Stack.Toolbar.MenuAction icon="pencil">Rename</Stack.Toolbar.MenuAction>
           <Stack.Toolbar.MenuAction icon="trash" destructive onPress={onDelete}>
             Delete
           </Stack.Toolbar.MenuAction>

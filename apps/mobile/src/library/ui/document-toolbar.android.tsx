@@ -2,8 +2,6 @@ import Crop from "@expo/material-symbols/crop.xml";
 import Filter from "@expo/material-symbols/filter.xml";
 import MoreVert from "@expo/material-symbols/more_vert.xml";
 import Share from "@expo/material-symbols/share.xml";
-import Signature from "@expo/material-symbols/signature.xml";
-import TextFields from "@expo/material-symbols/text_fields.xml";
 import { HorizontalFloatingToolbar, Host, Icon, IconButton } from "@expo/ui/jetpack-compose";
 import { Stack } from "expo-router";
 import { useThemeColor } from "heroui-native/hooks";
@@ -31,7 +29,6 @@ export function DocumentToolbar({
     <>
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Menu icon={MoreVert} accessibilityLabel="More">
-          <Stack.Toolbar.MenuAction>Rename</Stack.Toolbar.MenuAction>
           <Stack.Toolbar.MenuAction destructive onPress={onDelete}>
             Delete
           </Stack.Toolbar.MenuAction>
@@ -60,12 +57,6 @@ export function DocumentToolbar({
                 tint={onFilter ? onContainer : muted}
                 contentDescription={filterHint ? `Filter. ${filterHint}` : "Filter"}
               />
-            </IconButton>
-            <IconButton>
-              <Icon source={Signature} tint={onContainer} contentDescription="Sign" />
-            </IconButton>
-            <IconButton>
-              <Icon source={TextFields} tint={onContainer} contentDescription="Text" />
             </IconButton>
             <HorizontalFloatingToolbar.FloatingActionButton onPress={onShare}>
               <Icon source={Share} contentDescription="Share" />
