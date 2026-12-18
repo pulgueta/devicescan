@@ -72,7 +72,9 @@ std::string placement(const PdfPage& page, JpegHeader image) {
   double height = std::min(page.heightPt, scale * image.height);
   double x = (page.widthPt - width) / 2;
   double y = (page.heightPt - height) / 2;
-  return "q\n" + points(width) + " 0 0 " + points(height) + " " + points(x) + " " + points(y) +
+  // Paint the page white first: without a fill, the margins are transparent in viewers that do
+  // not draw white paper, for example on a dark background.
+  return "1 g\n0 0 " + points(page.widthPt) + " " + points(page.heightPt) + " re\nf\nq\n" + points(width) + " 0 0 " + points(height) + " " + points(x) + " " + points(y) +
          " cm\n/Im Do\nQ\n";
 }
 

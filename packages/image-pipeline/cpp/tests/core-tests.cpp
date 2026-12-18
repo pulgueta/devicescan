@@ -703,7 +703,7 @@ int main() {
     refuses(10, 10, "jpeg", 90);
   });
 
-  test("a PDF keeps both JPEG streams in order, fits the pages and has only a title", [] {
+  test("a PDF keeps both JPEG streams in order, fits the pages on white paper and has only a title", [] {
     std::string rgb = encodeJpeg(patternImage(32, 16), 90);
     std::string grey = greyJpeg();
     writeFile("build/colour.jpg", rgb);
@@ -720,8 +720,10 @@ int main() {
     CHECK(pdf.find("/Count 2") != std::string::npos);
     CHECK(pdf.find("/MediaBox [0 0 600 800]") < pdf.find("/MediaBox [0 0 510.5 510.5]"));
     CHECK(pdf.find("/MediaBox [0 0 510.5 510.5]") != std::string::npos);
-    CHECK(pdf.find("600 0 0 300 0 250 cm") != std::string::npos);
-    CHECK(pdf.find("510.5 0 0 510.5 0 0 cm") != std::string::npos);
+    CHECK(pdf.find("stream\n1 g\n0 0 600 800 re\nf\nq\n600 0 0 300 0 250 cm\n/Im Do\nQ\n\nendstream") !=
+          std::string::npos);
+    CHECK(pdf.find("stream\n1 g\n0 0 510.5 510.5 re\nf\nq\n510.5 0 0 510.5 0 0 cm\n/Im Do\nQ\n\nendstream") !=
+          std::string::npos);
     CHECK(pdf.find("stream\n" + rgb + "\nendstream") < pdf.find("stream\n" + grey + "\nendstream"));
     CHECK(pdf.find("stream\n" + grey + "\nendstream") != std::string::npos);
     CHECK(pdf.find("/Filter /DCTDecode") != std::string::npos);
