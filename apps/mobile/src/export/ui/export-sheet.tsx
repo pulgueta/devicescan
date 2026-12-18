@@ -51,7 +51,9 @@ function ChoiceGroup<T extends string>({
 }) {
   return (
     <View className="gap-2">
-      <Typography weight="bold">{label}</Typography>
+      <Typography weight="bold" accessibilityRole="header">
+        {label}
+      </Typography>
       <TagGroup
         accessibilityLabel={label}
         selectionMode="single"
@@ -65,8 +67,17 @@ function ChoiceGroup<T extends string>({
       >
         <TagGroup.List>
           {options.map(({ id, label: name }) => (
-            <TagGroup.Item key={id} id={id}>
-              <TagGroup.ItemLabel>{name}</TagGroup.ItemLabel>
+            <TagGroup.Item
+              key={id}
+              id={id}
+              role="button"
+              className={id === value ? "bg-accent" : "bg-default"}
+            >
+              <TagGroup.ItemLabel
+                className={id === value ? "text-accent-foreground" : "text-default-foreground"}
+              >
+                {name}
+              </TagGroup.ItemLabel>
             </TagGroup.Item>
           ))}
         </TagGroup.List>
@@ -244,25 +255,27 @@ export function ExportSheet({ id }: { id: string }) {
                   <Typography>MB</Typography>
                 </InputGroup.Suffix>
               </InputGroup>
-              <Description>From 0.1 to 100 MB.</Description>
+              <Description hideOnInvalid>From 0.1 to 100 MB.</Description>
               <FieldError>Type a number from 0.1 to 100.</FieldError>
             </TextField>
           ) : null}
           {hint ? <Description>{hint}</Description> : null}
           <Button
+            className="h-auto min-h-12 py-2"
             isDisabled={running || !choices || hint !== null}
             onPress={() => void run("share")}
           >
             {action === "share" ? <Spinner size="sm" color={onAccent} /> : null}
-            <Button.Label>Share</Button.Label>
+            <Button.Label className="shrink text-center">Share</Button.Label>
           </Button>
           <Button
             variant="secondary"
+            className="h-auto min-h-12 py-2"
             isDisabled={running || !choices}
             onPress={() => void run("save")}
           >
             {action === "save" ? <Spinner size="sm" /> : null}
-            <Button.Label>Save to folder</Button.Label>
+            <Button.Label className="shrink text-center">Save to folder</Button.Label>
           </Button>
         </>
       ) : feedback ? null : (
