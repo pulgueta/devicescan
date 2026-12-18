@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { dropIndex, moveItem, slotAfterMove } from "./page-order";
+import { dropIndex, moveItem, slotAfterMove, tilePosition } from "./page-order";
 
 describe("moveItem", () => {
   const pages = ["p1", "p2", "p3", "p4"];
@@ -78,5 +78,20 @@ describe("slotAfterMove", () => {
         expect(items.map((item) => moved.indexOf(item))).toEqual(slots);
       }
     }
+  });
+});
+
+describe("tilePosition", () => {
+  test("puts each tile at its layout position with no shift at rest", () => {
+    expect(tilePosition(0, 64, 0)).toEqual({ left: 0, translateX: 0 });
+    expect(tilePosition(1, 64, 64)).toEqual({ left: 64, translateX: 0 });
+    expect(tilePosition(8, 64, 512)).toEqual({ left: 512, translateX: 0 });
+  });
+
+  test("keeps the tile at the same screen position when the list changes during a drop", () => {
+    // The tile is 10 points past its new place when the list changes.
+    expect(tilePosition(0, 64, 138)).toEqual({ left: 0, translateX: 138 });
+    expect(tilePosition(2, 64, 138)).toEqual({ left: 128, translateX: 10 });
+    expect(tilePosition(2, 64, 0)).toEqual({ left: 128, translateX: -128 });
   });
 });

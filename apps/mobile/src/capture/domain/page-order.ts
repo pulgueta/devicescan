@@ -10,7 +10,7 @@ export function moveItem<Item>(items: readonly Item[], from: number, to: number)
   return moved;
 }
 
-// The two rules below also run on the UI thread, during a drag in the strip. The "worklet"
+// The rules below also run on the UI thread, during a drag in the strip. The "worklet"
 // directive lets Reanimated copy them there; in other code it is a plain string and does nothing.
 
 /**
@@ -31,4 +31,11 @@ export function slotAfterMove(slot: number, from: number, to: number): number {
   if (from < slot && slot <= to) return slot - 1;
   if (to <= slot && slot < from) return slot + 1;
   return slot;
+}
+
+/** Place the layout box at the list index. Shift the tile only by the distance to its current x. */
+export function tilePosition(index: number, step: number, x: number) {
+  "worklet";
+  const left = index * step;
+  return { left, translateX: x - left };
 }

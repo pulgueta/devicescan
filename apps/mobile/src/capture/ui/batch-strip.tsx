@@ -28,6 +28,7 @@ import { useReduceMotion } from "@/shared/ui/use-reduce-motion";
 
 import type { Batch, BatchPage } from "../application/batch";
 import { dropIndex, qualityMessage, slotAfterMove, tileLabel } from "../application/review-state";
+import { tilePosition } from "../domain/page-order";
 
 /**
  * The open batch. It is read each time the screen gets the focus, because the other scan screen can
@@ -220,9 +221,12 @@ function DraggableTile({
 
   const style = useAnimatedStyle(() => {
     const isLifted = drag.id.get() === pageId;
+    // Change both values together so that a new list index does not move the tile twice.
+    const { left, translateX } = tilePosition(index, STEP, x.get());
     return {
+      left,
       zIndex: isLifted ? 1 : 0,
-      transform: [{ translateX: x.get() }, { scale: isLifted ? LIFT_SCALE : 1 }],
+      transform: [{ translateX }, { scale: isLifted ? LIFT_SCALE : 1 }],
     };
   });
 
@@ -265,8 +269,8 @@ function DraggableTile({
   const pan = usePanGesture(config);
 
   return (
-    // oxlint-disable-next-line react/forbid-component-props -- The animated place of the drag.
-    <Animated.View className="absolute top-1 left-0" style={style}>
+    // oxlint-disable-next-line react/forbid-component-props -- TalkBack needs the layout position. The drag changes the shift.
+    <Animated.View className="absolute top-1" style={style}>
       <GestureDetector gesture={pan}>
         <View>{children}</View>
       </GestureDetector>
@@ -275,7 +279,7 @@ function DraggableTile({
 }
 
 /**
- * The row of tiles with drag. Each tile has an absolute place from `places`, not from the order of
+ * The row of tiles with drag. Each tile gets its screen position from `places`, not from the order of
  * the list: thus the order on the screen can change on the UI thread at the release, before the
  * new order of the pages comes back as props. `places` follows the order of `pages` each time it
  * changes while no change of the batch runs, and when a change ends (also back to the stored order
