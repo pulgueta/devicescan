@@ -15,6 +15,9 @@ const DEPENDENCIES_INFO = `    // Google Play reads this block. It is encrypted 
     }
 `;
 
+// F-Droid needs a different versionCode for each APK of one version (fdroid/README.md). The
+// release versionCode is base × 10 + n for a build with exactly one ABI (armeabi-v7a 1, x86 2,
+// arm64-v8a 3, x86_64 4), and base × 10 for a build with more ABIs or with no ABI property.
 // Expo supplies the base at prebuild. Gradle selects the ABI for each release build.
 function releaseVersionCodes(config) {
   const multiple = AndroidConfig.Version.getVersionCode(config) * 10;

@@ -35,9 +35,10 @@ const config: ExpoConfig = {
     // and its library manifest declares no permission.
     permissions: ["android.permission.CAMERA"],
     // expo-image-picker declares these in its Android manifest. The system photo picker needs no
-    // permission, and the app records no audio. The release manifest must not have them.
-    // The debug launcher needs ACCESS_NETWORK_STATE and INTERNET. The plugin with-no-camera-extras
-    // removes these, SYSTEM_ALERT_WINDOW, VIBRATE, USE_BIOMETRIC and USE_FINGERPRINT only in release.
+    // permission, and the app records no audio. This list applies to all builds, debug and release.
+    // Do not add the network permissions here: the debug launcher needs ACCESS_NETWORK_STATE and
+    // INTERNET. The plugin with-no-camera-extras removes these, SYSTEM_ALERT_WINDOW, VIBRATE,
+    // USE_BIOMETRIC and USE_FINGERPRINT only from the release build.
     blockedPermissions: [
       "android.permission.READ_EXTERNAL_STORAGE",
       "android.permission.WRITE_EXTERNAL_STORAGE",
