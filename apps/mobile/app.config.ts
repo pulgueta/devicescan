@@ -36,8 +36,8 @@ const config: ExpoConfig = {
     permissions: ["android.permission.CAMERA"],
     // expo-image-picker declares these in its Android manifest. The system photo picker needs no
     // permission, and the app records no audio. The release manifest must not have them.
-    // ACCESS_NETWORK_STATE is not in this list: the debug package needs it (Expo development
-    // launcher). `plugins/with-no-camera-extras.js` removes it from the release package.
+    // The debug launcher needs ACCESS_NETWORK_STATE and INTERNET. The plugin with-no-camera-extras
+    // removes these, SYSTEM_ALERT_WINDOW, VIBRATE, USE_BIOMETRIC and USE_FINGERPRINT only in release.
     blockedPermissions: [
       "android.permission.READ_EXTERNAL_STORAGE",
       "android.permission.WRITE_EXTERNAL_STORAGE",
@@ -48,7 +48,7 @@ const config: ExpoConfig = {
     "expo-router",
     // Android 10. The iOS minimum is `ios.deploymentTarget`.
     ["expo-build-properties", { android: { minSdkVersion: 29 } }],
-    "expo-secure-store",
+    ["expo-secure-store", { faceIDPermission: false }],
     // Listed with the permission options, so that prebuild does not apply the plugin with its
     // default text. `false` removes the iOS usage text and blocks the Android permission. The plugin
     // also writes `NSCameraUsageDescription`, thus it gets our camera text: with `false` it removes

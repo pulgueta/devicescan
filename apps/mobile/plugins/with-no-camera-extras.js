@@ -10,11 +10,11 @@
 // with no camera ("Import a photo").
 // The merged manifest of the build applies `tools:node="remove"`.
 //
-// It also removes the ACCESS_NETWORK_STATE permission from the release package only. The
-// permission comes from androidx.media3:media3-common, through the video part of CameraX. The app
-// records no video and uses no network. The debug package must keep it: the Expo development
-// launcher looks for the bundler on the network and stops at start without it. Thus the removal is
-// in the manifest of the `release` build type, not in `android.blockedPermissions`.
+// Remove permissions from the release build only. CameraX and Expo add network permissions.
+// The Expo template also requests vibration and permission to draw over other apps. SecureStore
+// adds biometric permissions, but the app does not request authentication for its keys.
+// Do not use android.blockedPermissions here. The debug launcher needs ACCESS_NETWORK_STATE
+// and INTERNET to find and connect to the bundler.
 // This file is CommonJS: the Expo config loader compiles only app.config.ts, not the files that it imports.
 const fs = require("node:fs");
 const path = require("node:path");
@@ -25,9 +25,13 @@ const MICROPHONE_FEATURE = "android.hardware.microphone";
 const EXTENSIONS_LIBRARY = "androidx.camera.extensions.impl";
 const VENDOR_ACTION = "androidx.camera.extensions.action.VENDOR_ACTION";
 
-const NETWORK_STATE = "android.permission.ACCESS_NETWORK_STATE";
 const RELEASE_MANIFEST = `<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="${TOOLS}">
-  <uses-permission android:name="${NETWORK_STATE}" tools:node="remove" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+  <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" tools:node="remove" />
+  <uses-permission android:name="android.permission.VIBRATE" tools:node="remove" />
+  <uses-permission android:name="android.permission.USE_BIOMETRIC" tools:node="remove" />
+  <uses-permission android:name="android.permission.USE_FINGERPRINT" tools:node="remove" />
 </manifest>
 `;
 
@@ -35,7 +39,7 @@ const named = (name) => (item) => item.$?.["android:name"] === name;
 const notNamed = (name) => (item) => item.$?.["android:name"] !== name;
 
 /** @type {import("expo/config-plugins").ConfigPlugin} */
-const withNoNetworkStateInRelease = (config) =>
+const withReleasePermissions = (config) =>
   withDangerousMod(config, [
     "android",
     (mod) => {
@@ -76,7 +80,6 @@ const withNoCameraManifestExtras = (config) =>
   });
 
 /** @type {import("expo/config-plugins").ConfigPlugin} */
-const withNoCameraExtras = (config) =>
-  withNoNetworkStateInRelease(withNoCameraManifestExtras(config));
+const withNoCameraExtras = (config) => withReleasePermissions(withNoCameraManifestExtras(config));
 
 module.exports = withNoCameraExtras;

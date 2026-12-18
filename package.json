@@ -12,7 +12,7 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint",
-    "test": "bun test --pass-with-no-tests && bun test ./scripts && bun run --cwd packages/test-set test",
+    "test": "bun test --pass-with-no-tests && bun test ./scripts ./apps/mobile/plugins && bun run --cwd packages/test-set test",
     "test:native": "bun run --cwd packages/image-pipeline test:native",
     "typecheck": "bun run --filter '*' typecheck && tsc -p scripts"
   },
