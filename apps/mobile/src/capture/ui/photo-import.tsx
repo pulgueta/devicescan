@@ -62,6 +62,7 @@ function addedText(batch: Batch, retakeOf: string | undefined) {
 
 /** A capture, a retake or a selection of images is one job. */
 export function usePhotoImport(
+  hasPages: boolean,
   onAdded: (batch: Batch) => void,
   showBatch: (batch: Batch) => void,
   reviewImport: (review: ImportReview) => boolean,
@@ -69,6 +70,13 @@ export function usePhotoImport(
 ) {
   const [choosing, setChoosing] = useState(false);
   const [state, setState] = useState<ImportState>({ step: "idle" });
+  const [hadPages, setHadPages] = useState(hasPages);
+  // Clear the summary only when the last page goes. An import can fail with no pages.
+  if (hadPages !== hasPages) {
+    setHadPages(hasPages);
+    if (!hasPages && state.step === "summary") setState({ step: "idle" });
+  }
+
   // The rules "one job at a time" and "open the document only while the screen is mounted".
   const [jobs] = useState(pageJobs);
 

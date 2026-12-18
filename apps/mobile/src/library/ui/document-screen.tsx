@@ -124,6 +124,7 @@ function PagePager({
           horizontal
           pagingEnabled
           showsHorizontalScrollIndicator={false}
+          showsVerticalScrollIndicator={false}
           data={pages}
           keyExtractor={(page) => page.id}
           initialScrollIndex={index}

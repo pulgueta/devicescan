@@ -129,7 +129,9 @@ export function ScanScreen({ retakeOf }: { retakeOf?: string }) {
     router.push({ pathname: "/scan/review", params: { pageId } });
   // On the review: Cancel of the crop editor goes back to the review.
   const openCrop = (pageId: string) => router.push({ pathname: "/scan/crop", params: { pageId } });
+  const pages = batch?.pages ?? [];
   const job = usePhotoImport(
+    pages.length > 0,
     (next) => {
       // The review reads the batch again when it gets the focus.
       if (retakeOf !== undefined) {
@@ -153,7 +155,6 @@ export function ScanScreen({ retakeOf }: { retakeOf?: string }) {
     },
     retakeOf,
   );
-  const pages = batch?.pages ?? [];
   const retakeIndex = pages.findIndex((page) => page.id === retakeOf);
   const hasAsked = useRef(false);
   const { permission, request } = access;
@@ -446,6 +447,7 @@ function ScanLayout({
           ) : null}
           <ScrollView
             horizontal
+            showsVerticalScrollIndicator={false}
             className="flex-1"
             contentContainerClassName="grow items-center justify-end gap-2"
           >

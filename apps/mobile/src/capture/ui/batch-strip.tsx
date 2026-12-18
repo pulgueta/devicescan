@@ -1,8 +1,8 @@
 import { useFocusEffect } from "expo-router";
 import { PressableFeedback } from "heroui-native/pressable-feedback";
 import { Typography } from "heroui-native/text";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ComponentRef, ReactNode } from "react";
 import { Image, ScrollView, View } from "react-native";
 import type { AccessibilityActionEvent } from "react-native";
 import {
@@ -11,9 +11,9 @@ import {
   usePanGesture,
 } from "react-native-gesture-handler";
 import Animated, {
+  ReduceMotion,
   useAnimatedReaction,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
@@ -24,6 +24,7 @@ import { getBatch } from "@/composition-root";
 import { formatPageCount } from "@/library/application/format";
 import { useThumbnail } from "@/library/ui/document-row";
 import { ThemedSymbol } from "@/shared/ui/themed-symbol";
+import { useReduceMotion } from "@/shared/ui/use-reduce-motion";
 
 import type { Batch, BatchPage } from "../application/batch";
 import { dropIndex, qualityMessage, slotAfterMove, tileLabel } from "../application/review-state";
@@ -62,6 +63,13 @@ export function useBatch() {
 
 const tileBox = "h-16 w-12 rounded-sm bg-page";
 
+/** Use only in a component with the page ID as its key. Keep the image until the new file loads. */
+export function useLastPageImage<T extends string | null>(uri: T | undefined) {
+  const [last, setLast] = useState(uri);
+  if (uri !== undefined && uri !== last) setLast(uri);
+  return uri === undefined ? last : uri;
+}
+
 /** One page of the strip. The thumbnail is decrypted in memory, not on the disk. */
 function PageTile({
   page,
@@ -86,7 +94,7 @@ function PageTile({
   onPress: () => void;
   onMove: (offset: number) => void;
 }) {
-  const uri = useThumbnail(page.thumbnailFile);
+  const uri = useLastPageImage(useThumbnail(page.thumbnailFile));
   const onAction = (event: AccessibilityActionEvent) => {
     const move = moves.find((item) => item.name === event.nativeEvent.actionName);
     if (move) onMove(move.offset);
@@ -157,6 +165,7 @@ type Drag = {
   id: SharedValue<string | null>;
   from: SharedValue<number>;
   distance: SharedValue<number>;
+  reduceMotion: SharedValue<boolean>;
 };
 
 /**
@@ -187,22 +196,25 @@ function DraggableTile({
   onDrop: (pageId: string, offset: number) => void;
   children: ReactNode;
 }) {
-  const reduceMotion = useReducedMotion();
   const x = useSharedValue(index * STEP);
 
   useAnimatedReaction(
     () => {
       const slot = places.get()[pageId] ?? index;
       const draggedId = drag.id.get();
-      if (draggedId === pageId) return { x: slot * STEP + drag.distance.get(), follows: true };
-      if (draggedId === null) return { x: slot * STEP, follows: false };
+      if (draggedId === pageId) return { x: slot * STEP + drag.distance.get(), immediate: true };
+      const immediate = drag.reduceMotion.get();
+      if (draggedId === null) return { x: slot * STEP, immediate };
       const from = drag.from.get();
       const to = dropIndex(from, drag.distance.get(), STEP, count);
-      return { x: slotAfterMove(slot, from, to) * STEP, follows: false };
+      return { x: slotAfterMove(slot, from, to) * STEP, immediate };
     },
     (next, previous) => {
-      if (next.follows || reduceMotion) x.set(next.x);
-      else if (next.x !== previous?.x) x.set(withTiming(next.x, { duration: SHIFT_MS }));
+      if (next.immediate) x.set(next.x);
+      else if (next.x !== previous?.x) {
+        // The live setting above replaces the setting that Reanimated read at start.
+        x.set(withTiming(next.x, { duration: SHIFT_MS, reduceMotion: ReduceMotion.Never }));
+      }
     },
   );
 
@@ -253,12 +265,12 @@ function DraggableTile({
   const pan = usePanGesture(config);
 
   return (
-    <GestureDetector gesture={pan}>
-      {/* oxlint-disable-next-line react/forbid-component-props -- The animated place of the drag. */}
-      <Animated.View className="absolute top-1 left-0" style={style}>
-        {children}
-      </Animated.View>
-    </GestureDetector>
+    // oxlint-disable-next-line react/forbid-component-props -- The animated place of the drag.
+    <Animated.View className="absolute top-1 left-0" style={style}>
+      <GestureDetector gesture={pan}>
+        <View>{children}</View>
+      </GestureDetector>
+    </Animated.View>
   );
 }
 
@@ -271,11 +283,13 @@ function DraggableTile({
  */
 function DraggableRow({
   pages,
+  reduceMotion,
   isDisabled,
   onDrop,
   renderTile,
 }: {
   pages: BatchPage[];
+  reduceMotion: boolean;
   isDisabled: boolean;
   onDrop: (pageId: string, offset: number) => void;
   renderTile: (page: BatchPage, index: number, isLifted: boolean) => ReactNode;
@@ -284,7 +298,14 @@ function DraggableRow({
   const id = useSharedValue<string | null>(null);
   const from = useSharedValue(0);
   const distance = useSharedValue(0);
-  const drag = useMemo<Drag>(() => ({ id, from, distance }), [id, from, distance]);
+  const motionSetting = useSharedValue(reduceMotion);
+  useLayoutEffect(() => {
+    motionSetting.set(reduceMotion);
+  }, [motionSetting, reduceMotion]);
+  const drag = useMemo<Drag>(
+    () => ({ id, from, distance, reduceMotion: motionSetting }),
+    [id, from, distance, motionSetting],
+  );
   const places = useSharedValue<Record<string, number>>({});
   const order = pages.map((page) => page.id).join(" ");
   // The parent gives a new function at each render. The tiles get one that does not change.
@@ -304,7 +325,11 @@ function DraggableRow({
   }, [isDisabled, order, places]);
 
   return (
-    <GestureScrollView horizontal showsHorizontalScrollIndicator={false}>
+    <GestureScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      showsVerticalScrollIndicator={false}
+    >
       <View
         className="mx-4"
         // oxlint-disable-next-line react/forbid-component-props -- The tiles have absolute places: the row size comes from the page count.
@@ -361,6 +386,17 @@ export function BatchStrip({
   /** A drag put the page `offset` places from its place: negative to the left. */
   onDrop?: (pageId: string, offset: number) => void;
 }) {
+  const reduceMotion = useReduceMotion();
+  const cameraStrip = useRef<ComponentRef<typeof ScrollView>>(null);
+  const previousCount = useRef(pages.length);
+  const showNewest = () => {
+    // Wait for the new width before we scroll. A change of layout alone must not scroll the strip.
+    if (pages.length > previousCount.current) {
+      cameraStrip.current?.scrollToEnd({ animated: !reduceMotion });
+    }
+    previousCount.current = pages.length;
+  };
+
   const tile = (page: BatchPage, index: number, isLifted = false) => (
     <PageTile
       key={page.id}
@@ -387,14 +423,23 @@ export function BatchStrip({
       </Typography>
       {onDrop === undefined ? (
         <ScrollView
+          ref={cameraStrip}
           horizontal
           showsHorizontalScrollIndicator={false}
+          showsVerticalScrollIndicator={false}
+          onContentSizeChange={showNewest}
           contentContainerClassName="gap-2 px-4"
         >
           {pages.map((page, index) => tile(page, index))}
         </ScrollView>
       ) : (
-        <DraggableRow pages={pages} isDisabled={isDisabled} onDrop={onDrop} renderTile={tile} />
+        <DraggableRow
+          pages={pages}
+          reduceMotion={reduceMotion}
+          isDisabled={isDisabled}
+          onDrop={onDrop}
+          renderTile={tile}
+        />
       )}
     </View>
   );
