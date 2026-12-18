@@ -5,6 +5,7 @@ import Share from "@expo/material-symbols/share.xml";
 import { HorizontalFloatingToolbar, Host, Icon, IconButton } from "@expo/ui/jetpack-compose";
 import { Stack } from "expo-router";
 import { useThemeColor } from "heroui-native/hooks";
+import { colorKit } from "heroui-native/utils";
 import { View } from "react-native";
 
 import type { DocumentToolbarProps } from "./document-toolbar";
@@ -17,13 +18,16 @@ export function DocumentToolbar({
   cropHint,
   filterHint,
 }: DocumentToolbarProps) {
-  const [container, onContainer, primary, onPrimary, muted] = useThemeColor([
+  const [container, onContainer, primary, onPrimary] = useThemeColor([
     "surface-secondary",
     "foreground",
     "accent",
     "accent-foreground",
-    "muted",
   ]);
+  const iconColors = {
+    contentColor: onContainer,
+    disabledContentColor: colorKit.setAlpha(onContainer, 0.38).hex(),
+  };
 
   return (
     <>
@@ -44,17 +48,12 @@ export function DocumentToolbar({
               fabContentColor: onPrimary,
             }}
           >
-            <IconButton enabled={!!onCrop} onClick={() => onCrop?.()}>
-              <Icon
-                source={Crop}
-                tint={onCrop ? onContainer : muted}
-                contentDescription={cropHint ? `Crop. ${cropHint}` : "Crop"}
-              />
+            <IconButton colors={iconColors} enabled={!!onCrop} onClick={() => onCrop?.()}>
+              <Icon source={Crop} contentDescription={cropHint ? `Crop. ${cropHint}` : "Crop"} />
             </IconButton>
-            <IconButton enabled={!!onFilter} onClick={() => onFilter?.()}>
+            <IconButton colors={iconColors} enabled={!!onFilter} onClick={() => onFilter?.()}>
               <Icon
                 source={Filter}
-                tint={onFilter ? onContainer : muted}
                 contentDescription={filterHint ? `Filter. ${filterHint}` : "Filter"}
               />
             </IconButton>
