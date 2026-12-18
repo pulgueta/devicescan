@@ -2,6 +2,7 @@
 // so that two builds from the same source give the same APK content (F-Droid reproducible builds).
 // This file is CommonJS: the Expo config loader compiles only app.config.ts, not the files that it imports.
 const {
+  AndroidConfig,
   withAppBuildGradle,
   withGradleProperties,
   withProjectBuildGradle,
@@ -13,6 +14,41 @@ const DEPENDENCIES_INFO = `    // Google Play reads this block. It is encrypted 
         includeInBundle = false
     }
 `;
+
+// Expo supplies the base at prebuild. Gradle selects the ABI for each release build.
+function releaseVersionCodes(config) {
+  const multiple = AndroidConfig.Version.getVersionCode(config) * 10;
+  return {
+    multiple,
+    single: {
+      "armeabi-v7a": multiple + 1,
+      x86: multiple + 2,
+      "arm64-v8a": multiple + 3,
+      x86_64: multiple + 4,
+    },
+  };
+}
+
+function withReleaseCodes(contents, config) {
+  const { multiple, single } = releaseVersionCodes(config);
+  const entries = Object.entries(single).map(([abi, code]) => `"${abi}": ${code}`);
+  const block = `// with-reproducible-android: release codes
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        def abis = (project.findProperty("reactNativeArchitectures") ?: "").tokenize(",")
+        def codes = [${entries.join(", ")}]
+        def code = abis.size() == 1 ? codes[abis.first()] : ${multiple}
+        if (code == null) throw new GradleException("Unknown release ABI: " + abis.first())
+        variant.outputs.each { output ->
+            output.versionCode.set(code)
+        }
+    }
+}
+// with-reproducible-android: end release codes`;
+  const previous =
+    /\/\/ with-reproducible-android: release codes[\s\S]*?\/\/ with-reproducible-android: end release codes/;
+  return previous.test(contents) ? contents.replace(previous, block) : `${contents}\n${block}\n`;
+}
 
 const NATIVE_PATHS_MARKER = "// with-reproducible-android: native paths";
 
@@ -90,8 +126,10 @@ const withReproducibleAndroid = (config) => {
         `android {\n${DEPENDENCIES_INFO}`,
       );
     }
+    gradle.modResults.contents = withReleaseCodes(gradle.modResults.contents, gradle);
     return gradle;
   });
 };
 
 module.exports = withReproducibleAndroid;
+module.exports.releaseVersionCodes = releaseVersionCodes;
