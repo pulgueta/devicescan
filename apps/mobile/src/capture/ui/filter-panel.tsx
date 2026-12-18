@@ -132,8 +132,10 @@ export function FilterPanel({
           </View>
           <Slider.Track className="bg-camera-control">
             <Slider.Fill className="bg-on-camera" />
+            {/* The default slider role overrides the adjustable trait on iOS. */}
             <Slider.Thumb
               accessible
+              role={undefined}
               accessibilityRole="adjustable"
               accessibilityLabel={label}
               accessibilityValue={{ text: value }}
