@@ -46,6 +46,8 @@ The release `versionCode` is the base code from the Expo app config (default 1) 
 
 For more than one ABI, the release `versionCode` is the base code times 10.
 
+The APK keeps the native libraries compressed (`useLegacyPackaging: true` of `expo-build-properties` in `apps/mobile/app.config.ts`). Thus the `arm64-v8a` APK is 37.0 MB, not 70.6 MB (spec: 40 MB or less for each architecture). The phone extracts the libraries when it installs the app.
+
 ## Do the checks again
 
 From the repository root:

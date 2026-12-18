@@ -47,7 +47,10 @@ const config: ExpoConfig = {
   plugins: [
     "expo-router",
     // Android 10. The iOS minimum is `ios.deploymentTarget`.
-    ["expo-build-properties", { android: { minSdkVersion: 29 } }],
+    // `useLegacyPackaging` compresses the native libraries in the APK (Q40): the arm64 release APK
+    // is 37.0 MB, not 70.6 MB (spec: 40 MB or less per architecture). The phone extracts the
+    // libraries when it installs the app, thus the app uses more storage on the phone.
+    ["expo-build-properties", { android: { minSdkVersion: 29, useLegacyPackaging: true } }],
     ["expo-secure-store", { faceIDPermission: false }],
     // Listed with the permission options, so that prebuild does not apply the plugin with its
     // default text. `false` removes the iOS usage text and blocks the Android permission. The plugin
