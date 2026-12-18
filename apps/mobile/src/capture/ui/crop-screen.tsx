@@ -46,9 +46,9 @@ import { CropOverlay } from "./crop-overlay";
 const NO_OUTLINE = "The app did not find the page edges. Set the crop.";
 const NOT_APPLIED = { title: "The crop was not applied.", detail: "Try again." };
 const APPLIED = "Crop applied.";
-// The space around the photo in the picture area: the handles at the edges of the photo stay away
-// from the edges of the screen, and the touch area of a handle stays in the picture area.
-const PHOTO_MARGIN = 24;
+// Q42: Leave 24 points between the screen edge and the touch area of a handle (radius 32).
+// This reduces overlap with the Android back gesture zone at the screen edges.
+const PHOTO_MARGIN = 56;
 
 type Icon = ComponentProps<typeof ThemedSymbol>["name"];
 
