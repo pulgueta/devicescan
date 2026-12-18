@@ -73,9 +73,17 @@ The mockup gives no values for these. They are assumptions.
 | Token          | Value       | Use                                               |
 | -------------- | ----------- | ------------------------------------------------- |
 | Page           | `#fffffb`   | A scanned page and its thumbnail                  |
+| Page action    | `#1d7a45`   | An action on the page colour, for example "Undo"  |
 | Camera         | `#0b0f0c`   | Background of the Scan screen                     |
 | On camera      | `#ffffff`   | Text and icons on the camera image                |
 | Camera control | `#ffffff2e` | Background of a round control on the camera image |
+
+### Status colours (T18.2)
+
+Text in these colours, and the HeroUI mixes of them, must reach 4.5:1 (WCAG 2.2 AA). The HeroUI default red and amber did not.
+
+- Danger: `#d70015` light, `#ff6961` dark (Q41). Error text, the danger Alert title and the destructive action.
+- Warning: `#d48000` (iOS) and `#c87000` (Android) light, `#f7b750` dark (Q42). The title and the icon of the warning Alert mix to about `#8a5300` in light mode.
 
 ## Screens
 
